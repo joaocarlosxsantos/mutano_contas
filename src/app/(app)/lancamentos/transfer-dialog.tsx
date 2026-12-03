@@ -141,7 +141,7 @@ function TransferDialogContent({
                 name="amount"
                 inputMode="decimal"
                 required
-                placeholder="0,00"
+                placeholder={dict["0,00"]}
                 value={amount}
                 onChange={(e) => {
                   setAmount(e.target.value);

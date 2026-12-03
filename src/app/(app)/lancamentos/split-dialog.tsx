@@ -173,7 +173,7 @@ function SplitDialogContent({
   return (
     <Sheet title={dict["Dividir despesa"]} maxWidth="xl" onClose={onClose}>
       <p className="mb-3 break-words text-sm text-[var(--text-muted)]">{transaction.description} · {formatCents(transaction.amountCents, locale)}</p>
-      <div className="space-y-4 py-4">
+      <div className="space-y-4 pb-2">
         {/* Modo de divisão */}
         <div>
           <label className="muted mb-1.5 block text-xs font-semibold tracking-normal">
@@ -263,7 +263,7 @@ function SplitDialogContent({
                         type="tel"
                         value={p.phone}
                         onChange={(e) => updatePerson(idx, { phone: e.target.value })}
-                        placeholder="(11) 99999-9999"
+                        placeholder={dict["(11) 99999-9999"]}
                         className="min-h-12 min-w-0 max-w-full text-base! input-base h-8 py-0 text-xs"
                       />
                     </div>
@@ -281,7 +281,7 @@ function SplitDialogContent({
                           inputMode="decimal"
                           value={p.amount}
                           onChange={(e) => updatePerson(idx, { amount: e.target.value })}
-                          placeholder="0,00"
+                          placeholder={dict["0,00"]}
                           className="min-h-12 min-w-0 max-w-full text-base! input-base tnum font-mono h-8 py-0 pl-8 text-xs"
                         />
                       </div>
@@ -370,7 +370,7 @@ function SplitDialogContent({
       </div>
 
       {/* Rodapé com Ações */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] bg-[var(--surface-2)] px-5 py-3">
+      <div className="sticky bottom-0 -mx-5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] bg-[var(--surface)] px-5 py-3">
         <div>
           {hasExistingSplits ? (
             <Button

@@ -48,12 +48,12 @@ export function BottomNav({ onNew, userName }: { onNew: () => void; userName: st
       {primaryDestinations.slice(0, 2).map(destination)}
       {manualEntry && <button type="button" aria-label={t("Novo lançamento")} aria-haspopup="dialog" onClick={onNew}
         className={cn(itemClass, "cursor-pointer bg-[var(--acento)] text-[var(--on-acento)]")}>
-        <Plus aria-hidden="true" className="size-6" strokeWidth={1.5} /><span>{t("Lançar")}</span>
+        <Plus aria-hidden="true" className="size-6" strokeWidth={1.5} /><span className="w-full min-w-0 truncate text-center px-0.5">{t("Lançar")}</span>
       </button>}
       {destination(primaryDestinations[2])}
       <button type="button" aria-label={t("Mais opções")} aria-haspopup="dialog" aria-expanded={moreOpen}
         onClick={() => setMoreOpen(true)} className={cn(itemClass, "cursor-pointer", (isDestinationActive(pathname, "/usuario") || destinations.some((item) => isDestinationActive(pathname, item.href))) ? "text-[var(--text)] before:absolute before:inset-x-4 before:top-0 before:h-0.5 before:bg-[var(--acento)]" : "text-[var(--text-subtle)]")}>
-        <MoreHorizontal aria-hidden="true" className="size-6" strokeWidth={1.5} />{t("Mais")}</button>
+        <MoreHorizontal aria-hidden="true" className="size-6" strokeWidth={1.5} /><span className="w-full min-w-0 truncate text-center px-0.5">{t("Mais")}</span></button>
     </nav>
     {moreOpen && <Sheet title={t("Mais")} onClose={() => setMoreOpen(false)}>
       <nav aria-label={t("Mais destinos")} className="grid grid-cols-1 gap-2">
