@@ -39,7 +39,7 @@ export default async function AccountsPage() {
   if (!overview.accounts.length) {
     return (
       <>
-        <PageHeader title={dict["Contas e saldos"]} description={dict["Seu dinheiro por conta."]} action={<NewAccount />} />
+        <PageHeader title={dict["Contas e saldos"]} description={dict["Seu dinheiro por conta."]} />
         <Card className="min-w-0 p-0 max-sm:border-0 max-sm:bg-transparent max-sm:shadow-none">
           <EmptyState
             icon={Wallet}
