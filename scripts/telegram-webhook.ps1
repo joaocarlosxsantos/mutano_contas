@@ -1,5 +1,5 @@
 [CmdletBinding(PositionalBinding = $false)]
-param([switch]$Register, [switch]$FromClipboard)
+param([switch]$Register, [switch]$FromClipboard, [switch]$TokenFromClipboard)
 
 # Secrets are entered masked, kept in memory, and never printed or passed as CLI args.
 $ErrorActionPreference = 'Stop'
@@ -7,6 +7,12 @@ $webhookUrl = 'https://mutanocontas.vercel.app/api/telegram/webhook'
 $telegramToken = $null
 $webhookSecret = $null
 function Read-TelegramCredential([string]$EnvironmentName, [string]$Label) {
+    if ($TokenFromClipboard) {
+        if ($EnvironmentName -eq 'TG_BOT_TOKEN') { return (Get-Clipboard -Raw).Trim() }
+        # Read the persisted user value directly: an already open terminal may
+        # still have an older process environment after a secret rotation.
+        return (Get-ItemPropertyValue -LiteralPath 'HKCU:\Environment' -Name 'TG_WEBHOOK_SECRET' -ErrorAction Stop).Trim()
+    }
     if ($FromClipboard) {
         Read-Host "Copie $Label e tecle Enter (nao cole no console)" | Out-Null
         return (Get-Clipboard -Raw).Trim()
@@ -16,6 +22,7 @@ function Read-TelegramCredential([string]$EnvironmentName, [string]$Label) {
     return [System.Net.NetworkCredential]::new('', (Read-Host "$Label (entrada oculta)" -AsSecureString)).Password
 }
 try {
+    if ($FromClipboard -and $TokenFromClipboard) { throw 'conflicting_input_modes' }
     $telegramToken = Read-TelegramCredential 'TG_BOT_TOKEN' 'o token do bot'
     if ($telegramToken -notmatch '^\d+:[A-Za-z0-9_-]+$') { throw 'invalid_token' }
     $apiUrl = 'https://api.telegram.org/bot' + $telegramToken
@@ -40,7 +47,7 @@ try {
     exit 1
 } finally {
     $telegramToken = $webhookSecret = $apiUrl = $payload = $null
-    if ($FromClipboard) {
+    if ($FromClipboard -or $TokenFromClipboard) {
         try { Set-Clipboard $null -ErrorAction Stop }
         catch {
             Write-Output 'Nao foi possivel limpar o clipboard. Limpe-o manualmente antes de continuar.'

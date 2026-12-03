@@ -50,3 +50,8 @@ next-env.d.ts
 # Understand-Anything knowledge graph
 .ua/
 .understand-anything/
+
+# Local agent and Orca workspace configuration
+/.claude/
+/.worktreeinclude
+/orca.yaml

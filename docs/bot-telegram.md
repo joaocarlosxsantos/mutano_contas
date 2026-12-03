@@ -116,6 +116,19 @@ curl -X POST "https://api.telegram.org/bot<TELEGRAM_BOT_TOKEN>/setWebhook" \
 ```
 
 No Windows, consulte com `powershell -NoProfile -File scripts/telegram-webhook.ps1`.
+Se `TG_WEBHOOK_SECRET` já foi salvo no ambiente persistente do usuário do Windows,
+copie somente o token do bot e execute:
+
+```powershell
+powershell -NoProfile -File scripts/telegram-webhook.ps1 -Register -TokenFromClipboard
+```
+
+Esse modo não pede digitação: lê o token do clipboard, busca o segredo diretamente
+em `HKCU:\Environment` (inclusive em terminais abertos antes da rotação) e limpa o
+clipboard ao final. Se o segredo persistente não existir, falha sem pedir outro
+valor. Após rotacionar o segredo na Vercel, o webhook só volta a autenticar quando
+esse registro for concluído com o mesmo novo segredo.
+
 Para reparar usando copiar/colar, execute na raiz do projeto:
 
 ```powershell

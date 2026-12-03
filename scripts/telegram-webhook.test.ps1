@@ -3,7 +3,7 @@ $target = Join-Path $PSScriptRoot 'telegram-webhook.ps1'
 $tokens = $null
 $parseErrors = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($target, [ref]$tokens, [ref]$parseErrors)
-if ($parseErrors.Count -or ($ast.ParamBlock.Parameters.Name.VariablePath.UserPath -join ',') -ne 'Register,FromClipboard') { throw 'Invalid syntax or credential argument exposed' }
+if ($parseErrors.Count -or ($ast.ParamBlock.Parameters.Name.VariablePath.UserPath -join ',') -ne 'Register,FromClipboard,TokenFromClipboard') { throw 'Invalid syntax or credential argument exposed' }
 
 # All input, clipboard and HTTP operations are mocked. No real secret or API call.
 function Read-Host {
@@ -26,6 +26,12 @@ function Set-Clipboard {
     if ($null -ne $Value) { throw 'Clipboard was not cleared' }
     $global:TelegramWebhookTest.clears++
 }
+function Get-ItemPropertyValue {
+    param($LiteralPath, $Name)
+    if ($LiteralPath -ne 'HKCU:\Environment' -or $Name -ne 'TG_WEBHOOK_SECRET') { throw 'Unexpected credential source' }
+    $global:TelegramWebhookTest.userReads++
+    return 'fake_test_secret'
+}
 function Invoke-RestMethod {
     param($Method, $Uri, $TimeoutSec, $ContentType, $Body)
     $global:TelegramWebhookTest.http++
@@ -43,26 +49,29 @@ function Invoke-RestMethod {
 $savedToken = $env:TG_BOT_TOKEN
 $savedSecret = $env:TG_WEBHOOK_SECRET
 try {
-    foreach ($mode in @('masked', 'environment', 'mixed', 'clipboard', 'clipboard-check', 'clipboard-error')) {
+    foreach ($mode in @('masked', 'environment', 'mixed', 'clipboard', 'clipboard-check', 'clipboard-error', 'token-only', 'token-only-error')) {
         $env:TG_BOT_TOKEN = $null
         $env:TG_WEBHOOK_SECRET = $null
-        $global:TelegramWebhookTest = @{ prompts = 0; reads = 0; clears = 0; http = 0; posts = 0; fail = ($mode -eq 'clipboard-error') }
-        $options = @{ Register = ($mode -ne 'clipboard-check'); FromClipboard = $mode.StartsWith('clipboard') }
+        $global:TelegramWebhookTest = @{ prompts = 0; reads = 0; clears = 0; http = 0; posts = 0; userReads = 0; fail = $mode.EndsWith('error') }
+        $options = @{ Register = ($mode -ne 'clipboard-check'); FromClipboard = $mode.StartsWith('clipboard'); TokenFromClipboard = $mode.StartsWith('token-only') }
         if ($mode -eq 'environment' -or $mode -eq 'mixed') { $env:TG_BOT_TOKEN = '123456:fake_test_token' }
         if ($mode -eq 'environment') { $env:TG_WEBHOOK_SECRET = 'fake_test_secret' }
-        if ($mode.StartsWith('clipboard')) { $env:TG_BOT_TOKEN = 'wrong'; $env:TG_WEBHOOK_SECRET = 'wrong' }
+        if ($mode.StartsWith('clipboard') -or $mode.StartsWith('token-only')) { $env:TG_BOT_TOKEN = 'wrong'; $env:TG_WEBHOOK_SECRET = 'wrong' }
         $output = & $target @options
         if (($output -join "`n") -match 'fake_test_token|fake_test_secret') { throw "Secret leaked in $mode" }
         $state = $global:TelegramWebhookTest
-        $expectedPosts = if ($mode -in @('clipboard-error', 'clipboard-check')) { 0 } else { 1 }
+        $expectedPosts = if ($mode.EndsWith('error') -or $mode -eq 'clipboard-check') { 0 } else { 1 }
         if ($state.posts -ne $expectedPosts) { throw "Wrong HTTP writes in $mode" }
         if ($mode.StartsWith('clipboard')) {
             $expectedReads = if ($mode -in @('clipboard-error', 'clipboard-check')) { 1 } else { 2 }
             if ($state.clears -ne 1 -or $state.reads -ne $expectedReads -or $state.prompts -ne $expectedReads) { throw "Wrong clipboard lifecycle in $mode" }
+        } elseif ($mode.StartsWith('token-only')) {
+            $expectedUserReads = if ($mode.EndsWith('error')) { 0 } else { 1 }
+            if ($state.clears -ne 1 -or $state.reads -ne 1 -or $state.prompts -ne 0 -or $state.userReads -ne $expectedUserReads) { throw "Wrong token-only lifecycle in $mode" }
         } elseif ($state.clears -ne 0 -or $state.reads -ne 0) { throw 'Unexpected clipboard access' }
         if ($mode -eq 'environment' -and $state.prompts -ne 0) { throw 'Environment mode prompted for input' }
         if ($mode -eq 'mixed' -and $state.prompts -ne 1) { throw 'Missing masked fallback' }
-        if ($mode -eq 'clipboard-error') {
+        if ($mode.EndsWith('error')) {
             if (($output -join '') -notlike '*Falha ao verificar*') { throw 'Missing safe failure notice' }
         } elseif ($options.Register -and ($output -join '') -notlike '*Verificado:*') { throw "Missing verification in $mode" }
         Write-Output "PASS: $mode"
