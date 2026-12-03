@@ -1,26 +1,29 @@
 "use client";
 
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useId, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search } from "lucide-react";
 import { Sheet } from "@/components/sheet";
 import { Button } from "@/components/ui/button";
 import { currentMonthRef, formatDate, monthLabel, monthRefToParam, shiftMonth } from "@/lib/dates";
+import { filterDebtExpenses, type FilterableDebtExpense } from "@/lib/debt-expense-filter";
 import { formatCents } from "@/lib/money";
 import { useLocale } from "@/lib/i18n/context";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { registerDebtPaymentFromTransaction } from "@/server/actions/debts";
 
-type Expense = { id: string; description: string; amountCents: number; date: string; accountName: string | null; categoryName: string | null };
+type Expense = FilterableDebtExpense & { id: string; date: string };
 
 export function DebtExpenseModal({ debtId, linkedIds, onClose }: { debtId: string; linkedIds: string[]; onClose: () => void }) {
   const locale = useLocale();
   const t = (key: string) => translatePlanning(locale, key);
   const router = useRouter();
+  const searchId = useId();
   const [month, setMonth] = useState(currentMonthRef);
   const [data, setData] = useState<{ month: string; expenses: Expense[] } | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
   const [added, setAdded] = useState<string[]>([]);
   const [retry, setRetry] = useState(0);
   const [pending, start] = useTransition();
@@ -37,6 +40,8 @@ export function DebtExpenseModal({ debtId, linkedIds, onClose }: { debtId: strin
     return () => controller.abort();
   }, [param, retry]);
   const loading = data?.month !== param;
+  const hasExpenses = !loading && loadError !== param && (data?.expenses.length ?? 0) > 0;
+  const filteredExpenses = hasExpenses ? filterDebtExpenses(data?.expenses ?? [], search) : [];
   return <Sheet title={t("Adicionar lançamento")} onClose={onClose} closeDisabled={pending}>
     <div className="space-y-4 pb-3">
       <div className="flex items-center justify-between gap-2">
@@ -45,10 +50,30 @@ export function DebtExpenseModal({ debtId, linkedIds, onClose }: { debtId: strin
         <button type="button" aria-label={t("Próximo mês")} disabled={pending || month.year >= 9999} onClick={() => { setError(null); setMonth(shiftMonth(month, 1)); }} className="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--surface-2)] disabled:opacity-50"><ChevronRight className="size-5" /></button>
       </div>
       <p className="muted text-sm">{t("Selecione uma despesa para abater do saldo da dívida.")}</p>
+      {hasExpenses && (
+        <search>
+          <label htmlFor={searchId} className="sr-only">{t("Buscar despesa")}</label>
+          <div className="relative">
+            <Search aria-hidden="true" className="muted pointer-events-none absolute top-1/2 left-3 size-4 -translate-y-1/2" />
+            <input
+              id={searchId}
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              aria-label={t("Buscar despesa")}
+              placeholder={t("Buscar por nome ou valor...")}
+              autoCorrect="off"
+              autoCapitalize="none"
+              spellCheck={false}
+              className="input-base min-h-11 w-full pl-9 text-base"
+            />
+          </div>
+        </search>
+      )}
       {error && <p role="alert" className="text-sm text-[var(--text-out)]">{error}</p>}
       {added.length > 0 && <p role="status" className="text-sm">{t("Pagamento lançado.")}</p>}
-      {loading ? <p role="status">{t("Carregando...")}</p> : loadError === param ? <div role="alert"><p>{t("Não foi possível carregar as despesas.")}</p><Button type="button" onClick={() => { setLoadError(null); setData(null); setRetry(v => v + 1); }}>{t("Tentar novamente")}</Button></div> : data?.expenses.length === 0 ? <p className="muted py-4 text-sm">{t("Nenhuma despesa neste mês.")}</p> : <ul className="divide-y" aria-busy={pending}>
-        {data?.expenses.map(expense => {
+      {loading ? <p role="status">{t("Carregando...")}</p> : loadError === param ? <div role="alert"><p>{t("Não foi possível carregar as despesas.")}</p><Button type="button" onClick={() => { setLoadError(null); setData(null); setRetry(v => v + 1); }}>{t("Tentar novamente")}</Button></div> : data?.expenses.length === 0 ? <p className="muted py-4 text-sm">{t("Nenhuma despesa neste mês.")}</p> : filteredExpenses.length === 0 ? <p role="status" className="muted py-4 text-sm">{t("Nenhuma despesa encontrada para essa busca.")}</p> : <ul className="divide-y" aria-busy={pending}>
+        {filteredExpenses.map(expense => {
           const linked = linkedIds.includes(expense.id) || added.includes(expense.id);
           return <li key={expense.id} className="py-3">
             <button type="button" disabled={pending || linked} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg p-2 text-left hover:bg-[var(--surface-2)] disabled:opacity-60" onClick={() => start(async () => {
