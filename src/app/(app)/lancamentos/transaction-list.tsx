@@ -212,7 +212,10 @@ function Row({
               : dict["Dividir despesa com outras pessoas"]
           }
           disabled={pending}
-          onClick={() => setSplitOpen(true)}
+          onClick={() => {
+            setCategoryOpen(false);
+            setSplitOpen(true);
+          }}
           className={["inline-flex items-center justify-center",["min-h-11 min-w-11", cn(
             "shrink-0 cursor-pointer rounded-[var(--radius-xs)] p-1.5 transition-colors hover:bg-[var(--surface-2)]",
             isSplit ? "text-[var(--text-brand)]" : "text-[var(--text-muted)] hover:text-[var(--text)]",
@@ -236,11 +239,12 @@ function Row({
               : dict["Marcar como transferência entre contas suas"]
           }
           disabled={pending}
-          onClick={() =>
+          onClick={() => {
+            setCategoryOpen(false);
             start(async () => {
               await setTransactionTransfer(tx.id, !tx.isTransfer);
-            })
-          }
+            });
+          }}
           className={["inline-flex items-center justify-center",["min-h-11 min-w-11", cn(
             "shrink-0 cursor-pointer rounded-[var(--radius-xs)] p-1.5 transition-colors hover:bg-[var(--surface-2)]",
             tx.isTransfer ? "text-[var(--text-brand)]" : "text-[var(--text-muted)]",
@@ -255,6 +259,7 @@ function Row({
         aria-label={`${dict["Excluir "]}${tx.description}`}
         disabled={pending}
         onClick={async () => {
+          setCategoryOpen(false);
           const ok = await confirm({
             title: isPairedTransfer
               ? `${dict["Excluir transferência \""]}${tx.description}${dict["\"?"]}`
@@ -278,6 +283,7 @@ function Row({
         aria-label={`${dict["Excluir lançamento Pluggy "]}${tx.description}`}
         disabled={pending}
         onClick={async () => {
+          setCategoryOpen(false);
           const ok = await confirm({
             title: `${dict["Excluir lançamento importado \""]}${tx.description}${dict["\"?"]}`,
             description: dict["Este lançamento será removido e ficará bloqueado contra reimportação na próxima sincronização. Esta ação não pode ser desfeita."],
@@ -423,7 +429,7 @@ function Row({
           </Select>
         </Field> : <p className="text-sm text-[var(--text-muted)]">{dict["Transferência entre contas."]}</p>}
         {categoryError && <p role="alert" className="mt-3 text-sm text-[var(--text-out)]">{categoryError}</p>}
-        <div className="mt-4 flex flex-wrap gap-2" onClickCapture={() => setCategoryOpen(false)}>{rowActions}</div>
+        <div className="mt-4 flex flex-wrap gap-2">{rowActions}</div>
         <Button type="button" className="mt-4 min-h-11 w-full" onClick={() => setCategoryOpen(false)}>{dict["Concluir"]}</Button>
       </Sheet>}
     </li>
