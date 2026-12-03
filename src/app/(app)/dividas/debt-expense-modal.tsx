@@ -1,0 +1,70 @@
+"use client";
+
+import { useEffect, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { ChevronLeft, ChevronRight } from "lucide-react";
+import { Sheet } from "@/components/sheet";
+import { Button } from "@/components/ui/button";
+import { currentMonthRef, formatDate, monthLabel, monthRefToParam, shiftMonth } from "@/lib/dates";
+import { formatCents } from "@/lib/money";
+import { useLocale } from "@/lib/i18n/context";
+import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
+import { registerDebtPaymentFromTransaction } from "@/server/actions/debts";
+
+type Expense = { id: string; description: string; amountCents: number; date: string; accountName: string | null; categoryName: string | null };
+
+export function DebtExpenseModal({ debtId, linkedIds, onClose }: { debtId: string; linkedIds: string[]; onClose: () => void }) {
+  const locale = useLocale();
+  const t = (key: string) => translatePlanning(locale, key);
+  const router = useRouter();
+  const [month, setMonth] = useState(currentMonthRef);
+  const [data, setData] = useState<{ month: string; expenses: Expense[] } | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState<string[]>([]);
+  const [retry, setRetry] = useState(0);
+  const [pending, start] = useTransition();
+  const param = monthRefToParam(month);
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(`/api/dividas/despesas?m=${param}`, { signal: controller.signal, cache: "no-store" })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        const body = await response.json();
+        if (!controller.signal.aborted) { setData(body); setLoadError(null); }
+      })
+      .catch(() => { if (!controller.signal.aborted) { setData({ month: param, expenses: [] }); setLoadError(param); } });
+    return () => controller.abort();
+  }, [param, retry]);
+  const loading = data?.month !== param;
+  return <Sheet title={t("Adicionar lançamento")} onClose={onClose} closeDisabled={pending}>
+    <div className="space-y-4 pb-3">
+      <div className="flex items-center justify-between gap-2">
+        <button type="button" aria-label={t("Mês anterior")} disabled={pending || month.year <= 1000} onClick={() => { setError(null); setMonth(shiftMonth(month, -1)); }} className="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--surface-2)] disabled:opacity-50"><ChevronLeft className="size-5" /></button>
+        <h3 className="text-center text-sm font-semibold capitalize" aria-live="polite">{monthLabel(month, locale)}</h3>
+        <button type="button" aria-label={t("Próximo mês")} disabled={pending || month.year >= 9999} onClick={() => { setError(null); setMonth(shiftMonth(month, 1)); }} className="flex size-11 shrink-0 items-center justify-center rounded-lg hover:bg-[var(--surface-2)] disabled:opacity-50"><ChevronRight className="size-5" /></button>
+      </div>
+      <p className="muted text-sm">{t("Selecione uma despesa para abater do saldo da dívida.")}</p>
+      {error && <p role="alert" className="text-sm text-[var(--text-out)]">{error}</p>}
+      {added.length > 0 && <p role="status" className="text-sm">{t("Pagamento lançado.")}</p>}
+      {loading ? <p role="status">{t("Carregando...")}</p> : loadError === param ? <div role="alert"><p>{t("Não foi possível carregar as despesas.")}</p><Button type="button" onClick={() => { setLoadError(null); setData(null); setRetry(v => v + 1); }}>{t("Tentar novamente")}</Button></div> : data?.expenses.length === 0 ? <p className="muted py-4 text-sm">{t("Nenhuma despesa neste mês.")}</p> : <ul className="divide-y" aria-busy={pending}>
+        {data?.expenses.map(expense => {
+          const linked = linkedIds.includes(expense.id) || added.includes(expense.id);
+          return <li key={expense.id} className="py-3">
+            <button type="button" disabled={pending || linked} className="flex min-h-11 w-full items-center justify-between gap-3 rounded-lg p-2 text-left hover:bg-[var(--surface-2)] disabled:opacity-60" onClick={() => start(async () => {
+              setError(null);
+              try {
+                const result = await registerDebtPaymentFromTransaction(debtId, expense.id);
+                if (result.error) setError(result.error);
+                else { setAdded(ids => [...ids, expense.id]); router.refresh(); }
+              } catch { setError(t("Não foi possível lançar o pagamento.")); }
+            })}>
+              <span className="min-w-0 break-words"><span className="block text-sm font-medium">{expense.description}</span><span className="muted block text-xs">{formatDate(expense.date, locale)} · {[expense.accountName, expense.categoryName].filter(Boolean).join(" · ")}</span>{linked && <span className="text-xs font-medium">{t("Já lançado")}</span>}</span>
+              <span className="tnum shrink-0 text-sm font-semibold">{formatCents(expense.amountCents, locale)}</span>
+            </button>
+          </li>;
+        })}
+      </ul>}
+    </div>
+  </Sheet>;
+}

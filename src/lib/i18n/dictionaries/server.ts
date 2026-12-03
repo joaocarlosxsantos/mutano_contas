@@ -1,6 +1,12 @@
 import type { Locale } from "../config";
 
 export const ptBR = {
+  "Não autenticado.": "Não autenticado.",
+  "Mês inválido.": "Mês inválido.",
+  "Pagamento não encontrado.": "Pagamento não encontrado.",
+  "Despesa não encontrada.": "Despesa não encontrada.",
+  "Esta despesa já foi lançada nesta dívida.": "Esta despesa já foi lançada nesta dívida.",
+  "Esta dívida já está quitada.": "Esta dívida já está quitada.",
   "No caminho certo": "No caminho certo",
   "Muito saudável": "Muito saudável",
   "Precisa de ajustes": "Precisa de ajustes",
@@ -378,6 +384,12 @@ export const ptBR = {
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
+  "Não autenticado.": "Not authenticated.",
+  "Mês inválido.": "Invalid month.",
+  "Pagamento não encontrado.": "Payment not found.",
+  "Despesa não encontrada.": "Expense not found.",
+  "Esta despesa já foi lançada nesta dívida.": "This expense has already been recorded against this debt.",
+  "Esta dívida já está quitada.": "This debt has already been paid off.",
   "No caminho certo": "On the right track",
   "Muito saudável": "Very healthy",
   "Precisa de ajustes": "Needs adjustments",

@@ -1041,6 +1041,7 @@ export async function getRecurringStatus(userId: string, ref: MonthRef): Promise
 // ---------------------------------------------------------------- dívidas
 
 export type DebtRow = {
+  payments: import("@/lib/debt-payment-note").DebtPayment[];
   id: string;
   name: string;
   creditor: string | null;
@@ -1088,8 +1089,13 @@ export async function getDebtOverview(userId: string): Promise<DebtOverview> {
     .groupBy(debtPayments.debtId);
 
   const paidById = new Map(paid.map((p) => [p.debtId, Number(p.total)]));
+  const paymentRows = await db.select().from(debtPayments)
+    .where(inArray(debtPayments.debtId, rows.map(d => d.id)))
+    .orderBy(desc(debtPayments.date), desc(debtPayments.id));
+  const { parseDebtPaymentNote } = await import("@/lib/debt-payment-note");
 
   const debts: DebtRow[] = rows.map((d) => ({
+    payments: paymentRows.filter(p => p.debtId === d.id).map(p => ({ id: p.id, amountCents: p.amountCents, date: p.date, ...parseDebtPaymentNote(p.note) })),
     id: d.id,
     name: d.name,
     creditor: d.creditor,

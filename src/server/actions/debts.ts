@@ -6,7 +6,8 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { debtPayments, debts } from "@/db/schema";
+import { debtPayments, debts, transactions } from "@/db/schema";
+import { manualPaymentNote, parseDebtPaymentNote, transactionPaymentNote } from "@/lib/debt-payment-note";
 import { requireUserId } from "@/lib/auth";
 import { effectiveDelta } from "@/lib/effectiveDelta";
 import { parseMoneyToCents, MAX_CENTS } from "@/lib/money";
@@ -130,6 +131,9 @@ export async function registerDebtPayment(
   const userId = await requireUserId();
 
   const amountCents = Math.abs(parseMoneyToCents(String(formData.get("amount") ?? "")));
+  if (!z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/).safeParse(debtId).success) return { error: translateServer(locale, "Confira os campos.") };
+  const note = safeNotesSchema(2000).safeParse(String(formData.get("note") ?? ""));
+  if (!note.success) return { error: translateServer(locale, "Confira os campos.") };
 
   if (amountCents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
   if (amountCents <= 0) return { error: translateServer(locale, "Informe o valor pago.") };
@@ -143,10 +147,10 @@ export async function registerDebtPayment(
       .where(and(eq(debts.id, debtId), eq(debts.userId, userId)))
       .for("update")
       .limit(1);
-    if (!debt) return false;
+    if (!debt) return { error: translateServer(locale, "Dívida não encontrada.") };
 
     const paid = -effectiveDelta(debt.balanceCents, -amountCents);
-    if (paid === 0) return true;
+    if (paid === 0) return { error: translateServer(locale, "Esta dívida já está quitada.") };
 
     await tx
       .update(debts)
@@ -155,14 +159,56 @@ export async function registerDebtPayment(
     await tx.insert(debtPayments).values({
       debtId,
       amountCents: paid,
-      note: String(formData.get("note") ?? "") || null,
+      note: manualPaymentNote(note.data ?? ""),
     });
-    return true;
+    return { ok: true };
   });
-  if (!found) return { error: translateServer(locale, "Dívida não encontrada.") };
+  if (found.error) return found;
 
   refresh();
   return { ok: true };
+}
+
+export async function registerDebtPaymentFromTransaction(debtId: string, transactionId: string): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
+  const userId = await requireUserId();
+  const id = z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/);
+  if (!z.object({ debtId: id, transactionId: id }).safeParse({ debtId, transactionId }).success) return { error: translateServer(locale, "Confira os campos.") };
+  const result = await db.transaction(async tx => {
+    const [debt] = await tx.select().from(debts).where(and(eq(debts.id, debtId), eq(debts.userId, userId))).for("update").limit(1);
+    if (!debt) return { error: translateServer(locale, "Dívida não encontrada.") };
+    const [expense] = await tx.select().from(transactions).where(and(eq(transactions.id, transactionId), eq(transactions.userId, userId), eq(transactions.kind, "EXPENSE"), eq(transactions.isTransfer, false))).for("share").limit(1);
+    if (!expense) return { error: translateServer(locale, "Despesa não encontrada.") };
+    const payments = await tx.select({ note: debtPayments.note }).from(debtPayments).where(eq(debtPayments.debtId, debtId));
+    if (payments.some(payment => parseDebtPaymentNote(payment.note).transactionId === transactionId)) return { error: translateServer(locale, "Esta despesa já foi lançada nesta dívida.") };
+    if (!Number.isSafeInteger(expense.amountCents) || expense.amountCents <= 0 || expense.amountCents > MAX_CENTS) return { error: translateServer(locale, "Informe o valor pago.") };
+    const paid = -effectiveDelta(debt.balanceCents, -expense.amountCents);
+    if (paid === 0) return { error: translateServer(locale, "Esta dívida já está quitada.") };
+    await tx.update(debts).set({ balanceCents: debt.balanceCents - paid, updatedAt: new Date() }).where(and(eq(debts.id, debtId), eq(debts.userId, userId)));
+    await tx.insert(debtPayments).values({ debtId, amountCents: paid, date: expense.date, note: transactionPaymentNote(transactionId, expense.description) });
+    return { ok: true };
+  });
+  if (result.ok) refresh();
+  return result;
+}
+
+export async function deleteDebtPayment(paymentId: string): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
+  const userId = await requireUserId();
+  if (!z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/).safeParse(paymentId).success) return { error: translateServer(locale, "Confira os campos.") };
+  const result = await db.transaction(async tx => {
+    // Find the owner first; always lock the debt before deleting a payment.
+    const [owned] = await tx.select({ debtId: debts.id }).from(debtPayments).innerJoin(debts, eq(debtPayments.debtId, debts.id)).where(and(eq(debtPayments.id, paymentId), eq(debts.userId, userId))).limit(1);
+    if (!owned) return { error: translateServer(locale, "Pagamento não encontrado.") };
+    const [debt] = await tx.select().from(debts).where(and(eq(debts.id, owned.debtId), eq(debts.userId, userId))).for("update").limit(1);
+    if (!debt) return { error: translateServer(locale, "Dívida não encontrada.") };
+    const [payment] = await tx.delete(debtPayments).where(and(eq(debtPayments.id, paymentId), eq(debtPayments.debtId, debt.id))).returning({ amountCents: debtPayments.amountCents });
+    if (!payment) return { error: translateServer(locale, "Pagamento não encontrado.") };
+    await tx.update(debts).set({ balanceCents: Math.min(MAX_CENTS, debt.balanceCents + payment.amountCents), updatedAt: new Date() }).where(and(eq(debts.id, debt.id), eq(debts.userId, userId)));
+    return { ok: true };
+  });
+  if (result.ok) refresh();
+  return result;
 }
 
 export async function deleteDebt(id: string): Promise<ActionState> {

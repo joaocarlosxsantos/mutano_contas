@@ -4,16 +4,18 @@ import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { useLocale } from "@/lib/i18n/context";
 import { useState, useTransition } from "react";
 import { Trash2 } from "lucide-react";
-import { deleteDebt, registerDebtPayment, updateDebtField } from "@/server/actions/debts";
-import { Button } from "@/components/ui/button";
-import { MoneyInput } from "@/components/ui/field";
+import { deleteDebt, updateDebtField } from "@/server/actions/debts";
 import { formatCents, formatCentsPlain } from "@/lib/money";
 import { DEBT_KIND_LABEL, annualRateFromMonthly } from "@/lib/debts";
 import { cn } from "@/lib/cn";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Hint } from "@/components/ui/hint";
 
+import { DebtPaymentsSection } from "./debt-payments-section";
+import type { DebtPayment } from "@/lib/debt-payment-note";
+
 type Debt = {
+  payments: DebtPayment[];
   id: string;
   name: string;
   creditor: string | null;
@@ -39,7 +41,6 @@ export function DebtList({ debts }: { debts: Debt[] }) {
 function Row({ debt }: { debt: Debt }) {
   const locale = useLocale();
   const [pending, start] = useTransition();
-  const [paying, setPaying] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const confirm = useConfirm();
 
@@ -132,31 +133,9 @@ function Row({ debt }: { debt: Debt }) {
         ) : (
           <span className="muted">{translatePlanning(locale, "Sem juros informados")}</span>
         )}
-        <button
-          type="button"
-          onClick={() => setPaying((v) => !v)}
-          className="min-h-11 min-w-11 ml-auto cursor-pointer font-medium text-[var(--text-brand)] hover:underline"
-        >
-          {paying ? translatePlanning(locale, "Fechar") : translatePlanning(locale, "Registrar pagamento")}
-        </button>
       </div>
 
-      {paying ? (
-        <form
-          className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border bg-[var(--surface-2)] p-3"
-          action={async (formData) => {
-            await registerDebtPayment(debt.id, formData);
-            setPaying(false);
-          }}
-        >
-          <div className="min-w-36 flex-1">
-            <label className="mb-1.5 block text-xs font-medium">{translatePlanning(locale, "Valor pago")}</label>
-            <MoneyInput className="min-h-12 min-w-0 max-w-full text-base!" name="amount" inputMode="decimal" placeholder={translatePlanning(locale, "0,00")} required />
-          </div>
-          <Button className="min-h-11 min-w-11" type="submit" size="sm">
-            {translatePlanning(locale, "Abater do saldo")} </Button>
-        </form>
-      ) : null}
+      <DebtPaymentsSection debt={debt} />
     </li>
   );
 }
