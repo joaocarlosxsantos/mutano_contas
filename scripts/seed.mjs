@@ -9,14 +9,29 @@
 import postgres from "postgres";
 import bcrypt from "bcryptjs";
 import { randomBytes } from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 
-const url = process.env.DATABASE_URL;
-if (!url) {
-  console.error("DATABASE_URL não definida. Crie o .env a partir do .env.example.");
-  process.exit(1);
+const LOCAL_DB_HOSTS = new Set(["localhost", "127.0.0.1", "financeiro-db"]);
+
+export function assertSafeSeedDatabaseUrl(databaseUrl, argv = []) {
+  if (!databaseUrl) {
+    throw new Error("DATABASE_URL não definida. Crie o .env a partir do .env.example.");
+  }
+
+  let hostname;
+  try {
+    hostname = new URL(databaseUrl).hostname.toLowerCase();
+  } catch {
+    throw new Error("Recusado: DATABASE_URL inválida.");
+  }
+
+  if (!LOCAL_DB_HOSTS.has(hostname) && !argv.includes("--force-remote")) {
+    throw new Error(
+      "Recusado: DATABASE_URL não aponta para um banco local (localhost, 127.0.0.1 ou financeiro-db). Use --force-remote para confirmar execução remota.",
+    );
+  }
 }
-
-const sql = postgres(url, { max: 1 });
 
 const id = () =>
   Date.now().toString(36).padStart(9, "0") + randomBytes(9).toString("hex").slice(0, 17);
@@ -51,7 +66,7 @@ const PATTERN = [
 
 const jitter = (c) => Math.round(c * (0.85 + Math.random() * 0.3));
 
-async function main() {
+async function main(sql) {
   const email = "demo@financeiro.app";
   await sql`delete from users where email = ${email}`;
 
@@ -112,9 +127,19 @@ async function main() {
   console.log(`Login: ${email} / demo12345`);
 }
 
-main()
-  .catch((e) => {
-    console.error(e);
+export async function runSeed(databaseUrl = process.env.DATABASE_URL, argv = process.argv.slice(2)) {
+  assertSafeSeedDatabaseUrl(databaseUrl, argv);
+  const sql = postgres(databaseUrl, { max: 1 });
+  try {
+    await main(sql);
+  } finally {
+    await sql.end();
+  }
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  runSeed().catch((e) => {
+    console.error(e instanceof Error ? e.message : e);
     process.exitCode = 1;
-  })
-  .finally(() => sql.end());
+  });
+}

@@ -93,5 +93,9 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.writeFileSync(target, JSON.stringify(result, null, 2) + "\n");
     console.log(JSON.stringify({ code: "help_corpus_built", chunks: result.chunks.length, version: result.version }));
-  } catch { console.error("help_corpus_validation_failed"); process.exitCode = 1; }
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    console.error(`help_corpus_validation_failed: ${reason}`);
+    process.exitCode = 1;
+  }
 }
