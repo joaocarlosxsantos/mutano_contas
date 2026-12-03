@@ -19,6 +19,18 @@ import {
 
 export type ActionState = { error?: string; ok?: boolean };
 
+const debtIdSchema = z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/);
+
+const updateDebtFieldSchema = z.object({
+  id: debtIdSchema,
+  field: z.enum(["balance", "rate", "minimum"]),
+  value: z
+    .string()
+    .trim()
+    .max(50)
+    .refine((v) => v === "" || /^(?:r\$\s*)?[-\d.,\s]+%?$/i.test(v)),
+});
+
 function refresh() {
   revalidatePath("/dividas");
   revalidatePath("/painel");
@@ -100,19 +112,22 @@ export async function updateDebtField(input: {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
 
+  const parsed = updateDebtFieldSchema.safeParse(input);
+  if (!parsed.success) return { error: translateServer(locale, "Confira os campos.") };
+
   const patch =
-    input.field === "balance"
-      ? { balanceCents: Math.abs(parseMoneyToCents(input.value)) }
-      : input.field === "minimum"
-        ? { minimumPaymentCents: Math.abs(parseMoneyToCents(input.value)) }
-        : { monthlyRateBps: parseRateToBps(input.value) };
+    parsed.data.field === "balance"
+      ? { balanceCents: Math.abs(parseMoneyToCents(parsed.data.value)) }
+      : parsed.data.field === "minimum"
+        ? { minimumPaymentCents: Math.abs(parseMoneyToCents(parsed.data.value)) }
+        : { monthlyRateBps: parseRateToBps(parsed.data.value) };
 
   if (Object.values(patch).some((v) => v > MAX_CENTS)) return { error: translateServer(locale, "Valor muito alto.") };
 
   await db
     .update(debts)
     .set({ ...patch, updatedAt: new Date() })
-    .where(and(eq(debts.id, input.id), eq(debts.userId, userId)));
+    .where(and(eq(debts.id, parsed.data.id), eq(debts.userId, userId)));
 
   refresh();
   return { ok: true };
@@ -131,7 +146,7 @@ export async function registerDebtPayment(
   const userId = await requireUserId();
 
   const amountCents = Math.abs(parseMoneyToCents(String(formData.get("amount") ?? "")));
-  if (!z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/).safeParse(debtId).success) return { error: translateServer(locale, "Confira os campos.") };
+  if (!debtIdSchema.safeParse(debtId).success) return { error: translateServer(locale, "Confira os campos.") };
   const note = safeNotesSchema(2000).safeParse(String(formData.get("note") ?? ""));
   if (!note.success) return { error: translateServer(locale, "Confira os campos.") };
 
@@ -172,8 +187,7 @@ export async function registerDebtPayment(
 export async function registerDebtPaymentFromTransaction(debtId: string, transactionId: string): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
-  const id = z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/);
-  if (!z.object({ debtId: id, transactionId: id }).safeParse({ debtId, transactionId }).success) return { error: translateServer(locale, "Confira os campos.") };
+  if (!z.object({ debtId: debtIdSchema, transactionId: debtIdSchema }).safeParse({ debtId, transactionId }).success) return { error: translateServer(locale, "Confira os campos.") };
   const result = await db.transaction(async tx => {
     const [debt] = await tx.select().from(debts).where(and(eq(debts.id, debtId), eq(debts.userId, userId))).for("update").limit(1);
     if (!debt) return { error: translateServer(locale, "Dívida não encontrada.") };
@@ -195,7 +209,7 @@ export async function registerDebtPaymentFromTransaction(debtId: string, transac
 export async function deleteDebtPayment(paymentId: string): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
-  if (!z.string().regex(/^[a-zA-Z0-9_-]{1,32}$/).safeParse(paymentId).success) return { error: translateServer(locale, "Confira os campos.") };
+  if (!debtIdSchema.safeParse(paymentId).success) return { error: translateServer(locale, "Confira os campos.") };
   const result = await db.transaction(async tx => {
     // Find the owner first; always lock the debt before deleting a payment.
     const [owned] = await tx.select({ debtId: debts.id }).from(debtPayments).innerJoin(debts, eq(debtPayments.debtId, debts.id)).where(and(eq(debtPayments.id, paymentId), eq(debts.userId, userId))).limit(1);
@@ -214,9 +228,11 @@ export async function deleteDebtPayment(paymentId: string): Promise<ActionState>
 export async function deleteDebt(id: string): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
+  const parsed = debtIdSchema.safeParse(id);
+  if (!parsed.success) return { error: translateServer(locale, "Confira os campos.") };
   const result = await db
     .delete(debts)
-    .where(and(eq(debts.id, id), eq(debts.userId, userId)))
+    .where(and(eq(debts.id, parsed.data), eq(debts.userId, userId)))
     .returning({ id: debts.id });
   if (result.length === 0) return { error: translateServer(locale, "Não encontrado.") };
   refresh();

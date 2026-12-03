@@ -51,6 +51,6 @@ export function DebtPaymentsSection({ debt }: { debt: { id: string; balanceCents
       <label className="min-w-36 flex-1 text-xs font-medium">{t("Valor pago")}<MoneyInput name="amount" required disabled={pending} placeholder={t("0,00")} className="mt-1 min-h-11" /></label>
       <Button type="submit" size="sm" disabled={pending}>{t("Abater do saldo")}</Button>
     </form>}
-    {open && <DebtExpenseModal debtId={debt.id} linkedIds={debt.payments.flatMap(payment => payment.transactionId ? [payment.transactionId] : [])} onClose={() => setOpen(false)} />}
+    {open && <DebtExpenseModal debtId={debt.id} balanceCents={debt.balanceCents} linkedIds={debt.payments.flatMap(payment => payment.transactionId ? [payment.transactionId] : [])} onClose={() => setOpen(false)} />}
   </section>;
 }

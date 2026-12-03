@@ -1,12 +1,36 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import { MAX_CENTS } from "@/lib/money";
-const mocks = vi.hoisted(() => ({ user: vi.fn(), transaction: vi.fn(), refresh: vi.fn() }));
+const mocks = vi.hoisted(() => ({ user: vi.fn(), transaction: vi.fn(), refresh: vi.fn(), updateWhere: vi.fn(), deleteReturning: vi.fn() }));
 vi.mock("@/lib/auth", () => ({ requireUserId: mocks.user }));
-vi.mock("@/db", () => ({ db: { transaction: mocks.transaction } }));
+vi.mock("@/db", () => ({
+  db: {
+    transaction: mocks.transaction,
+    update: () => ({
+      set: (value: unknown) => {
+        updates(value);
+        return {
+          where: (condition: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+            filters.push(new PgDialect().sqlToQuery(condition));
+            return mocks.updateWhere();
+          },
+        };
+      },
+    }),
+    delete: () => {
+      deletes();
+      return {
+        where: (condition: Parameters<PgDialect["sqlToQuery"]>[0]) => {
+          filters.push(new PgDialect().sqlToQuery(condition));
+          return { returning: mocks.deleteReturning };
+        },
+      };
+    },
+  },
+}));
 vi.mock("next/cache", () => ({ revalidatePath: mocks.refresh }));
 vi.mock("@/lib/i18n/server", () => ({ getLocale: async () => "en" }));
-import { deleteDebtPayment, registerDebtPayment, registerDebtPaymentFromTransaction } from "./debts";
+import { deleteDebt, deleteDebtPayment, registerDebtPayment, registerDebtPaymentFromTransaction, updateDebtField } from "./debts";
 
 let results: unknown[][];
 let filters: { sql: string; params: unknown[] }[];
@@ -17,6 +41,8 @@ let deletes: ReturnType<typeof vi.fn<() => void>>;
 beforeEach(() => {
   vi.resetAllMocks(); results = []; filters = []; locks = [];
   mocks.user.mockResolvedValue("owner");
+  mocks.updateWhere.mockResolvedValue(undefined);
+  mocks.deleteReturning.mockResolvedValue([]);
   updates = vi.fn(); inserts = vi.fn(); deletes = vi.fn();
   const query = () => {
     const chain = {
@@ -108,5 +134,27 @@ describe("debt payment actions", () => {
     const form = new FormData(); form.set("amount", "10,00");
     expect((await registerDebtPayment("debt", form)).error).toBe("This debt has already been paid off.");
     expect(inserts).not.toHaveBeenCalled();
+  });
+  it("validates id, field, and value in updateDebtField while isolating by userId", async () => {
+    expect((await updateDebtField({ id: "bad id", field: "balance", value: "100" })).error).toBe("Check the fields.");
+    expect((await updateDebtField({ id: "debt", field: "other" as "balance", value: "100" })).error).toBe("Check the fields.");
+    expect((await updateDebtField({ id: "debt", field: "balance", value: "abc" })).error).toBe("Check the fields.");
+    expect(updates).not.toHaveBeenCalled();
+
+    expect(await updateDebtField({ id: "debt", field: "balance", value: "150,00" })).toEqual({ ok: true });
+    expect(updates).toHaveBeenCalledWith(expect.objectContaining({ balanceCents: 15000 }));
+    expect(filters[0].params).toEqual(["debt", "owner"]);
+  });
+  it("validates id in deleteDebt and preserves userId ownership check", async () => {
+    expect((await deleteDebt("bad id")).error).toBe("Check the fields.");
+    expect(deletes).not.toHaveBeenCalled();
+
+    mocks.deleteReturning.mockResolvedValueOnce([]);
+    expect((await deleteDebt("foreign")).error).toBe("Not found.");
+    expect(filters[0].params).toEqual(["foreign", "owner"]);
+
+    mocks.deleteReturning.mockResolvedValueOnce([{ id: "debt" }]);
+    expect(await deleteDebt("debt")).toEqual({ ok: true });
+    expect(filters[1].params).toEqual(["debt", "owner"]);
   });
 });
