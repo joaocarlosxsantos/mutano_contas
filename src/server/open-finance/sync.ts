@@ -11,6 +11,7 @@ import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { anchorPluggyCivilDate, isBeforeCutoff } from "./cutoff";
 import { categorizeBatch, disabledCategorizerProvider, type CategorizationCategory } from "@/server/categorization";
 import { isExternalIdentityTombstoned } from "./deletion-policy";
+import { describeSyncFailure, pluggyItemFailure, type SyncStage } from "./sync-failure";
 
 import { notificationDispatcher } from "@/server/notifications/dispatcher";
 
@@ -21,12 +22,11 @@ export const safeError = (error: unknown) => error instanceof PluggyHttpError
   ? pluggyErrorForUser(error)
   : "Não foi possível concluir. Confira a conexão e tente novamente.";
 
-function persistedError(error: unknown): string {
-  if (error instanceof PluggyHttpError) return JSON.stringify({ status: error.status, code: error.code, message: error.providerMessage.slice(0, 200) });
-  return safeError(error).replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 200);
+function persistedError(failure: ReturnType<typeof describeSyncFailure>): string {
+  return `${failure.stage}:${failure.code}`;
 }
 
-export async function resolvePluggyApiKey(userId: string, signal?: AbortSignal): Promise<string> {
+export async function resolvePluggyApiKey(userId: string, signal?: AbortSignal, onAuthenticate?: () => void): Promise<string> {
   signal?.throwIfAborted();
   const [credentials] = await db
     .select({
@@ -43,6 +43,7 @@ export async function resolvePluggyApiKey(userId: string, signal?: AbortSignal):
 
   const clientId = decryptSecret(credentials.clientIdEnvelope, userId, "clientId");
   const clientSecret = decryptSecret(credentials.clientSecretEnvelope, userId, "clientSecret");
+  onAuthenticate?.();
   return authenticatePluggy(clientId, clientSecret, signal);
 }
 
@@ -63,9 +64,17 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
   const now = Date.now();
   const lastAttemptTime = connection?.lastAttemptAt instanceof Date ? connection.lastAttemptAt.getTime() : null;
   if (lastAttemptTime !== null && now - lastAttemptTime < cooldownMs) return { skipped: true, error: `Aguarde pelo menos ${mode === "auto" ? "5 minutos" : "60 segundos"} entre sincronizações.` };
-  const lock = await db.update(openFinanceConnections).set({ status: "SYNCING", lastAttemptAt: new Date(now), lastErrorCode: null }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), or(isNull(openFinanceConnections.lastAttemptAt), lte(openFinanceConnections.lastAttemptAt, new Date(now - cooldownMs))), or(ne(openFinanceConnections.status, "SYNCING"), lt(openFinanceConnections.lastAttemptAt, new Date(now - SYNC_STALE_LOCK_MS))))).returning({ id: openFinanceConnections.id });
+  let lock: Array<{ id: string }>;
+  try {
+    lock = await db.update(openFinanceConnections).set({ status: "SYNCING", lastAttemptAt: new Date(now), lastErrorCode: null }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), or(isNull(openFinanceConnections.lastAttemptAt), lte(openFinanceConnections.lastAttemptAt, new Date(now - cooldownMs))), or(ne(openFinanceConnections.status, "SYNCING"), lt(openFinanceConnections.lastAttemptAt, new Date(now - SYNC_STALE_LOCK_MS))))).returning({ id: openFinanceConnections.id });
+  } catch (error) {
+    const failure = describeSyncFailure("lock", error);
+    console.error("Open Finance sync failed", { ...failure, mode });
+    return { error: "Não foi possível concluir. Confira a conexão e tente novamente.", status: "ERROR", imported: 0, accounts: [] };
+  }
   if (!lock.length) return { skipped: true, error: "Esta conexão já está sincronizando. Aguarde e tente novamente." };
   let upstreamStatus: string | null = null;
+  let stage: SyncStage = "load";
   type Summary = { accountName: string; accountType: string; read: number; ignoredByDate: number; ignoredByTombstone: number; ignoredByType: number; invalid: number; inserted: number; updated: number; status: "PENDING" | "OK" | "ERROR"; error?: string };
   const summaries: Summary[] = [];
   const categorizationCounts = { user: 0, rule: 0, dictionary: 0, provider: 0, none: 0, transfers: 0, cardPaymentSuggestions: 0 };
@@ -101,13 +110,18 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
       summaries.push(summary);
       summariesByAccountId.set(row.id, summary);
     }
-    const apiKey = await resolvePluggyApiKey(userId, signal);
+    stage = "credentials";
+    const apiKey = await resolvePluggyApiKey(userId, signal, () => { stage = "auth"; });
+    stage = "credentials";
     const itemId = decryptSecret(connection.itemIdEnvelope, userId, "itemId");
+    stage = "item";
     const item = await getPluggyItemStatus(apiKey, itemId, signal);
     upstreamStatus = item.status;
-    if (item.status !== "UPDATED" || item.executionStatus !== "SUCCESS") throw new Error(`PLUGGY_ITEM_${item.status}_${item.executionStatus ?? "UNKNOWN"}`);
+    if (item.status !== "UPDATED" || item.executionStatus !== "SUCCESS") throw pluggyItemFailure(item.status, item.executionStatus);
+    stage = "accounts";
     const remoteAccounts = await getPluggyAccounts(apiKey, itemId, signal);
     const invId = investmentRemoteId(connection.id);
+    stage = "investments";
     const investment = linked.some((row) => row.type === "INVESTMENT" && row.externalAccountId === invId)
       ? await getPluggyInvestmentSnapshot(apiKey, itemId, invId, signal) : null;
     // Conta virtual "BANK": reaproveita o fluxo de saldo + lançamentos.
@@ -128,15 +142,19 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
         summary.error = "Moeda da conta não suportada.";
         continue;
       }
+      stage = "accounts";
       const snapshot = amountToCents(remote.balance);
       const snapshotAt = remote.updatedAt ? new Date(remote.updatedAt) : new Date();
+      stage = "bills";
       const bills = remote.type === "CREDIT" ? await getPluggyBills(apiKey, remote.id, signal) : [];
+      stage = "transactions";
       const remoteTx = investment && remote.id === invId ? investment.transactions : await getPluggyTransactions(apiKey, remote.id, cutoff, signal);
       summary.read = remoteTx.transactions.length + remoteTx.invalid;
       summary.invalid += remoteTx.invalid;
       prepared.push({ local, remote, summary, snapshot, snapshotAt, bills, transactions: remoteTx });
     }
     signal?.throwIfAborted();
+    stage = "persist";
     await db.transaction(async (tx) => {
       signal?.throwIfAborted();
       for (const batch of prepared) {
@@ -222,6 +240,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
       signal?.throwIfAborted();
     });
     signal?.throwIfAborted();
+    stage = "finalize";
     const imported = summaries.reduce((total, row) => total + row.inserted + row.updated, 0);
     const accountErrors = summaries.filter((summary) => summary.status === "ERROR").length;
     const finalStatus = accountErrors ? "ERROR" : "UPDATED";
@@ -244,11 +263,12 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
     }
     return { ok: true, status: finalStatus, lastSyncedAt, imported, accounts: summaries, categorization: categorizationCounts, ...(accountErrors ? { error: "Algumas contas não puderam ser sincronizadas. Consulte o resumo por conta." } : {}) };
   } catch (error) {
-    const detail = persistedError(error);
+    const failure = describeSyncFailure(stage, error);
+    const detail = persistedError(failure);
     const message = safeError(error);
     for (const summary of summaries) if (summary.status === "PENDING") { summary.status = "ERROR"; summary.error = message; }
     await db.update(openFinanceConnections).set({ status: upstreamStatus && upstreamStatus !== "UPDATED" ? upstreamStatus : "ERROR", lastErrorCode: detail }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.lastAttemptAt, new Date(now))));
-    console.error("Open Finance sync failed", counts());
+    console.error("Open Finance sync failed", { ...failure, mode, ...counts() });
     revalidatePath("/configuracoes/integracao");
     return { error: message, status: "ERROR", imported: 0, accounts: summaries };
   }
