@@ -22,8 +22,7 @@ export const safeError = (error: unknown) => error instanceof PluggyHttpError
   ? pluggyErrorForUser(error)
   : "Não foi possível concluir. Confira a conexão e tente novamente.";
 
-function persistedError(error: unknown, failure: ReturnType<typeof describeSyncFailure>): string {
-  if (error instanceof PluggyHttpError) return JSON.stringify({ status: error.status, code: error.code, message: error.providerMessage.slice(0, 200) });
+function persistedError(failure: ReturnType<typeof describeSyncFailure>): string {
   return `${failure.stage}:${failure.code}`;
 }
 
@@ -65,7 +64,14 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
   const now = Date.now();
   const lastAttemptTime = connection?.lastAttemptAt instanceof Date ? connection.lastAttemptAt.getTime() : null;
   if (lastAttemptTime !== null && now - lastAttemptTime < cooldownMs) return { skipped: true, error: `Aguarde pelo menos ${mode === "auto" ? "5 minutos" : "60 segundos"} entre sincronizações.` };
-  const lock = await db.update(openFinanceConnections).set({ status: "SYNCING", lastAttemptAt: new Date(now), lastErrorCode: null }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), or(isNull(openFinanceConnections.lastAttemptAt), lte(openFinanceConnections.lastAttemptAt, new Date(now - cooldownMs))), or(ne(openFinanceConnections.status, "SYNCING"), lt(openFinanceConnections.lastAttemptAt, new Date(now - SYNC_STALE_LOCK_MS))))).returning({ id: openFinanceConnections.id });
+  let lock: Array<{ id: string }>;
+  try {
+    lock = await db.update(openFinanceConnections).set({ status: "SYNCING", lastAttemptAt: new Date(now), lastErrorCode: null }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), or(isNull(openFinanceConnections.lastAttemptAt), lte(openFinanceConnections.lastAttemptAt, new Date(now - cooldownMs))), or(ne(openFinanceConnections.status, "SYNCING"), lt(openFinanceConnections.lastAttemptAt, new Date(now - SYNC_STALE_LOCK_MS))))).returning({ id: openFinanceConnections.id });
+  } catch (error) {
+    const failure = describeSyncFailure("lock", error);
+    console.error("Open Finance sync failed", { ...failure, mode });
+    return { error: "Não foi possível concluir. Confira a conexão e tente novamente.", status: "ERROR", imported: 0, accounts: [] };
+  }
   if (!lock.length) return { skipped: true, error: "Esta conexão já está sincronizando. Aguarde e tente novamente." };
   let upstreamStatus: string | null = null;
   let stage: SyncStage = "load";
@@ -258,7 +264,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
     return { ok: true, status: finalStatus, lastSyncedAt, imported, accounts: summaries, categorization: categorizationCounts, ...(accountErrors ? { error: "Algumas contas não puderam ser sincronizadas. Consulte o resumo por conta." } : {}) };
   } catch (error) {
     const failure = describeSyncFailure(stage, error);
-    const detail = persistedError(error, failure);
+    const detail = persistedError(failure);
     const message = safeError(error);
     for (const summary of summaries) if (summary.status === "PENDING") { summary.status = "ERROR"; summary.error = message; }
     await db.update(openFinanceConnections).set({ status: upstreamStatus && upstreamStatus !== "UPDATED" ? upstreamStatus : "ERROR", lastErrorCode: detail }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.lastAttemptAt, new Date(now))));

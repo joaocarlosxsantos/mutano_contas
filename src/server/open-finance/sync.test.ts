@@ -10,6 +10,7 @@ vi.mock("./client", async importOriginal => ({ ...await importOriginal<typeof im
 vi.mock("@/server/notifications/dispatcher", () => ({ notificationDispatcher: { dispatch: mocks.dispatch } }));
 import { accounts, openFinanceConnections, openFinanceCredentials, transactions } from "@/db/schema";
 import { SYNC_STALE_LOCK_MS, SYNC_COOLDOWN_MS, syncOpenFinanceForUser } from "./sync";
+import { PluggyHttpError } from "./client";
 
 const id = "c0000000000000000000000001";
 let connection: { id: string; userId: string; lastAttemptAt: Date | null; lastSyncedAt: Date | null; importFromDate: Date; itemIdEnvelope: string };
@@ -151,6 +152,14 @@ describe("núcleo de sync comum ao botão, painel e Telegram", () => {
     expect(SYNC_STALE_LOCK_MS).toBe(1_200_000);
     expect(query.params).toContain(new Date(Date.now() - SYNC_STALE_LOCK_MS).toISOString());
   });
+  it("diagnostica falha ao adquirir a trava sem iniciar chamadas externas", async () => {
+    const failure = new Error("db private failure");
+    mocks.update.mockImplementationOnce(() => ({ set: () => ({ where: () => ({ returning: async () => { throw failure; } }) }) }));
+    expect(await syncOpenFinanceForUser("owner", id)).toMatchObject({ status: "ERROR", error: expect.any(String) });
+    expect(vi.mocked(console.error).mock.calls).toContainEqual(["Open Finance sync failed", expect.objectContaining({ stage: "lock", code: "UNEXPECTED" })]);
+    expect(mocks.auth).not.toHaveBeenCalled();
+    expect(JSON.stringify(vi.mocked(console.error).mock.calls)).not.toContain("db private failure");
+  });
 });
 
 describe("falha de sync registra etapa e código sanitizado", () => {
@@ -176,6 +185,8 @@ describe("falha de sync registra etapa e código sanitizado", () => {
     ["item ainda atualizando", () => mocks.itemStatus.mockResolvedValue({ status: "UPDATING", executionStatus: "CREATED" }), { stage: "item", code: "PLUGGY_ITEM_UPDATING_CREATED" }],
     ["sucesso parcial", () => mocks.itemStatus.mockResolvedValue({ status: "UPDATED", executionStatus: "PARTIAL_SUCCESS" }), { stage: "item", code: "PLUGGY_ITEM_UPDATED_PARTIAL_SUCCESS" }],
     ["status livre do provedor", () => mocks.itemStatus.mockResolvedValue({ status: "UPDATED", executionStatus: secret }), { stage: "item", code: "PLUGGY_ITEM_UPDATED_UNKNOWN" }],
+    ["status desconhecido", () => mocks.itemStatus.mockResolvedValue({ status: "UPDATED", executionStatus: "FUTURE_STATUS" }), { stage: "item", code: "PLUGGY_ITEM_UPDATED_UNKNOWN" }],
+    ["HTTP 401 com corpo do provedor", () => mocks.remote.mockRejectedValue(new PluggyHttpError(401, "AUTH_FAILED", secret, "/accounts")), { stage: "accounts", code: "PLUGGY_HTTP_401" }],
     ["timeout na autenticação", () => mocks.auth.mockRejectedValue(new DOMException(secret, "TimeoutError")), { stage: "auth", code: "TIMEOUT" }],
     ["rede nas contas", () => mocks.remote.mockRejectedValue(new TypeError("fetch failed")), { stage: "accounts", code: "NETWORK" }],
     ["resposta fora do contrato", () => mocks.remote.mockImplementation(async () => z.array(z.object({ name: z.string() })).parse([{ name: 1 }])), { stage: "accounts", code: "INVALID_RESPONSE", field: "0.name" }],
