@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
+import { z } from "zod";
 const mocks = vi.hoisted(() => ({ restriction: vi.fn(), select: vi.fn(), update: vi.fn(), transaction: vi.fn(), auth: vi.fn(), item: vi.fn(), itemStatus: vi.fn(), remote: vi.fn(), remoteTx: vi.fn(), dispatch: vi.fn() }));
 vi.mock("@/db", () => ({ db: { select: mocks.select, update: mocks.update, transaction: mocks.transaction } }));
 vi.mock("@/server/usage-profile", () => ({ getProfileRestriction: mocks.restriction }));
@@ -149,5 +150,43 @@ describe("núcleo de sync comum ao botão, painel e Telegram", () => {
     const query = new PgDialect().sqlToQuery(predicates[0]);
     expect(SYNC_STALE_LOCK_MS).toBe(1_200_000);
     expect(query.params).toContain(new Date(Date.now() - SYNC_STALE_LOCK_MS).toISOString());
+  });
+});
+
+describe("falha de sync registra etapa e código sanitizado", () => {
+  const secret = "segredo-que-nao-pode-vazar";
+  function failureLog() {
+    return vi.mocked(console.error).mock.calls.find(([label]) => label === "Open Finance sync failed")?.[1];
+  }
+  function savedCodes() {
+    return mocks.update.mock.results.length ? savedValues.map(value => value.lastErrorCode).filter(Boolean) : [];
+  }
+  let savedValues: Array<{ lastErrorCode?: string | null }>;
+  beforeEach(() => {
+    savedValues = [];
+    const base = mocks.update.getMockImplementation()!;
+    mocks.update.mockImplementation(() => {
+      const query = base();
+      const set = query.set;
+      query.set = (value: { lastErrorCode?: string | null }) => { savedValues.push(value); return set(value); };
+      return query;
+    });
+  });
+  const cases: Array<[string, () => void, Record<string, unknown>]> = [
+    ["item ainda atualizando", () => mocks.itemStatus.mockResolvedValue({ status: "UPDATING", executionStatus: "CREATED" }), { stage: "item", code: "PLUGGY_ITEM_UPDATING_CREATED" }],
+    ["sucesso parcial", () => mocks.itemStatus.mockResolvedValue({ status: "UPDATED", executionStatus: "PARTIAL_SUCCESS" }), { stage: "item", code: "PLUGGY_ITEM_UPDATED_PARTIAL_SUCCESS" }],
+    ["status livre do provedor", () => mocks.itemStatus.mockResolvedValue({ status: "UPDATED", executionStatus: secret }), { stage: "item", code: "PLUGGY_ITEM_UPDATED_UNKNOWN" }],
+    ["timeout na autenticação", () => mocks.auth.mockRejectedValue(new DOMException(secret, "TimeoutError")), { stage: "auth", code: "TIMEOUT" }],
+    ["rede nas contas", () => mocks.remote.mockRejectedValue(new TypeError("fetch failed")), { stage: "accounts", code: "NETWORK" }],
+    ["resposta fora do contrato", () => mocks.remote.mockImplementation(async () => z.array(z.object({ name: z.string() })).parse([{ name: 1 }])), { stage: "accounts", code: "INVALID_RESPONSE", field: "0.name" }],
+    ["erro do banco com consulta e parâmetros", () => { mocks.remote.mockResolvedValue([]); mocks.transaction.mockRejectedValue(Object.assign(new Error(`Failed query: ${secret}`), { cause: { code: "23505" } })); }, { stage: "persist", code: "DB_23505" }],
+    ["erro desconhecido", () => mocks.remote.mockRejectedValue(new Error(secret)), { stage: "accounts", code: "UNEXPECTED" }],
+  ];
+  it.each(cases)("%s", async (_name, arrange, expected) => {
+    arrange();
+    await syncOpenFinanceForUser("owner", id, "auto");
+    expect(failureLog()).toMatchObject(expected);
+    expect(savedCodes()).toContain(`${expected.stage}:${expected.code}`);
+    expect(JSON.stringify([vi.mocked(console.error).mock.calls, savedValues])).not.toContain(secret);
   });
 });
