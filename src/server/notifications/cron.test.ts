@@ -1,4 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { handleNotificationCron, notificationWindow, type NotificationCronDependencies } from "./cron";
 import { eventSchema } from "./policy";
 const now = new Date("2026-11-12T11:00:00Z");
@@ -38,5 +40,17 @@ describe("unified notification crons", () => {
     vi.mocked(d.users).mockResolvedValue([{ id: "bad" }, { id: "good" }]);
     vi.mocked(d.events).mockImplementation(async userId => { if (userId === "bad") throw new Error("private"); return []; });
     expect(await (await handleNotificationCron(request(), "daily", d, now)).json()).toEqual({ sent: 0, skipped: 1, failed: 1 });
+  });
+  it("vercel.json escalona os crons das 11h UTC sem colisão de minuto e dentro da janela válida", () => {
+    const config = JSON.parse(readFileSync(resolve(process.cwd(), "vercel.json"), "utf8")) as {
+      crons: Array<{ path: string; schedule: string }>;
+    };
+    const slots = config.crons.map((entry) => {
+      const [minute, hour] = entry.schedule.split(" ");
+      return `${hour}:${minute}`;
+    });
+    expect(new Set(slots).size).toBe(slots.length);
+    expect(notificationWindow("alerts", new Date("2026-11-12T11:05:00Z"))).toBe("2026-11-12:alerts");
+    expect(notificationWindow("monthly", new Date("2027-02-01T11:10:00Z"))).toBe("2027-01:month");
   });
 });
