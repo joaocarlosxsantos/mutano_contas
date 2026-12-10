@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ execute: vi.fn() }));
-vi.mock("@/db", () => ({ db: { execute: mocks.execute } }));
+vi.mock("@/db", () => ({
+  db: {
+    transaction: async (cb: (tx: { execute: typeof mocks.execute }) => Promise<unknown>) =>
+      cb({ execute: mocks.execute }),
+  },
+}));
 
 import { GET } from "./route";
 
@@ -15,11 +20,12 @@ describe("GET /api/health", () => {
   });
 
   it("returns 200 healthy when database responds", async () => {
-    mocks.execute.mockResolvedValueOnce([{ "?column?": 1 }]);
+    mocks.execute.mockResolvedValue([{ "?column?": 1 }]);
     const response = await GET();
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(await response.json()).toEqual({ ok: true, status: "healthy" });
+    expect(mocks.execute).toHaveBeenCalledTimes(2);
   });
 
   it("returns 503 unhealthy without leaking error or credentials on database failure", async () => {

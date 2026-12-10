@@ -1,11 +1,16 @@
 import { NextRequest } from "next/server";
-import { requireUserId } from "@/lib/auth";
+import { auth } from "@/lib/auth";
 import { getTransactions } from "@/server/queries";
 import { monthRefFromParam, monthRefToParam, currentMonthRef } from "@/lib/dates";
 import { buildExportRows, rowsToCsv } from "@/lib/export";
 import { getLocale } from "@/lib/i18n/server";
 
 export const runtime = "nodejs";
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "private, no-store, max-age=0",
+  Vary: "Cookie",
+} as const;
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -18,7 +23,14 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
  */
 export async function GET(request: NextRequest) {
   const locale = await getLocale();
-  const userId = await requireUserId();
+  const session = await auth();
+  const userId = (session?.user as { id?: string } | undefined)?.id;
+  if (!userId) {
+    return Response.json(
+      { error: locale === "en" ? "Unauthorized." : "Não autenticado." },
+      { status: 401, headers: NO_STORE_HEADERS },
+    );
+  }
   const sp = request.nextUrl.searchParams;
 
   const ref = monthRefFromParam(sp.get("m"));
@@ -75,6 +87,7 @@ export async function GET(request: NextRequest) {
 
   return new Response(rowsToCsv(rows, locale), {
     headers: {
+      ...NO_STORE_HEADERS,
       "Content-Type": "text/csv; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}"`,
     },

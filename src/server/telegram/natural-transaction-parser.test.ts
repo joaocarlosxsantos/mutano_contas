@@ -34,6 +34,22 @@ describe("parseNaturalTransaction", () => {
     const res2 = parseNaturalTransaction("uber 25 reais", fixedNow);
     expect(res2?.amountCents).toBe(2500);
     expect(res2?.description).toBe("Uber");
+
+    const res3 = parseNaturalTransaction("almoço R$ 35.50", fixedNow);
+    expect(res3?.amountCents).toBe(3550);
+    expect(res3?.description).toBe("Almoço");
+
+    const res4 = parseNaturalTransaction("uber 35.50 reais", fixedNow);
+    expect(res4?.amountCents).toBe(3550);
+    expect(res4?.description).toBe("Uber");
+
+    const res5 = parseNaturalTransaction("aluguel R$ 1.250,50", fixedNow);
+    expect(res5?.amountCents).toBe(125050);
+    expect(res5?.description).toBe("Aluguel");
+
+    const res6 = parseNaturalTransaction("mercado 35,50", fixedNow);
+    expect(res6?.amountCents).toBe(3550);
+    expect(res6?.description).toBe("Mercado");
   });
 
   it("reconhece datas relativas: hoje, ontem, anteontem", () => {

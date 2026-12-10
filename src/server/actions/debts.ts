@@ -10,7 +10,7 @@ import { debtPayments, debts, transactions } from "@/db/schema";
 import { manualPaymentNote, parseDebtPaymentNote, transactionPaymentNote } from "@/lib/debt-payment-note";
 import { requireUserId } from "@/lib/auth";
 import { effectiveDelta } from "@/lib/effectiveDelta";
-import { parseMoneyToCents, MAX_CENTS } from "@/lib/money";
+import { parseMoneyToCents, parseRateToBps, MAX_CENTS } from "@/lib/money";
 import {
   safeNameSchema,
   safeNotesSchema,
@@ -34,14 +34,6 @@ const updateDebtFieldSchema = z.object({
 function refresh() {
   revalidatePath("/dividas");
   revalidatePath("/painel");
-}
-
-/** "12,5" -> 1250 pontos-base. */
-function parseRateToBps(raw: string): number {
-  const normalized = raw.replace("%", "").trim().replace(",", ".");
-  const value = Number.parseFloat(normalized);
-  if (!Number.isFinite(value) || value < 0) return 0;
-  return Math.round(value * 100);
 }
 
 function localizeddebtSchema(locale: Locale) { return z.object({

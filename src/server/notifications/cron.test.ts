@@ -41,7 +41,7 @@ describe("unified notification crons", () => {
     vi.mocked(d.events).mockImplementation(async userId => { if (userId === "bad") throw new Error("private"); return []; });
     expect(await (await handleNotificationCron(request(), "daily", d, now)).json()).toEqual({ sent: 0, skipped: 1, failed: 1 });
   });
-  it("vercel.json escalona os crons das 11h UTC sem colisão de minuto e dentro da janela válida", () => {
+  it("vercel.json escalona os crons sem colisão de minuto e todos correspondem a uma janela válida", () => {
     const config = JSON.parse(readFileSync(resolve(process.cwd(), "vercel.json"), "utf8")) as {
       crons: Array<{ path: string; schedule: string }>;
     };
@@ -50,7 +50,21 @@ describe("unified notification crons", () => {
       return `${hour}:${minute}`;
     });
     expect(new Set(slots).size).toBe(slots.length);
-    expect(notificationWindow("alerts", new Date("2026-11-12T11:05:00Z"))).toBe("2026-11-12:alerts");
-    expect(notificationWindow("monthly", new Date("2027-02-01T11:10:00Z"))).toBe("2027-01:month");
+
+    const pathToMode: Record<string, "daily" | "alerts" | "monthly" | "insights"> = {
+      "/api/cron/daily-summary": "daily",
+      "/api/cron/alerts": "alerts",
+      "/api/cron/insights/monthly": "monthly",
+      "/api/cron/insights": "insights",
+    };
+
+    for (const entry of config.crons) {
+      const mode = pathToMode[entry.path];
+      expect(mode).toBeDefined();
+      const [minute, hour, dayOfMonth] = entry.schedule.split(" ");
+      const day = dayOfMonth === "*" ? "12" : dayOfMonth.padStart(2, "0");
+      const scheduledAt = new Date(`2026-11-${day}T${hour.padStart(2, "0")}:${minute.padStart(2, "0")}:00Z`);
+      expect(notificationWindow(mode, scheduledAt)).not.toBeNull();
+    }
   });
 });

@@ -1,6 +1,6 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { formatCents, formatCentsParts, parseMoneyToCents, MAX_CENTS } from "./money";
+import { formatCents, formatCentsParts, parseMoneyToCents, parseRateToBps, MAX_CENTS } from "./money";
 
 test("lê os formatos que aparecem em extrato e digitação", () => {
   assert.equal(parseMoneyToCents("1.234,56"), 123456);
@@ -67,4 +67,15 @@ test("formatCentsParts: negativo, zero, milhar e centavos", () => {
 
 test("MAX_CENTS é o teto para centavos (2 bilhões)", () => {
   assert.equal(MAX_CENTS, 2_000_000_000);
+});
+
+test("parseRateToBps converte taxa percentual em pontos-base inteiros sem float", () => {
+  assert.equal(parseRateToBps("12,5"), 1250);
+  assert.equal(parseRateToBps("2.35%"), 235);
+  assert.equal(parseRateToBps("0,995"), 100);
+  assert.equal(parseRateToBps("1.999"), 200);
+  assert.equal(parseRateToBps("0"), 0);
+  assert.equal(parseRateToBps("-5"), 0);
+  assert.equal(parseRateToBps("abc"), 0);
+  assert.equal(parseRateToBps(""), 0);
 });
