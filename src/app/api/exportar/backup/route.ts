@@ -1,6 +1,6 @@
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { NextRequest } from "next/server";
-import { requireUserId } from "@/lib/auth";
+import { auth } from "@/lib/auth";
 import { verifyExportToken, verifyUserPassword } from "@/lib/reauth";
 import { db } from "@/db";
 import {
@@ -23,6 +23,16 @@ import { buildBackup } from "@/lib/backup";
 import { eq, inArray } from "drizzle-orm";
 
 export const runtime = "nodejs";
+
+const NO_STORE_HEADERS = {
+  "Cache-Control": "private, no-store, max-age=0",
+  Vary: "Cookie",
+} as const;
+
+async function getAuthenticatedUserId(): Promise<string | null> {
+  const session = await auth();
+  return (session?.user as { id?: string } | undefined)?.id ?? null;
+}
 
 function isTableMissingError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
@@ -63,7 +73,12 @@ async function checkReauth(
 async function handleBackupDownload(userId: string) {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const [user] = await db.select().from(usersTable).where(eq(usersTable.id, userId)).limit(1);
-  if (!user) return new Response(locale === "en" ? "User not found" : "Usuário não encontrado.", { status: 404 });
+  if (!user) {
+    return new Response(locale === "en" ? "User not found" : "Usuário não encontrado.", {
+      status: 404,
+      headers: NO_STORE_HEADERS,
+    });
+  }
 
   const [accounts] = await Promise.all([db.select().from(accountsTable).where(eq(accountsTable.userId, userId))]);
 
@@ -153,6 +168,7 @@ async function handleBackupDownload(userId: string) {
 
   return new Response(JSON.stringify(backup, null, 2), {
     headers: {
+      ...NO_STORE_HEADERS,
       "Content-Type": "application/json; charset=utf-8",
       "Content-Disposition": `attachment; filename="${filename}"`,
     },
@@ -160,8 +176,10 @@ async function handleBackupDownload(userId: string) {
 }
 
 export async function GET(request: NextRequest) {
-
-  const userId = await requireUserId();
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return Response.json({ error: "Não autenticado." }, { status: 401, headers: NO_STORE_HEADERS });
+  }
   const sp = request.nextUrl.searchParams;
 
   const token =
@@ -177,7 +195,7 @@ export async function GET(request: NextRequest) {
   if (!authCheck.ok) {
     return new Response(JSON.stringify({ error: authCheck.error }), {
       status: 401,
-      headers: { "Content-Type": "application/json; charset=utf-8" },
+      headers: { ...NO_STORE_HEADERS, "Content-Type": "application/json; charset=utf-8" },
     });
   }
 
@@ -185,8 +203,17 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  const userId = await getAuthenticatedUserId();
+  if (!userId) {
+    return Response.json({ error: "Não autenticado." }, { status: 401, headers: NO_STORE_HEADERS });
+  }
 
-  const userId = await requireUserId();
+  if (
+    request.headers.get("origin") !== new URL(request.url).origin ||
+    request.headers.get("sec-fetch-site") === "cross-site"
+  ) {
+    return Response.json({ error: "Origem inválida." }, { status: 403, headers: NO_STORE_HEADERS });
+  }
 
   let token: string | null = null;
   let password: string | null = null;
@@ -221,7 +248,7 @@ export async function POST(request: NextRequest) {
   if (!authCheck.ok) {
     return new Response(JSON.stringify({ error: authCheck.error }), {
       status: 401,
-      headers: { "Content-Type": "application/json; charset=utf-8" },
+      headers: { ...NO_STORE_HEADERS, "Content-Type": "application/json; charset=utf-8" },
     });
   }
 

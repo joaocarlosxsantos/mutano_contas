@@ -1,4 +1,5 @@
 import { getNowInSaoPaulo } from "@/lib/dates";
+import { MAX_CENTS, parseMoneyToCents } from "@/lib/money";
 
 export interface ParsedNaturalTransaction {
   amountCents: number;
@@ -92,25 +93,28 @@ export function parseNaturalTransaction(
   let amountCents: number | null = null;
   let hasExplicitCurrency = false;
 
-  // Padrão 1: R$ 35,50 ou R$ 35 ou R$35.50
-  const rDollarMatch = /R\$\s*(\d{1,7}(?:[.,]\d{1,2})?)/i.exec(workingText);
+  const amountPattern = String.raw`\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,7}(?:[.,]\d{1,2})?`;
+
+  // Padrão 1: R$ 35,50 ou R$ 35 ou R$35.50 ou R$ 1.250,50
+  const rDollarMatch = new RegExp(String.raw`R\$\s*(${amountPattern})`, "i").exec(workingText);
   if (rDollarMatch) {
-    const numStr = rDollarMatch[1].replace(".", "").replace(",", ".");
-    const parsed = Math.round(parseFloat(numStr) * 100);
-    if (parsed > 0 && parsed <= 2_000_000_000) {
+    const parsed = parseMoneyToCents(rDollarMatch[1]);
+    if (parsed > 0 && parsed <= MAX_CENTS) {
       amountCents = parsed;
       hasExplicitCurrency = true;
       workingText = workingText.replace(rDollarMatch[0], " ");
     }
   }
 
-  // Padrão 2: 35 reais ou 35 conto
+  // Padrão 2: 35 reais ou 35.50 reais ou 35 conto
   if (amountCents === null) {
-    const reaisMatch = /\b(\d{1,7}(?:[.,]\d{1,2})?)\s*(?:reais|real|conto|contos)\b/i.exec(workingText);
+    const reaisMatch = new RegExp(
+      String.raw`\b(${amountPattern})\s*(?:reais|real|conto|contos)\b`,
+      "i",
+    ).exec(workingText);
     if (reaisMatch) {
-      const numStr = reaisMatch[1].replace(".", "").replace(",", ".");
-      const parsed = Math.round(parseFloat(numStr) * 100);
-      if (parsed > 0 && parsed <= 2_000_000_000) {
+      const parsed = parseMoneyToCents(reaisMatch[1]);
+      if (parsed > 0 && parsed <= MAX_CENTS) {
         amountCents = parsed;
         hasExplicitCurrency = true;
         workingText = workingText.replace(reaisMatch[0], " ");
@@ -118,13 +122,12 @@ export function parseNaturalTransaction(
     }
   }
 
-  // Padrão 3: Número decimal com vírgula ou ponto (ex: 42,50 ou 10.90)
+  // Padrão 3: Número decimal com vírgula ou ponto (ex: 42,50, 10.90 ou 1.250,50)
   if (amountCents === null) {
-    const decimalMatch = /\b(\d{1,7}[.,]\d{1,2})\b/.exec(workingText);
+    const decimalMatch = /\b(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d{1,7}[.,]\d{1,2})\b/.exec(workingText);
     if (decimalMatch) {
-      const numStr = decimalMatch[1].replace(",", ".");
-      const parsed = Math.round(parseFloat(numStr) * 100);
-      if (parsed > 0 && parsed <= 2_000_000_000) {
+      const parsed = parseMoneyToCents(decimalMatch[1]);
+      if (parsed > 0 && parsed <= MAX_CENTS) {
         amountCents = parsed;
         workingText = workingText.replace(decimalMatch[0], " ");
       }
@@ -135,8 +138,8 @@ export function parseNaturalTransaction(
   if (amountCents === null) {
     const integerMatch = /\b(\d{1,7})\b/.exec(workingText);
     if (integerMatch) {
-      const parsed = parseInt(integerMatch[1], 10) * 100;
-      if (parsed > 0 && parsed <= 2_000_000_000) {
+      const parsed = parseMoneyToCents(integerMatch[1]);
+      if (parsed > 0 && parsed <= MAX_CENTS) {
         amountCents = parsed;
         workingText = workingText.replace(integerMatch[0], " ");
       }

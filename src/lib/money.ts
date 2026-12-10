@@ -122,3 +122,25 @@ export function pct(part: number, total: number): number {
   if (!total) return 0;
   return Math.round((part / total) * 1000) / 10;
 }
+
+/**
+ * Converte taxa percentual em pontos-base inteiros (sem ponto flutuante).
+ * Ex.: "12,5" -> 1250, "2.35%" -> 235, "0,995" -> 100.
+ */
+export function parseRateToBps(raw: string): number {
+  const normalized = raw.replace(/%/g, "").trim().replace(",", ".");
+  const match = /^(\d+)(?:\.(\d*))?$/.exec(normalized);
+  if (!match) return 0;
+
+  const intPart = Number.parseInt(match[1], 10);
+  if (!Number.isSafeInteger(intPart)) return 0;
+
+  const fracRaw = match[2] ?? "";
+  const padded = fracRaw.padEnd(2, "0");
+  const frac2 = Number.parseInt(padded.slice(0, 2), 10);
+  const roundUp = padded.length > 2 && padded[2] >= "5" ? 1 : 0;
+
+  const bps = intPart * 100 + frac2 + roundUp;
+  if (!Number.isSafeInteger(bps) || bps < 0) return 0;
+  return Math.min(bps, MAX_CENTS);
+}
