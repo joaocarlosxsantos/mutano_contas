@@ -12,6 +12,7 @@ import { ProfileForm } from "./profile-form";
 import { AccountsPanel } from "./accounts-panel";
 import { CategoriesPanel } from "./categories-panel";
 import { TelegramPanel } from "./telegram-panel";
+import { McpPanel } from "./mcp-panel";
 import { BackupButton } from "./backup-button";
 import Link from "next/link";
 import { Bell, ArrowRight } from "lucide-react";
@@ -68,6 +69,13 @@ export default async function SettingsPage() {
           <CardHeader title="Open Finance" subtitle={translatePlanning(locale, "Conecte o Pluggy e escolha a fonte de cada conta.")} />
           <div className="p-4 pt-0"><Link className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--text-brand)] underline" href="/configuracoes/integracao">{translatePlanning(locale, "Configurar integração")}</Link></div>
         </Card>)}
+        <Card className="min-w-0 lg:col-span-2">
+          <CardHeader
+            title={translatePlanning(locale, "MCP (Consulta externa)")}
+            subtitle={translatePlanning(locale, "Conecte assistentes externos via Streamable HTTP e token Bearer.")}
+          />
+          <McpPanel />
+        </Card>
         <Card className="min-w-0">
           <CardHeader
             title={translatePlanning(locale, "Perfil financeiro")}
