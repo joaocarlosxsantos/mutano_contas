@@ -1,6 +1,6 @@
-import { and, asc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, openFinanceConnections, openFinanceInvoices, transactions } from "@/db/schema";
+import { accounts, categories, openFinanceConnections, openFinanceInvoices, transactions } from "@/db/schema";
 import { currentMonthRef, getNowInSaoPaulo, monthRefToParam } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
 import { openFinanceAgeLine, openFinanceDataDate } from "@/server/open-finance/data-age";
@@ -353,6 +353,96 @@ export interface ExternalAlert {
   message: string;
   amountCents?: number;
   resourceId?: string;
+}
+
+export type ExternalTransactionTypeFilter = "INCOME" | "EXPENSE" | "TRANSFER";
+
+export async function getExternalRecentTransactionsData(
+  userId: string,
+  options: { limit?: number; type?: ExternalTransactionTypeFilter } = {},
+) {
+  const rawLimit = options.limit ?? 20;
+  const limit = Math.max(1, Math.min(50, Math.trunc(rawLimit)));
+
+  const conditions = [
+    eq(transactions.userId, userId),
+    or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")),
+  ];
+
+  if (options.type === "TRANSFER") {
+    conditions.push(or(eq(transactions.isTransfer, true), eq(transactions.isCardPayment, true))!);
+  } else if (options.type === "INCOME") {
+    conditions.push(
+      eq(transactions.isTransfer, false),
+      eq(transactions.isCardPayment, false),
+      eq(transactions.kind, "INCOME"),
+    );
+  } else if (options.type === "EXPENSE") {
+    conditions.push(
+      eq(transactions.isTransfer, false),
+      eq(transactions.isCardPayment, false),
+      eq(transactions.kind, "EXPENSE"),
+    );
+  }
+
+  const rows = await db
+    .select({
+      id: transactions.id,
+      date: transactions.date,
+      description: transactions.description,
+      amountCents: transactions.amountCents,
+      kind: transactions.kind,
+      nature: transactions.nature,
+      isTransfer: transactions.isTransfer,
+      isCardPayment: transactions.isCardPayment,
+      origin: transactions.origin,
+      installmentNumber: transactions.installmentNumber,
+      installmentTotal: transactions.installmentTotal,
+      invoiceRef: transactions.invoiceRef,
+      accountId: transactions.accountId,
+      accountName: accounts.name,
+      categoryId: transactions.categoryId,
+      categoryName: categories.name,
+    })
+    .from(transactions)
+    .leftJoin(accounts, and(eq(transactions.accountId, accounts.id), eq(accounts.userId, userId)))
+    .leftJoin(categories, and(eq(transactions.categoryId, categories.id), eq(categories.userId, userId)))
+    .where(and(...conditions))
+    .orderBy(desc(transactions.date), desc(transactions.createdAt))
+    .limit(limit);
+
+  const items = rows.map((row) => {
+    const type: ExternalTransactionTypeFilter =
+      row.isTransfer || row.isCardPayment ? "TRANSFER" : row.kind === "INCOME" ? "INCOME" : "EXPENSE";
+
+    return {
+      id: row.id,
+      date: row.date.toISOString(),
+      description: row.description,
+      amountCents: row.amountCents,
+      amountFormatted: fmt(row.amountCents),
+      type,
+      kind: row.kind,
+      nature: row.nature,
+      accountId: row.accountId,
+      accountName: row.accountName ?? null,
+      categoryId: row.categoryId ?? null,
+      categoryName: row.categoryName ?? null,
+      origin: row.origin,
+      isTransfer: row.isTransfer,
+      isCardPayment: row.isCardPayment,
+      installmentNumber: row.installmentNumber ?? null,
+      installmentTotal: row.installmentTotal ?? null,
+      invoiceRef: row.invoiceRef ?? null,
+    };
+  });
+
+  return {
+    items,
+    count: items.length,
+    limit,
+    filterType: options.type ?? null,
+  };
 }
 
 export async function getExternalSummaryData(
