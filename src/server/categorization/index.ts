@@ -2,6 +2,7 @@ import type { CategoryKind, ExpenseNature } from "@/db/schema";
 import { matchMcc, matchMerchant } from "./catalog";
 import { normalizeDescription } from "./normalize";
 import { disabledCategorizerProvider, MIN_PROVIDER_CONFIDENCE, type CategorizerProvider } from "./provider";
+import { isInvestmentTransferDescription } from "./investment-rules";
 
 export type CategorizationCategory = { id: string; name: string; kind: CategoryKind; nature: ExpenseNature; keywords: readonly string[] };
 export type CategoryKey = "salary" | "extra_income" | "investment_income" | "housing" | "home_bills" | "education" | "health" | "subscriptions" | "fixed_transport" | "debt" | "groceries" | "dining" | "transport" | "leisure" | "shopping" | "personal_care" | "other";
@@ -53,7 +54,7 @@ function exactRule(input: CategorizationInput, categories: readonly Categorizati
   const description = fold(input.description);
   const income = input.kind === "INCOME";
   if (income && /\b(SALARIO|FOLHA\s+DE?\s+PAGAMENTO|REMUNERACAO|PROVENTO)\b/.test(description)) return categoryByName(categories, "Salário", input.kind);
-  if (income && /\b(REND(?:IMENTO)?|REND\s+PAGO|DIVIDENDO|RESGATE|CDB|TESOURO)\b/.test(description)) return categoryByName(categories, "Rendimentos", input.kind);
+  if (income && /\b(REND(?:IMENTO)?|REND\s+PAGO|DIVIDENDO|JUROS\s+SOBRE\s+CAPITAL)\b/.test(description)) return categoryByName(categories, "Rendimentos", input.kind);
   if (income && /\b(PIX\s+RECEBIDO|TED\s+RECEBID[AO]|DOC\s+RECEBID[AO]|ESTORNO|REEMBOLSO|DEVOLUCAO)\b/.test(description)) return categoryByName(categories, "Renda extra", input.kind);
   if (!income && /\b(IOF|ANUIDADE|JUROS|ENCARGOS|MULTA|ROTATIVO|PARCELAMENTO\s+FATURA)\b/.test(description)) return categoryByName(categories, "Dívidas e juros", input.kind);
   return null;
@@ -96,7 +97,9 @@ export function categorizeDeterministic(
   ownAccountNames: readonly string[] = [],
 ): CategorizationResult {
   const normalized = normalizeDescription(input.description);
-  if (transferMatches(input.description, ownAccountNames)) return { normalizedKey: normalized.key, categoryId: null, nature: null, isTransfer: true, suggestIsCardPayment: false, layer: "rule" };
+  if (transferMatches(input.description, ownAccountNames) || isInvestmentTransferDescription(input.description, input.operationType)) {
+    return { normalizedKey: normalized.key, categoryId: null, nature: null, isTransfer: true, suggestIsCardPayment: false, layer: "rule" };
+  }
   const cardPayment = cardPaymentMatches(input.description, input.operationType);
   if (cardPayment) return { normalizedKey: normalized.key, categoryId: null, nature: null, isTransfer: false, suggestIsCardPayment: true, layer: "rule" };
   const historyId = userRules.get(normalized.key);

@@ -21,6 +21,7 @@ function connection(results: unknown[][]) {
     const rows = results[next++] ?? [];
     const chain = { from: () => chain, innerJoin: () => chain, leftJoin: () => chain,
       where: (s: SQL) => { predicates.push(s); return chain; }, limit: () => Promise.resolve(rows),
+      groupBy: () => Promise.resolve(rows),
       then: (resolve: (r: unknown[]) => unknown) => Promise.resolve(rows).then(resolve) };
     return chain;
   });
@@ -33,15 +34,15 @@ describe("Fontes da previsão Telegram", () => {
       [tx(), tx({ isCardPayment: true, amountCents: 900000 })],
       [rule("generated"), rule("new"), rule("ended", { endYear: 2026, endMonth: 10 }),
         rule("not-started", { startYear: 2027 }), { ...rule("investment"), accountType: "INVESTMENT" }],
-      [{ name: " Internet ", totalCents: 50000, dueDay: 20 }, { name: "IPTU", totalCents: 15000, dueDay: 30 }],
-      [{ monthlyIncomeCents: 600000 }], [],
+      [{ name: " Internet ", totalCents: 50000, dueDay: 20, paid: false }, { name: "IPTU", totalCents: 15000, dueDay: 30, paid: false }, { name: "Já paga", totalCents: 20000, dueDay: 10, paid: true }],
+      [{ monthlyIncomeCents: 600000 }], [], [], [],
     ]);
     const result = await loadSpendingForecast("owner-test", db, now);
     expect(result.committedCents).toBe(165000);
     expect(result.forecast.projectedBalanceCents).toBe(435000);
     const dialect = new PgDialect();
     for (const predicate of predicates) expect(dialect.sqlToQuery(predicate).params).toContain("owner-test");
-    expect(predicates).toHaveLength(5);
+    expect(predicates).toHaveLength(7);
   });
 
   it("usa o dia de São Paulo mesmo antes da virada UTC e inclui regras no último dia de fevereiro", async () => {
@@ -57,5 +58,31 @@ describe("Fontes da previsão Telegram", () => {
     expect(await manualForecast("owner", data(), now)).toContain("falta mensal");
     expect(await manualDailyBudget("owner", data(), now)).toContain("não há margem");
     expect(await loadForecastAlert("owner", now, data())).toMatchObject({ balanceCents: -40000, recommendedDailyCents: 0 });
+  });
+
+  it("considera saldo líquido, salário recorrente e fatura aberta do cartão sem dupla contagem", async () => {
+    const { db } = connection([
+      [
+        tx({ accountId: "card-1", accountType: "CREDIT_CARD", description: "Mercado cartão", amountCents: 40000, invoiceRef: "2026-11", recurringRuleId: null }),
+        tx({ accountId: "card-1", accountType: "CREDIT_CARD", description: "Compra pós-fechamento", amountCents: 25000, invoiceRef: "2026-12", recurringRuleId: null }),
+        tx({ accountId: "chk-1", accountType: "CHECKING", description: "Pagto fatura", amountCents: 10000, isCardPayment: true, recurringRuleId: null }),
+      ],
+      [rule("salary", { kind: "INCOME", dayOfMonth: 20, amountCents: 200000, description: "Salário" })],
+      [{ name: "Energia", totalCents: 15000, dueDay: 18, paid: false }, { name: "Água", totalCents: 9000, dueDay: 10, paid: true }],
+      [{ monthlyIncomeCents: 200000 }],
+      [],
+      [
+        { id: "chk-1", type: "CHECKING", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: 100000, closingDay: null, dueDay: null },
+        { id: "inv-1", type: "INVESTMENT", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: 500000, closingDay: null, dueDay: null },
+        { id: "card-1", type: "CREDIT_CARD", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: null, closingDay: 10, dueDay: 17 },
+      ],
+      [{ accountId: "card-1", invoiceRef: "2026-11", dueDate: new Date("2026-11-17T12:00:00Z"), totalAmountCents: 40000 }],
+    ]);
+
+    const result = await loadSpendingForecast("owner-test", db, now);
+    // Saldo 100000 - fatura restante (40000 - 10000 = 30000) - Energia (15000) = 55000
+    // Janela até dia 20 (6 dias: 14,15,16,17,18,19). Compra de 2026-12 e investimento são ignorados.
+    expect(result.daily.availableForRestOfMonthCents).toBe(55000);
+    expect(result.daily.daysRemainingWithToday).toBe(6);
   });
 });
