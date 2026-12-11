@@ -6,9 +6,9 @@ export type UsageProfile = (typeof USAGE_PROFILES)[number];
 export type ProfileCapability = "manual-entry" | "integration";
 
 function localizedPROFILE_OPTIONS(locale: Locale): { value: UsageProfile; label: string; description: string }[] { return [
-  { value: "integracao_total", label: translateServer(locale, "Integração total"), description: translateServer(locale, "Movimentações só pelo Open Finance. Planejamento continua disponível.") },
-  { value: "hibrido", label: translateServer(locale, "Híbrido"), description: translateServer(locale, "Open Finance, lançamentos e importação manual.") },
-  { value: "manual", label: translateServer(locale, "Somente manual"), description: translateServer(locale, "Lançamentos e importação de arquivos, sem Open Finance.") },
+  { value: "hibrido", label: translateServer(locale, "Automático + manual (recomendado)"), description: translateServer(locale, "Lance à mão, importe extratos ou conecte seu banco depois.") },
+  { value: "integracao_total", label: translateServer(locale, "Só conexão automática"), description: translateServer(locale, "Movimentações vêm direto do banco conectado, sem lançamentos manuais.") },
+  { value: "manual", label: translateServer(locale, "Só lançamentos manuais"), description: translateServer(locale, "Lançamentos e importação de extratos CSV/OFX, sem conectar banco.") },
 ]; }
 export const PROFILE_OPTIONS: { value: UsageProfile; label: string; description: string }[] = localizedPROFILE_OPTIONS("pt-BR");
 export function getProfileOptions(locale: Locale = "pt-BR") { return localizedPROFILE_OPTIONS(locale); }

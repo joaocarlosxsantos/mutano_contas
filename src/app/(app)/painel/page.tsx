@@ -1,6 +1,5 @@
 import { canUseCapability } from "@/lib/usage-profile";
 import Link from "next/link";
-import { Receipt } from "lucide-react";
 import { investmentPosition } from "@/lib/investments";
 import { requireUserId } from "@/lib/auth";
 import {
@@ -44,7 +43,6 @@ import { Money } from "@/components/ui/money";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Hint } from "@/components/ui/hint";
 import { Progress } from "@/components/ui/progress";
-import { EmptyState } from "@/components/ui/empty";
 import { MonthlyFlowChart, FixedVariableChart } from "@/components/charts/monthly-flow";
 import { CategoryBars } from "@/components/charts/category-bars";
 import { CategoryDonutChart } from "@/components/charts/category-donut";
@@ -181,6 +179,17 @@ export default async function DashboardPage({
 
       <AtypicalSpendingBanner items={atypicalSpending} userId={userId} />
 
+      {!hasData && onboarding.journey ? (
+        <OnboardingCard
+          journey={onboarding.journey}
+          profile={user.usageProfile}
+          userId={userId}
+          hasData={false}
+          incomeCents={user.monthlyIncomeCents}
+          className="mb-6"
+        />
+      ) : null}
+
       {/* 1. Primeira seção: números em destaque (Hero + KPIs) + gráficos principais */}
       <div className="min-w-0">
         {/* Hero mês: 'Sobrou' grande + linha Entrou/Saiu/Fixo menores */}
@@ -275,6 +284,7 @@ export default async function DashboardPage({
         />
 
         {/* Gráficos principais imediatamente abaixo dos números */}
+        {hasData ? (
         <section
           className="mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 overflow-x-hidden lg:grid-cols-12"
           aria-label={dict["Fluxo e categorias"]}
@@ -328,6 +338,7 @@ export default async function DashboardPage({
             />
           </Card>
         </section>
+        ) : null}
       </div>
 
       {/* 2. Segunda seção: ritmo diário, previsões, cartões/contas, investimentos, alertas e planejamento */}
@@ -384,7 +395,7 @@ export default async function DashboardPage({
 
       {/* Banners e alertas */}
       <div className="mt-4 space-y-3">
-        {onboarding.journey ? <OnboardingCard journey={onboarding.journey} profile={user.usageProfile} userId={userId} /> : null}
+        {hasData && onboarding.journey ? <OnboardingCard journey={onboarding.journey} profile={user.usageProfile} userId={userId} hasData={true} incomeCents={user.monthlyIncomeCents} /> : null}
 
         {canUseCapability(user.usageProfile, "manual-entry") && (<RecurringBanner
           monthRef={ref}
@@ -395,19 +406,6 @@ export default async function DashboardPage({
         />)}
 
         <AlertsCard alerts={alerts} locale={locale} />
-
-        {!hasData ? (
-          <Card className="min-w-0 p-0">
-            <EmptyState
-              icon={Receipt}
-              title={`${dict["Nenhum lançamento em "]}${monthLabel(ref, locale)}`}
-              description={canUseCapability(user.usageProfile, "manual-entry") ? dict["Use o botão + para lançar uma movimentação."] : dict["Conecte suas contas para receber as movimentações."]}
-              action={canUseCapability(user.usageProfile, "manual-entry") ? (
-                <Link href="/lancamentos" className="inline-flex min-h-11 items-center rounded-xl bg-[var(--acento)] px-4 text-sm font-medium text-[var(--on-acento)]">{dict["Ver lançamentos"]}</Link>
-              ) : <Link href="/configuracoes/integracao" className="inline-flex min-h-11 items-center rounded-xl bg-[var(--acento)] px-4 text-sm font-medium text-[var(--on-acento)]">{dict["Conectar e sincronizar"]}</Link>}
-            />
-          </Card>
-        ) : null}
       </div>
 
       {cardBreakdown.length ? (
@@ -446,6 +444,7 @@ export default async function DashboardPage({
               <BudgetCard locale={locale} overview={budget} monthRef={ref} className="border-0 bg-transparent p-0 rounded-none shadow-none" />
             </div>
 
+            {hasData ? (
             <div className="border-t border-[var(--border)] pt-6">
               <div className="mb-4 border-b border-[var(--line)] pb-3">
                 <h2 className="text-[0.75rem] font-semibold tracking-normal text-[var(--text-muted)]">
@@ -473,6 +472,7 @@ export default async function DashboardPage({
                 </Hint>
               </div>
             </div>
+            ) : null}
           </div>
 
           {/* Coluna 2: Reserva de Emergência, Dívidas & 50/30/20 */}

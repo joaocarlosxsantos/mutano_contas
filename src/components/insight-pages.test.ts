@@ -14,7 +14,7 @@ vi.mock("@/server/queries", () => ({
   getTopExpenses: async () => [], getAvgMonthlyCostCents: async () => 0, getTotalSavedCents: async () => 0,
   getEmergencyFundSavedCents: async () => 0, getBudgetOverview: async () => ({ rows: [] }),
   getRecurringStatus: async () => ({ pending: [], pendingIncomeCents: 0, pendingExpenseCents: 0 }),
-  getDebtOverview: async () => ({ debts: [] }), getGoals: async () => [], getOnboardingChecklist: async () => ({}),
+  getDebtOverview: async () => ({ debts: [] }), getGoals: async () => [], getOnboardingChecklist: async () => ({ journey: { profile: "manual", steps: [] } }),
   getBalances: async () => ({ accounts: [], availableCents: 0, debtBalanceCents: 0, netWorthCents: 0, investedCents: 0 }),
   getBillsForMonth: async () => [],
   getCreditCardsOverview: async () => [],
@@ -33,11 +33,18 @@ vi.mock("@/app/(app)/painel/onboarding-card", () => ({ OnboardingCard: () => nul
 import DashboardPage from "@/app/(app)/painel/page";
 import InsightsPage from "@/app/(app)/insights/page";
 import { DailyBudgetCard } from "@/app/(app)/painel/daily-budget-card";
+import { MonthlyFlowChart, FixedVariableChart } from "@/components/charts/monthly-flow";
+import { PatrimonyChart } from "@/components/charts/patrimony-chart";
+import { OnboardingCard } from "@/app/(app)/painel/onboarding-card";
+
+function containsType(node: ReactNode, target: unknown): boolean {
+  if (Array.isArray(node)) return node.some((item) => containsType(item, target));
+  if (!isValidElement<{ children?: ReactNode }>(node)) return false;
+  return node.type === target || containsType(node.props.children, target);
+}
 
 function containsDailyBudget(node: ReactNode): boolean {
-  if (Array.isArray(node)) return node.some(containsDailyBudget);
-  if (!isValidElement<{ children?: ReactNode }>(node)) return false;
-  return node.type === DailyBudgetCard || containsDailyBudget(node.props.children);
+  return containsType(node, DailyBudgetCard);
 }
 
 beforeEach(() => {
@@ -66,6 +73,19 @@ describe("cota diária nas páginas", () => {
     const past = { searchParams: Promise.resolve({ m: "2026-02" }) };
     expect(containsDailyBudget(await DashboardPage(past))).toBe(false);
     expect(containsDailyBudget(await InsightsPage(past))).toBe(false);
+  });
+  it("oculta gráficos vazios quando !hasData e exibe quando há dados", async () => {
+    const emptyTree = await DashboardPage(params());
+    expect(containsType(emptyTree, MonthlyFlowChart)).toBe(false);
+    expect(containsType(emptyTree, PatrimonyChart)).toBe(false);
+    expect(containsType(emptyTree, FixedVariableChart)).toBe(false);
+    expect(containsType(emptyTree, OnboardingCard)).toBe(true);
+
+    data.income = 500000;
+    const filledTree = await DashboardPage(params());
+    expect(containsType(filledTree, MonthlyFlowChart)).toBe(true);
+    expect(containsType(filledTree, PatrimonyChart)).toBe(true);
+    expect(containsType(filledTree, FixedVariableChart)).toBe(true);
   });
 });
 
