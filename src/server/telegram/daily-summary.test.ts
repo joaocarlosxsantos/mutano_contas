@@ -157,6 +157,16 @@ describe("Daily Summary - formatDailySummary", () => {
     expect(text).toContain("Final 3456");
     expect(text.length).toBeLessThan(3800);
   });
+
+  it("abre com destaque de ganho antes dos saldos e sanitiza caracteres de controle", () => {
+    const text = formatDailySummary({
+      ...sampleData,
+      gainHighlight: "Você gastou 12% menos esta semana\n(-R$ 140,00) vs. semana anterior.",
+    }, true);
+    expect(text).toContain("✨ Você gastou 12% menos esta semana (-R$ 140,00) vs. semana anterior.");
+    expect(text.indexOf("✨ Você gastou 12% menos")).toBeLessThan(text.indexOf("🏦 Suas contas"));
+    expect(text.length).toBeLessThan(3800);
+  });
 });
 
 describe("Daily Summary - selectDailyInsights", () => {
@@ -218,6 +228,20 @@ describe("Daily Summary - selectDailyInsights", () => {
     expect(insights).toHaveLength(2);
     expect(insights[0]).toContain("Conta a vencer hoje: Aluguel");
     expect(insights[1]).toContain("Cota de hoje: você pode gastar até R$ 75,00");
+  });
+
+  it("usa tom construtivo quando orçamento passa do limite", () => {
+    const rawData: InsightData = {
+      summaryDay: "11/11/2026",
+      incomeCents: 100000,
+      expenseCents: 120000,
+      categories: [],
+      due: [],
+      budgets: [{ name: "Lazer", spentCents: 60000, limitCents: 50000, pct: 120 }],
+    };
+    const insights = selectDailyInsights(rawData);
+    expect(insights[0]).toContain("Orçamento de Lazer passou do limite");
+    expect(insights[0].toLowerCase()).not.toContain("estourado");
   });
 });
 
