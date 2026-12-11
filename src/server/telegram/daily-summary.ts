@@ -10,6 +10,7 @@ import { loadCardSummariesData, sanitizeCardName, type CardSummaryData } from ".
 import { enrichAndFilterProactiveAlerts } from "./alerts";
 import { loadInsightData } from "./insight-data";
 import { type InsightData, type InsightWindow, type Preferences } from "./insights";
+import { buildSummaryGainHighlight } from "@/server/notifications/financial-content";
 
 export interface YesterdayMovements {
   incomeCents: number;
@@ -19,6 +20,7 @@ export interface YesterdayMovements {
 
 export interface DailySummaryData {
   dayLabel: string;
+  gainHighlight?: string;
   accounts: {
     totalAvailableCents: number;
     investedCents?: number;
@@ -49,6 +51,13 @@ export function formatDailySummary(data: DailySummaryData, isWeekly = false): st
 
   // Cabeçalho
   sections.push(isWeekly ? `📅 Mutano Contas — Resumo Semanal (${data.dayLabel})` : `📅 Mutano Contas — Resumo do Dia (${data.dayLabel})`);
+
+  if (data.gainHighlight) {
+    const cleanHighlight = data.gainHighlight.replace(/[\r\n\t\u0000-\u001f\u007f]/g, " ").trim().slice(0, 220);
+    if (cleanHighlight) {
+      sections.push(`✨ ${cleanHighlight}`);
+    }
+  }
 
   // (1) CONTA
   const accountLines: string[] = ["🏦 Suas contas"];
@@ -233,7 +242,7 @@ export function selectDailyInsights(
     const exceeded = data.budgets.filter((b) => b.spentCents >= b.limitCents && b.limitCents > 0);
     for (const b of exceeded) {
       const pct = b.pct ?? Math.round((b.spentCents / b.limitCents) * 100);
-      list.push(`⚠️ Orçamento estourado em ${sanitizeLabel(b.name)}: ${formatCurrency(b.spentCents)} de ${formatCurrency(b.limitCents)} (${pct}%)`);
+      list.push(`📊 Orçamento de ${sanitizeLabel(b.name)} passou do limite: ${formatCurrency(b.spentCents)} de ${formatCurrency(b.limitCents)} (${pct}%)`);
       if (list.length >= 3) return list;
     }
 
@@ -299,9 +308,11 @@ export async function loadDailySummaryData(
   };
 
   // 1. Balanço das contas e movimentações de ontem ou da semana
-  const [balances, yesterdayMovements, cards, rawInsightData] = await Promise.all([
+  const prevEnd = new Date(now.getTime() - 7 * 86_400_000);
+  const [balances, yesterdayMovements, previousWeekMovements, cards, rawInsightData] = await Promise.all([
     getBalances(userId, connection),
     period === "weekly" ? loadPeriodMovements(userId, now, 7, connection) : loadYesterdayMovements(userId, now, connection),
+    period === "weekly" ? loadPeriodMovements(userId, prevEnd, 7, connection) : Promise.resolve(undefined),
     loadCardSummariesData(userId, connection, now),
     loadInsightData(userId, window, connection),
   ]);
@@ -310,11 +321,17 @@ export async function loadDailySummaryData(
   const enrichedInsightData = await enrichAndFilterProactiveAlerts(userId, rawInsightData, window, connection);
 
   // Reserve all monthly commitments before suggesting a daily envelope.
+  let dailyAllowanceCents: number | undefined;
   let dailyBudgetCents: number | undefined;
+  let spentTodayCents: number | undefined;
+  let projectedBalanceCents: number | undefined;
   let spendingInsights: string[] = [];
   try {
     const analysis = await loadSpendingForecast(userId, connection, now);
+    dailyAllowanceCents = analysis.daily.dailyAllowanceCents;
     dailyBudgetCents = analysis.daily.remainingTodayCents;
+    spentTodayCents = analysis.spentTodayCents;
+    projectedBalanceCents = analysis.forecast.projectedBalanceCents;
     // Rotate comparisons across days without making the summary longer.
     const offset = spNow.getDate() % Math.max(1, analysis.insights.length);
     spendingInsights = [...analysis.insights.slice(offset), ...analysis.insights.slice(0, offset)];
@@ -325,8 +342,20 @@ export async function loadDailySummaryData(
   const insights = [...priority, ...spendingInsights,
     ...(dailyBudgetCents !== undefined ? [`🎯 Cota restante hoje: ${formatCurrency(dailyBudgetCents)} (compromissos reservados).`] : [])].slice(0, 3);
 
+  const gainHighlight = buildSummaryGainHighlight({
+    weekly: period === "weekly",
+    currentExpenseCents: yesterdayMovements.expenseCents,
+    previousExpenseCents: previousWeekMovements?.expenseCents,
+    budgets: enrichedInsightData.budgets,
+    dailyAllowanceCents,
+    remainingTodayCents: dailyBudgetCents,
+    spentTodayCents,
+    projectedBalanceCents,
+  })?.text;
+
   return {
     dayLabel,
+    gainHighlight,
     accounts: {
       totalAvailableCents: balances.availableCents,
       investedCents: balances.investedCents,

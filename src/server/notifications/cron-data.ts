@@ -22,10 +22,20 @@ export async function sourceEvents(userId: string, mode: NotificationCronMode, n
   if (mode === "daily" || mode === "monthly") {
     if (!prefs.summary) return [];
     const weekly = mode === "daily" && getNowInSaoPaulo(now).getDay() === 1;
-    const [balance, movement, analysis] = await Promise.all([getBalances(userId), loadPeriodMovements(userId, now, weekly ? 7 : 1),
-      loadSpendingForecast(userId, db, now).catch(() => undefined)]);
+    const prevEnd = new Date(now.getTime() - 7 * 86_400_000);
+    const insightWindow = { day: todayRef(now), key, hour: 8 as const };
+    const [balance, movement, previousMovement, analysis, insightData] = await Promise.all([
+      getBalances(userId),
+      loadPeriodMovements(userId, now, weekly ? 7 : 1),
+      weekly ? loadPeriodMovements(userId, prevEnd, 7) : Promise.resolve(undefined),
+      loadSpendingForecast(userId, db, now).catch(() => undefined),
+      loadInsightData(userId, insightWindow, db).catch(() => undefined),
+    ]);
     if (balance.accounts?.length === 0 && !movement.incomeCents && !movement.expenseCents) return [];
-    const summary = dailyFinancialEvent(userId, `summary:${todayRef(now)}`, now, weekly, balance, movement, analysis);
+    const summary = dailyFinancialEvent(userId, `summary:${todayRef(now)}`, now, weekly, balance, movement, analysis, {
+      previousExpenseCents: previousMovement?.expenseCents,
+      budgets: insightData?.budgets,
+    });
     if (mode === "monthly") {
       const report = await loadMonthlyReport(userId, now, db, prefs);
       return [eventSchema.parse({ ...summary, type: "MONTHLY_SUMMARY", body: `${summary.body}\n\n${report}`.slice(0, 3800) })];
