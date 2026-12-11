@@ -124,6 +124,8 @@ describe("Previsão robusta do Telegram", () => {
     });
     // Apenas a compra de 20000 (antes do fechamento dia 10) entra na fatura atual; 50000 vai para 2026-12.
     expect(result.daily.availableForRestOfMonthCents).toBe(80000);
+    expect(result.availableBalanceCents).toBe(100000);
+    expect(result.reservedCommitmentsCents).toBe(20000);
   });
 
   it("usa fatura aberta de openFinanceInvoices deduzindo pagamento já realizado (isCardPayment)", () => {

@@ -5,7 +5,8 @@
  */
 
 import { DEFAULT_LOCALE, type Locale } from "@/lib/i18n/config";
-import { formatCents } from "@/lib/money";
+import { formatCents, pct } from "@/lib/money";
+import { CHART_CATEGORY_PALETTE, VIZ } from "./palette";
 
 export const chartMoney = (value: number, locale: Locale = DEFAULT_LOCALE) => formatCents(value, locale).replace("-", "−");
 
@@ -84,4 +85,90 @@ export function getMoneyScale(values: number[]): { domain: [number, number]; tic
   }
   const ticks = Array.from({ length: Math.round((high - low) / step) + 1 }, (_, i) => low + i * step);
   return { domain: [low || 0, high], ticks };
+}
+
+export type CategoryDonutInput = {
+  id: string;
+  name: string;
+  totalCents: number;
+};
+
+export type CategoryDonutSlice = {
+  id: string;
+  name: string;
+  totalCents: number;
+  pct: number;
+  color: string;
+};
+
+/** Agrupa as top N categorias de despesa e consolida o restante em "Outras". */
+export function buildCategoryDonutSlices(
+  slices: CategoryDonutInput[],
+  limit = 5,
+  othersLabel = "Outras",
+): { rows: CategoryDonutSlice[]; totalCents: number } {
+  const sorted = slices
+    .filter((row) => row.totalCents > 0)
+    .toSorted((a, b) => b.totalCents - a.totalCents);
+
+  const totalCents = sorted.reduce((sum, row) => sum + row.totalCents, 0);
+  if (totalCents === 0) return { rows: [], totalCents: 0 };
+
+  const count = Math.max(1, Math.floor(limit) || 5);
+  const top = sorted.slice(0, count);
+  const rest = sorted.slice(count);
+
+  const combined: CategoryDonutInput[] = [...top];
+  if (rest.length > 0) {
+    combined.push({
+      id: "chart-others",
+      name: othersLabel,
+      totalCents: rest.reduce((sum, row) => sum + row.totalCents, 0),
+    });
+  }
+
+  const rows: CategoryDonutSlice[] = combined.map((row, index) => ({
+    id: row.id,
+    name: row.name,
+    totalCents: row.totalCents,
+    pct: pct(row.totalCents, totalCents),
+    color: CHART_CATEGORY_PALETTE[index % CHART_CATEGORY_PALETTE.length],
+  }));
+
+  return { rows, totalCents };
+}
+
+export type PatrimonyBarRow = {
+  key: "available" | "invested" | "liabilities" | "netWorth";
+  label: string;
+  amountCents: number;
+  fill: string;
+};
+
+/** Monta a série comparativa de composição patrimonial e compromissos. */
+export function buildPatrimonyData(
+  input: {
+    availableCents: number;
+    investedCents: number;
+    invoicesAndDebtsCents: number;
+    netWorthCents: number;
+  },
+  labels: {
+    available: string;
+    invested: string;
+    liabilities: string;
+    netWorth: string;
+  },
+): PatrimonyBarRow[] {
+  return [
+    { key: "available", label: labels.available, amountCents: input.availableCents, fill: VIZ.in },
+    { key: "invested", label: labels.invested, amountCents: input.investedCents, fill: "var(--text-info)" },
+    { key: "liabilities", label: labels.liabilities, amountCents: Math.max(0, input.invoicesAndDebtsCents), fill: VIZ.out },
+    {
+      key: "netWorth",
+      label: labels.netWorth,
+      amountCents: input.netWorthCents,
+      fill: input.netWorthCents < 0 ? VIZ.out : VIZ.balance,
+    },
+  ];
 }
