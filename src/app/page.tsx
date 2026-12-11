@@ -15,6 +15,7 @@ import {
 import { auth } from "@/lib/auth";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { Logo } from "@/components/brand/logo";
+import { InteractiveDemo } from "@/components/landing/interactive-demo";
 
 export default async function LandingPage() {
   const t = getTranslator(await getLocale());
@@ -85,16 +86,26 @@ const features = [
           <div className="mt-8 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/cadastro"
-              className="inline-flex min-h-11 items-center inline-flex h-11 items-center gap-2 rounded-xl bg-brand-600 px-6 text-sm font-medium text-[var(--on-acento)] shadow-sm transition-colors hover:bg-brand-700"
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-6 text-sm font-medium text-[var(--on-acento)] shadow-sm transition-colors hover:bg-brand-700"
             >
               {t("Começar agora")}<ArrowRight className="size-4" />
             </Link>
+            <a
+              href="#demo"
+              className="inline-flex min-h-11 items-center rounded-xl border border-[var(--line)] bg-[var(--surface)] px-6 text-sm font-medium transition-colors hover:bg-[var(--surface-2)]"
+            >
+              {t("Testar demo interativa")}
+            </a>
             <Link
               href="/login"
-              className="inline-flex min-h-11 items-center inline-flex h-11 items-center rounded-xl border bg-[var(--surface)] px-6 text-sm font-medium transition-colors hover:bg-[var(--surface-2)]"
+              className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
             >
               {t("Já tenho conta")}</Link>
           </div>
+        </section>
+
+        <section id="demo" aria-label={t("Testar demo interativa")} className="scroll-mt-6 pb-14">
+          <InteractiveDemo />
         </section>
 
         <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
