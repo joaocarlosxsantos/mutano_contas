@@ -98,4 +98,116 @@ describe("Previsão robusta do Telegram", () => {
     const result = analyze(history(), { budgets: [{ category: "Alimentação", limitCents: 50000 }] });
     expect(result.insights.join("\n")).toContain("Ritmo acima do orçamento em Alimentação");
   });
+
+  it("ignora compras no cartão após o closingDay (fatura do próximo mês)", () => {
+    const entries = [
+      entry("2026-11-12", 50000, {
+        accountId: "card-1",
+        accountType: "CREDIT_CARD",
+        closingDay: 10,
+        dueDay: 17,
+      }),
+      entry("2026-11-05", 20000, {
+        accountId: "card-1",
+        accountType: "CREDIT_CARD",
+        closingDay: 10,
+        dueDay: 17,
+      }),
+    ];
+    const result = spendingForecast({
+      today: "2026-11-14",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 0,
+      availableBalanceCents: 100000,
+      creditCardCycles: [{ accountId: "card-1", closingDay: 10, dueDay: 17 }],
+    });
+    // Apenas a compra de 20000 (antes do fechamento dia 10) entra na fatura atual; 50000 vai para 2026-12.
+    expect(result.daily.availableForRestOfMonthCents).toBe(80000);
+  });
+
+  it("usa fatura aberta de openFinanceInvoices deduzindo pagamento já realizado (isCardPayment)", () => {
+    const entries = [
+      entry("2026-11-04", 35000, { accountId: "card-1", accountType: "CREDIT_CARD", invoiceRef: "2026-11" }),
+      entry("2026-11-12", 15000, { accountId: "chk-1", accountType: "CHECKING", isCardPayment: true }),
+    ];
+    const openUnpaid = spendingForecast({
+      today: "2026-11-14",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 0,
+      availableBalanceCents: 100000,
+      creditCardCycles: [{
+        accountId: "card-1",
+        closingDay: 10,
+        dueDay: 20,
+        invoiceTotalCents: 35000,
+        invoiceRef: "2026-11",
+        invoiceDueDate: "2026-11-20",
+        paidCents: 15000,
+      }],
+    });
+    expect(openUnpaid.daily.availableForRestOfMonthCents).toBe(80000);
+
+    const fullyPaid = spendingForecast({
+      today: "2026-11-14",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 0,
+      availableBalanceCents: 100000,
+      creditCardCycles: [{
+        accountId: "card-1",
+        closingDay: 10,
+        dueDay: 20,
+        invoiceTotalCents: 35000,
+        invoiceRef: "2026-11",
+        invoiceDueDate: "2026-11-20",
+        paidCents: 35000,
+      }],
+    });
+    expect(fullyPaid.daily.availableForRestOfMonthCents).toBe(100000);
+  });
+
+  it("ajusta a janela até o próximo salário (dia 15 vs dia 5 do próximo mês)", () => {
+    // Hoje dia 10, salário dia 15 -> janela de 5 dias (10, 11, 12, 13, 14)
+    const until15 = spendingForecast({
+      today: "2026-11-10",
+      entries: [],
+      commitments: [],
+      expectedIncomeCents: 0,
+      availableBalanceCents: 50000,
+      incomeDays: [15],
+    });
+    expect(until15.daily.daysRemainingWithToday).toBe(5);
+    expect(until15.daily.dailyAllowanceCents).toBe(10000);
+
+    // Hoje dia 10, salário dia 5 -> próximo salário em 05/12 -> 25 dias (10..30 nov = 21 + 1..4 dez = 4)
+    const untilNext5 = spendingForecast({
+      today: "2026-11-10",
+      entries: [],
+      commitments: [],
+      expectedIncomeCents: 0,
+      availableBalanceCents: 50000,
+      incomeDays: [5],
+    });
+    expect(untilNext5.daily.daysRemainingWithToday).toBe(25);
+    expect(untilNext5.daily.dailyAllowanceCents).toBe(2000);
+  });
+
+  it("ignora contas a pagar já pagas e respeita dueDay dentro ou fora da janela", () => {
+    const result = spendingForecast({
+      today: "2026-11-10",
+      entries: [],
+      commitments: [],
+      expectedIncomeCents: 0,
+      availableBalanceCents: 100000,
+      incomeDays: [15],
+      bills: [
+        { name: "Internet", amountCents: 12000, dueDay: 12, paid: false }, // dentro da janela (< 15)
+        { name: "Aluguel", amountCents: 50000, dueDay: 12, paid: true },   // já pago
+        { name: "IPTU", amountCents: 30000, dueDay: 25, paid: false },     // fora da janela (>= 15)
+      ],
+    });
+    expect(result.daily.availableForRestOfMonthCents).toBe(88000);
+  });
 });

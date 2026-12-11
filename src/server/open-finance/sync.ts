@@ -187,7 +187,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
         if (validRows.length) {
           const upsertRows = validRows.map((candidate, index) => {
             const category = categorized.results[index]!;
-            return { id: createId(), userId, accountId: batch.local.id, date: candidate.date, description: candidate.row.description, amountCents: candidate.amountCents, kind: candidate.kind, nature: category.nature ?? "VARIABLE", categoryId: category.categoryId, isTransfer: candidate.row.operationType === "INVESTMENT_TRANSFER" || category.isTransfer, origin: "PLUGGY" as const, externalId: candidate.row.id, externalStatus: candidate.row.status, invoiceRef: candidate.invoiceRef, installmentNumber: candidate.installmentNumber, installmentTotal: candidate.installmentTotal };
+            return { id: createId(), userId, accountId: batch.local.id, date: candidate.date, description: candidate.row.description, amountCents: candidate.amountCents, kind: candidate.kind, nature: category.nature ?? "VARIABLE", categoryId: category.categoryId, isTransfer: category.isTransfer, origin: "PLUGGY" as const, externalId: candidate.row.id, externalStatus: candidate.row.status, invoiceRef: candidate.invoiceRef, installmentNumber: candidate.installmentNumber, installmentTotal: candidate.installmentTotal };
           });
           await tx.insert(transactions).values(upsertRows).onConflictDoUpdate({
             target: [transactions.userId, transactions.accountId, transactions.externalId],
@@ -195,9 +195,9 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
             set: {
               date: sql`excluded.date`, description: sql`excluded.description`,
               amountCents: sql`excluded.amount_cents`, kind: sql`excluded.kind`,
-              categoryId: sql`COALESCE(${transactions.categoryId}, excluded.category_id)`,
-              nature: sql`CASE WHEN ${transactions.categoryId} IS NULL THEN excluded.nature ELSE ${transactions.nature} END`,
-              isTransfer: sql`CASE WHEN ${batch.local.type === "INVESTMENT"} AND excluded.is_transfer THEN true WHEN ${transactions.categoryId} IS NULL THEN excluded.is_transfer ELSE ${transactions.isTransfer} END`,
+              categoryId: sql`CASE WHEN excluded.is_transfer THEN NULL ELSE COALESCE(${transactions.categoryId}, excluded.category_id) END`,
+              nature: sql`CASE WHEN excluded.is_transfer THEN excluded.nature WHEN ${transactions.categoryId} IS NULL THEN excluded.nature ELSE ${transactions.nature} END`,
+              isTransfer: sql`CASE WHEN excluded.is_transfer THEN true WHEN ${transactions.categoryId} IS NULL THEN excluded.is_transfer ELSE ${transactions.isTransfer} END`,
               externalStatus: sql`excluded.external_status`, invoiceRef: sql`excluded.invoice_ref`,
               installmentNumber: sql`COALESCE(excluded.installment_number, ${transactions.installmentNumber})`,
               installmentTotal: sql`COALESCE(excluded.installment_total, ${transactions.installmentTotal})`,

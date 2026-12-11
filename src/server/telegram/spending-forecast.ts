@@ -1,8 +1,14 @@
-import { and, eq, gte, lt } from "drizzle-orm";
+import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, bills, budgets, categories, recurringRules, transactions, users } from "@/db/schema";
+import { accounts, bills, budgets, categories, openFinanceInvoices, recurringRules, transactions, users } from "@/db/schema";
 import { todayRef } from "@/lib/dates";
-import { isConsumption, spendingForecast, type Commitment, type SpendingEntry } from "@/lib/spending-forecast";
+import {
+  spendingForecast,
+  type Commitment,
+  type CreditCardCycle,
+  type ForecastBill,
+  type SpendingEntry,
+} from "@/lib/spending-forecast";
 
 /** All sources use the authenticated owner and the caller's connection. No writes. */
 export async function loadSpendingForecast(userId: string, connection: Pick<typeof db, "select"> = db, now = new Date()) {
@@ -10,48 +16,178 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
   const date = new Date(`${today}T00:00:00Z`);
   const year = date.getUTCFullYear();
   const month = date.getUTCMonth() + 1;
+  const monthRef = today.slice(0, 7);
   const period = year * 12 + month;
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
   const historyStart = new Date(Math.min(date.getTime() - 56 * 86_400_000, Date.UTC(year, month - 2, 1)));
   const end = new Date(Date.UTC(year, month, 1));
-  const [rows, rules, unpaid, [user], limits] = await Promise.all([
-    connection.select({ date: transactions.date, amountCents: transactions.amountCents, kind: transactions.kind,
-      nature: transactions.nature, description: transactions.description, category: categories.name,
-      accountType: accounts.type, isTransfer: transactions.isTransfer, isCardPayment: transactions.isCardPayment,
-      externalStatus: transactions.externalStatus, recurringRuleId: transactions.recurringRuleId,
+
+  const [rows, rules, monthBills, [user], limits, accountRows, invoiceRows] = await Promise.all([
+    connection.select({
+      date: transactions.date,
+      amountCents: transactions.amountCents,
+      kind: transactions.kind,
+      nature: transactions.nature,
+      description: transactions.description,
+      category: categories.name,
+      accountType: accounts.type,
+      accountId: transactions.accountId,
+      invoiceRef: transactions.invoiceRef,
+      closingDay: accounts.closingDay,
+      dueDay: accounts.dueDay,
+      isTransfer: transactions.isTransfer,
+      isCardPayment: transactions.isCardPayment,
+      externalStatus: transactions.externalStatus,
+      recurringRuleId: transactions.recurringRuleId,
       installmentGroupId: transactions.installmentGroupId,
     }).from(transactions)
       .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
       .leftJoin(categories, and(eq(categories.id, transactions.categoryId), eq(categories.userId, userId)))
       .where(and(eq(transactions.userId, userId), gte(transactions.date, historyStart), lt(transactions.date, end))),
+
     connection.select({ rule: recurringRules, accountType: accounts.type }).from(recurringRules)
       .innerJoin(accounts, and(eq(accounts.id, recurringRules.accountId), eq(accounts.userId, userId)))
       .where(and(eq(recurringRules.userId, userId), eq(recurringRules.active, true))),
-    connection.select().from(bills).where(and(eq(bills.userId, userId), eq(bills.year, year), eq(bills.month, month), eq(bills.paid, false))),
+
+    connection.select().from(bills).where(and(eq(bills.userId, userId), eq(bills.year, year), eq(bills.month, month))),
+
     connection.select({ monthlyIncomeCents: users.monthlyIncomeCents }).from(users).where(eq(users.id, userId)).limit(1),
+
     connection.select({ category: categories.name, limitCents: budgets.limitCents }).from(budgets)
       .innerJoin(categories, and(eq(categories.id, budgets.categoryId), eq(categories.userId, userId)))
       .where(and(eq(budgets.userId, userId), eq(budgets.periodYear, year), eq(budgets.periodMonth, month))),
+
+    connection.select({
+      id: accounts.id,
+      type: accounts.type,
+      financeMode: accounts.financeMode,
+      openingBalanceCents: accounts.openingBalanceCents,
+      bankBalanceCents: accounts.bankBalanceCents,
+      closingDay: accounts.closingDay,
+      dueDay: accounts.dueDay,
+    }).from(accounts)
+      .where(and(eq(accounts.userId, userId), eq(accounts.archived, false))),
+
+    connection.select({
+      accountId: openFinanceInvoices.accountId,
+      invoiceRef: openFinanceInvoices.invoiceRef,
+      dueDate: openFinanceInvoices.dueDate,
+      totalAmountCents: openFinanceInvoices.totalAmountCents,
+    }).from(openFinanceInvoices)
+      .where(and(eq(openFinanceInvoices.userId, userId), eq(openFinanceInvoices.invoiceRef, monthRef))),
   ]);
-  const entries: SpendingEntry[] = rows.map(r => ({ ...r, date: r.date.toISOString().slice(0, 10), category: r.category ?? "Sem categoria" }));
-  const generated = new Set(entries.filter(r => r.date >= monthStart.toISOString().slice(0, 10)
-    && (r.externalStatus === null || r.externalStatus === "POSTED" || r.externalStatus === "PENDING")).map(r => r.recurringRuleId));
+
+  const entries: SpendingEntry[] = rows.map((r) => ({
+    ...r,
+    date: r.date.toISOString().slice(0, 10),
+    category: r.category ?? "Sem categoria",
+  }));
+
+  const generated = new Set(
+    entries
+      .filter((r) => r.date >= monthStart.toISOString().slice(0, 10)
+        && (r.externalStatus === null || r.externalStatus === "POSTED" || r.externalStatus === "PENDING"))
+      .map((r) => r.recurringRuleId),
+  );
+
   const commitments: Commitment[] = [];
-  const dueDate = (day: number) => new Date(Date.UTC(year, month - 1, Math.min(day, new Date(end.getTime() - 86_400_000).getUTCDate()))).toISOString().slice(0, 10);
+  const incomeDays: number[] = [];
+  const dueDate = (day: number) =>
+    new Date(Date.UTC(year, month - 1, Math.min(day, new Date(end.getTime() - 86_400_000).getUTCDate()))).toISOString().slice(0, 10);
+
   for (const { rule, accountType } of rules) {
-    if (generated.has(rule.id) || accountType === "INVESTMENT" || rule.startYear * 12 + rule.startMonth > period
+    if (accountType === "INVESTMENT" || rule.startYear * 12 + rule.startMonth > period
       || (rule.endYear !== null && rule.endMonth !== null && rule.endYear * 12 + rule.endMonth < period)) continue;
+    if (rule.kind === "INCOME") {
+      incomeDays.push(rule.dayOfMonth);
+    }
+    if (generated.has(rule.id)) continue;
     // Overdue ungenerated rules still reserve money this month.
     commitments.push({ date: dueDate(rule.dayOfMonth), amountCents: rule.amountCents, kind: rule.kind, name: rule.description });
   }
-  for (const bill of unpaid) {
-    const name = bill.name.trim().toLocaleLowerCase("pt-BR");
-    // Bills have no transaction FK. Match amount and normalized description to
-    // avoid reserving the same registered bill/rule twice in the current month.
-    const represented = entries.some(r => isConsumption(r) && r.date.startsWith(today.slice(0, 7))
-      && r.kind === "EXPENSE" && r.amountCents === bill.totalCents && r.description.trim().toLocaleLowerCase("pt-BR") === name)
-      || commitments.some(r => r.kind === "EXPENSE" && r.amountCents === bill.totalCents && r.name.trim().toLocaleLowerCase("pt-BR") === name);
-    if (!represented) commitments.push({ date: dueDate(bill.dueDay ?? date.getUTCDate()), amountCents: bill.totalCents, kind: "EXPENSE", name: bill.name });
+
+  const forecastBills: ForecastBill[] = monthBills.map((bill) => ({
+    name: bill.name,
+    amountCents: bill.totalCents,
+    dueDay: bill.dueDay,
+    paid: bill.paid,
+  }));
+
+  const liquidAccounts = accountRows.filter((a) => a.type === "CHECKING" || a.type === "SAVINGS" || a.type === "CASH");
+  let availableBalanceCents: number | undefined;
+
+  if (liquidAccounts.length > 0) {
+    const manualAccounts = liquidAccounts.filter((a) => a.financeMode !== "integracao");
+    const manualMovements = new Map<string, { income: number; expense: number }>();
+
+    if (manualAccounts.length > 0) {
+      const movementRows = await connection
+        .select({
+          accountId: transactions.accountId,
+          kind: transactions.kind,
+          total: sql<number>`coalesce(sum(${transactions.amountCents}), 0)::int`,
+        })
+        .from(transactions)
+        .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")),
+            sql`(${accounts.openingBalanceDate} is null or ${transactions.date} >= ${accounts.openingBalanceDate})`,
+          ),
+        )
+        .groupBy(transactions.accountId, transactions.kind);
+
+      for (const m of movementRows) {
+        const entry = manualMovements.get(m.accountId) ?? { income: 0, expense: 0 };
+        if (m.kind === "INCOME") entry.income += Number(m.total);
+        else entry.expense += Number(m.total);
+        manualMovements.set(m.accountId, entry);
+      }
+    }
+
+    availableBalanceCents = liquidAccounts.reduce((acc, account) => {
+      if (account.financeMode === "integracao") {
+        return acc + (account.bankBalanceCents ?? 0);
+      }
+      const moved = manualMovements.get(account.id) ?? { income: 0, expense: 0 };
+      return acc + account.openingBalanceCents + moved.income - moved.expense;
+    }, 0);
   }
-  return spendingForecast({ today, entries, commitments, expectedIncomeCents: user?.monthlyIncomeCents ?? 0, budgets: limits });
+
+  const cardAccounts = accountRows.filter((a) => a.type === "CREDIT_CARD");
+  const cardPaymentRows = entries.filter((r) => r.isCardPayment && r.date.startsWith(monthRef));
+  const checkingCardPaymentsTotal = cardPaymentRows
+    .filter((r) => r.accountType !== "CREDIT_CARD")
+    .reduce((acc, r) => acc + r.amountCents, 0);
+
+  const creditCardCycles: CreditCardCycle[] = cardAccounts.map((card) => {
+    const invoice = invoiceRows.find((inv) => inv.accountId === card.id);
+    const directCardPayments = cardPaymentRows
+      .filter((r) => r.accountId === card.id)
+      .reduce((acc, r) => acc + r.amountCents, 0);
+    const fallbackCardPayments = directCardPayments === 0 && cardAccounts.length === 1 ? checkingCardPaymentsTotal : 0;
+
+    return {
+      accountId: card.id,
+      closingDay: card.closingDay,
+      dueDay: card.dueDay,
+      invoiceTotalCents: invoice?.totalAmountCents ?? null,
+      invoiceRef: invoice?.invoiceRef ?? monthRef,
+      invoiceDueDate: invoice ? invoice.dueDate.toISOString().slice(0, 10) : null,
+      paidCents: directCardPayments + fallbackCardPayments,
+    };
+  });
+
+  return spendingForecast({
+    today,
+    entries,
+    commitments,
+    expectedIncomeCents: user?.monthlyIncomeCents ?? 0,
+    budgets: limits,
+    availableBalanceCents,
+    incomeDays,
+    creditCardCycles,
+    bills: forecastBills,
+  });
 }

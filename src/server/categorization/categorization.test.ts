@@ -86,4 +86,31 @@ describe("pure categorization pipeline", () => {
     expect(result.results.map((row) => row.categoryId)).toEqual(["subscriptions", null]);
     expect(result.counts).toMatchObject({ dictionary: 1, none: 1, provider: 0 });
   });
+
+  it("classifies investment applications and redemptions as transfers while keeping taxes and earnings separate", () => {
+    for (const description of [
+      "APLICACAO EM CDB",
+      "Aporte em fundo DI",
+      "RESGATE TESOURO DIRETO",
+      "Guardar dinheiro caixinha",
+      "COMPRA DE TITULO PUBLICO",
+    ]) {
+      expect(categorizeDeterministic({ description, kind: "EXPENSE" }, categories))
+        .toMatchObject({ isTransfer: true, categoryId: null, nature: null, suggestIsCardPayment: false, layer: "rule" });
+    }
+
+    expect(categorizeDeterministic({ description: "MOVIMENTACAO", kind: "EXPENSE", operationType: "INVESTMENT_TRANSFER" }, categories))
+      .toMatchObject({ isTransfer: true, categoryId: null, layer: "rule" });
+    expect(categorizeDeterministic({ description: "RESGATE RDB", kind: "INCOME" }, categories))
+      .toMatchObject({ isTransfer: true, categoryId: null, layer: "rule" });
+
+    expect(categorizeDeterministic({ description: "IOF SOBRE APLICACAO CDB", kind: "EXPENSE", operationType: "INVESTMENT_TRANSFER" }, categories))
+      .toMatchObject({ isTransfer: false, categoryId: "debt", layer: "rule" });
+    expect(categorizeDeterministic({ description: "IRRF RESGATE FUNDO", kind: "EXPENSE" }, categories))
+      .toMatchObject({ isTransfer: false });
+    expect(categorizeDeterministic({ description: "TAXA DE ADMINISTRACAO FUNDO", kind: "EXPENSE" }, categories))
+      .toMatchObject({ isTransfer: false });
+    expect(categorizeDeterministic({ description: "RENDIMENTO CDB", kind: "INCOME" }, categories))
+      .toMatchObject({ isTransfer: false, categoryId: "earnings", layer: "rule" });
+  });
 });
