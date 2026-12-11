@@ -181,98 +181,157 @@ export default async function DashboardPage({
 
       <AtypicalSpendingBanner items={atypicalSpending} userId={userId} />
 
-      {/* 1. Hero mês: 'Sobrou' grande + linha Entrou/Saiu/Fixo menores */}
-      <section
-        className="card min-w-0 p-4 sm:p-6 lg:grid lg:grid-cols-2 lg:items-center lg:gap-8"
-        aria-label={dict["Resumo financeiro do mês"]}
-      >
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
-          <div>
-            <span className="text-[0.75rem] font-semibold tracking-normal text-[var(--text-muted)]">
-              {dict["Sobrou no mês"]}
-            </span>
-            <div className="mt-1 flex flex-wrap items-baseline gap-3">
-              <Money
-                cents={sobrou}
-                tone={sobrou < 0 ? "out" : undefined}
-                size="hero"
-                className="font-semibold"
-              />
-              <span className="text-xs font-medium text-[var(--text-muted)]">
-                {sobrou >= 0
-                  ? `${dict["Taxa de economia:"]} ${rate}% ${dict["da renda"]}`
-                  : dict["Gastos superaram as receitas no mês"]}
+      {/* 1. Primeira seção: números em destaque (Hero + KPIs) + gráficos principais */}
+      <div className="min-w-0">
+        {/* Hero mês: 'Sobrou' grande + linha Entrou/Saiu/Fixo menores */}
+        <section
+          className="card min-w-0 p-4 sm:p-6 lg:grid lg:grid-cols-2 lg:items-center lg:gap-8"
+          aria-label={dict["Resumo financeiro do mês"]}
+        >
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between">
+            <div>
+              <span className="text-[0.75rem] font-semibold tracking-normal text-[var(--text-muted)]">
+                {dict["Sobrou no mês"]}
               </span>
+              <div className="mt-1 flex flex-wrap items-baseline gap-3">
+                <Money
+                  cents={sobrou}
+                  tone={sobrou < 0 ? "out" : undefined}
+                  size="hero"
+                  className="font-semibold"
+                />
+                <span className="text-xs font-medium text-[var(--text-muted)]">
+                  {sobrou >= 0
+                    ? `${dict["Taxa de economia:"]} ${rate}% ${dict["da renda"]}`
+                    : dict["Gastos superaram as receitas no mês"]}
+                </span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div className="mt-3 grid min-w-0 grid-cols-3 gap-2 border-t border-[var(--border)] pt-3 sm:mt-5 sm:gap-0 sm:divide-x sm:divide-[var(--border)] sm:pt-4 lg:mt-0 lg:border-t-0 lg:pt-0">
-          <div className="min-w-0 sm:pr-4">
-            <p className="text-[0.75rem] font-medium tracking-normal text-[var(--text-muted)]">
-              {dict["Entrou"]}
-            </p>
-            <div className="mt-1">
-              <Money
-                cents={summary.incomeCents}
-                tone="in"
-                size="md"
-                className="text-sm sm:text-base font-medium"
-              />
+          <div className="mt-3 grid min-w-0 grid-cols-3 gap-2 border-t border-[var(--border)] pt-3 sm:mt-5 sm:gap-0 sm:divide-x sm:divide-[var(--border)] sm:pt-4 lg:mt-0 lg:border-t-0 lg:pt-0">
+            <div className="min-w-0 sm:pr-4">
+              <p className="text-[0.75rem] font-medium tracking-normal text-[var(--text-muted)]">
+                {dict["Entrou"]}
+              </p>
+              <div className="mt-1">
+                <Money
+                  cents={summary.incomeCents}
+                  tone="in"
+                  size="md"
+                  className="text-sm sm:text-base font-medium"
+                />
+              </div>
+              <p className="muted mt-0.5 hidden text-xs sm:block truncate">
+                {dict["Salário e receitas"]}
+              </p>
             </div>
-            <p className="muted mt-0.5 hidden text-xs sm:block truncate">
-              {dict["Salário e receitas"]}
-            </p>
-          </div>
 
-          <div className="min-w-0 sm:px-4">
-            <p className="text-[0.75rem] font-medium tracking-normal text-[var(--text-muted)]">
-              {dict["Saiu"]}
-            </p>
-            <div className="mt-1">
-              <Money
-                cents={summary.expenseCents}
-                tone="out"
-                size="md"
-                className="text-sm sm:text-base font-medium"
-              />
+            <div className="min-w-0 sm:px-4">
+              <p className="text-[0.75rem] font-medium tracking-normal text-[var(--text-muted)]">
+                {dict["Saiu"]}
+              </p>
+              <div className="mt-1">
+                <Money
+                  cents={summary.expenseCents}
+                  tone="out"
+                  size="md"
+                  className="text-sm sm:text-base font-medium"
+                />
+              </div>
+              <p className="muted mt-0.5 hidden text-xs sm:block truncate">
+                {formatCents(summary.variableCents, locale)} {dict["variável"]}
+              </p>
             </div>
-            <p className="muted mt-0.5 hidden text-xs sm:block truncate">
-              {formatCents(summary.variableCents, locale)} {dict["variável"]}
-            </p>
-          </div>
 
-          <div className="min-w-0 sm:pl-4">
-            <p className="text-[0.75rem] font-medium tracking-normal text-[var(--text-muted)]">
-              {dict["Fixo"]}
-            </p>
-            <div className="mt-1">
-              <Money
-                cents={summary.fixedCents}
-                size="md"
-                className="text-sm sm:text-base font-medium"
-              />
+            <div className="min-w-0 sm:pl-4">
+              <p className="text-[0.75rem] font-medium tracking-normal text-[var(--text-muted)]">
+                {dict["Fixo"]}
+              </p>
+              <div className="mt-1">
+                <Money
+                  cents={summary.fixedCents}
+                  size="md"
+                  className="text-sm sm:text-base font-medium"
+                />
+              </div>
+              <p className="muted mt-0.5 hidden text-xs sm:block truncate">
+                {fixedShare > 0 ? `${fixedShare}% ${dict["da renda"]}` : dict["Compromissos"]}
+              </p>
             </div>
-            <p className="muted mt-0.5 hidden text-xs sm:block truncate">
-              {fixedShare > 0 ? `${fixedShare}% ${dict["da renda"]}` : dict["Compromissos"]}
-            </p>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <OverviewKpis
-        locale={locale}
-        availableCents={balances.availableCents}
-        investedCents={balances.investedCents}
-        investedSharePct={position.sharePct}
-        totalCardInvoicesCents={totalCardInvoicesCents}
-        cardCount={creditCards.length}
-        pendingBillsCents={pendingBillsCents}
-        paidBillsCount={paidBillsCount}
-        pendingBillsCount={pendingBillsCount}
-      />
+        <OverviewKpis
+          locale={locale}
+          availableCents={balances.availableCents}
+          investedCents={balances.investedCents}
+          investedSharePct={position.sharePct}
+          totalCardInvoicesCents={totalCardInvoicesCents}
+          cardCount={creditCards.length}
+          pendingBillsCents={pendingBillsCents}
+          paidBillsCount={paidBillsCount}
+          pendingBillsCount={pendingBillsCount}
+        />
 
-      <section className={`mt-4 space-y-3 ${isCurrentMonth && dailyAnalysis ? "lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0" : ""}`} aria-label={dict["Ritmo e previsões"]}>
+        {/* Gráficos principais imediatamente abaixo dos números */}
+        <section
+          className="mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 overflow-x-hidden lg:grid-cols-12"
+          aria-label={dict["Fluxo e categorias"]}
+        >
+          <Card className="min-w-0 max-w-full overflow-x-hidden lg:col-span-7">
+            <CardHeader
+              title={dict["Entrou, saiu e sobrou nos últimos 6 meses"]}
+              mobileTitle={dict["Fluxo dos últimos 6 meses"]}
+              subtitle={dict["Histórico de entradas, saídas e saldo líquido mês a mês."]}
+            />
+            <MonthlyFlowChart data={series} />
+          </Card>
+
+          <Card className="min-w-0 max-w-full overflow-x-hidden lg:col-span-5 lg:row-span-2">
+            <CardHeader
+              title={`${dict["Para onde foi o dinheiro em "]}${monthLabel(ref, locale)}`}
+              subtitle={dict["Ranking das categorias que mais pesaram no mês."]}
+            />
+            {breakdown.length ? (
+              <div className="space-y-5">
+                <CategoryDonutChart slices={breakdown} />
+                <div className="border-t border-[var(--border)] pt-4">
+                  <CategoryBars slices={breakdown} />
+                </div>
+              </div>
+            ) : (
+              <p className="muted py-8 text-center text-[0.8125rem]">
+                {dict["Sem despesas registradas neste mês."]}
+              </p>
+            )}
+          </Card>
+
+          <Card className="min-w-0 max-w-full overflow-x-hidden lg:col-span-7">
+            <CardHeader
+              title={dict["Composição patrimonial e compromissos"]}
+              subtitle={dict["Disponível em contas, investimentos, faturas/dívidas e patrimônio líquido."]}
+              action={
+                <Link
+                  href="/contas"
+                  className="inline-flex min-h-11 items-center text-[0.8125rem] font-medium text-brand-600 hover:underline dark:text-brand-300"
+                >
+                  {dict["Ver contas"]}
+                </Link>
+              }
+            />
+            <PatrimonyChart
+              availableCents={balances.availableCents}
+              investedCents={balances.investedCents}
+              invoicesAndDebtsCents={balances.debtBalanceCents + totalCardInvoicesCents}
+              netWorthCents={balances.netWorthCents}
+            />
+          </Card>
+        </section>
+      </div>
+
+      {/* 2. Segunda seção: ritmo diário, previsões, cartões/contas, investimentos, alertas e planejamento */}
+      <section className={`mt-6 space-y-3 ${isCurrentMonth && dailyAnalysis ? "lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0" : ""}`} aria-label={dict["Ritmo e previsões"]}>
         {isCurrentMonth && dailyAnalysis && (
           <DailyBudgetCard
             locale={locale}
@@ -286,9 +345,19 @@ export default async function DashboardPage({
         <ForecastCard locale={locale} forecast={forecast} monthName={monthLabel(ref, locale)} />
       </section>
 
-      {investedAccounts.length > 0 ? (
-        <section className="mt-4" aria-label={dict["Investimentos"]}>
-          <Card className="min-w-0">
+      <section
+        className={`mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 ${investedAccounts.length > 0 ? "lg:grid-cols-12" : ""}`}
+        aria-label={dict["Patrimônio e vencimentos"]}
+      >
+        <MoneyInMotionCard
+          cards={creditCards}
+          bills={monthBills}
+          locale={locale}
+          className={investedAccounts.length > 0 ? "lg:col-span-7" : undefined}
+        />
+
+        {investedAccounts.length > 0 ? (
+          <Card className="min-w-0 lg:col-span-5">
             <CardHeader
               title={dict["Investimentos"]}
               subtitle={dict["Saldo atual. Aplicações e resgates ficam fora de Entrou/Saiu; impostos contam como despesa."]}
@@ -310,10 +379,10 @@ export default async function DashboardPage({
               ))}
             </ul>
           </Card>
-        </section>
-      ) : null}
+        ) : null}
+      </section>
 
-      {/* 2. Alerta/onboarding compacta logo abaixo */}
+      {/* Banners e alertas */}
       <div className="mt-4 space-y-3">
         {onboarding.journey ? <OnboardingCard journey={onboarding.journey} profile={user.usageProfile} userId={userId} /> : null}
 
@@ -340,70 +409,6 @@ export default async function DashboardPage({
           </Card>
         ) : null}
       </div>
-
-      {/* 3. Gráfico 6m + ranking categorias lado-a-lado */}
-      <section className="mt-6 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 overflow-x-hidden lg:grid-cols-12" aria-label={dict["Fluxo e categorias"]}>
-        <Card className="min-w-0 min-w-0 max-w-full overflow-x-hidden lg:col-span-7">
-          <CardHeader
-            title={dict["Entrou, saiu e sobrou nos últimos 6 meses"]}
-            mobileTitle={dict["Fluxo dos últimos 6 meses"]}
-            subtitle={dict["Histórico de entradas, saídas e saldo líquido mês a mês."]}
-          />
-          <MonthlyFlowChart data={series} />
-        </Card>
-
-        <Card className="min-w-0 min-w-0 max-w-full overflow-x-hidden lg:col-span-5">
-          <CardHeader
-            title={`${dict["Para onde foi o dinheiro em "]}${monthLabel(ref, locale)}`}
-            subtitle={dict["Ranking das categorias que mais pesaram no mês."]}
-          />
-          {breakdown.length ? (
-            <div className="space-y-5">
-              <CategoryDonutChart slices={breakdown} />
-              <div className="border-t border-[var(--border)] pt-4">
-                <CategoryBars slices={breakdown} />
-              </div>
-            </div>
-          ) : (
-            <p className="muted py-8 text-center text-[0.8125rem]">
-              {dict["Sem despesas registradas neste mês."]}
-            </p>
-          )}
-        </Card>
-      </section>
-
-      <section
-        className="mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 lg:grid-cols-12"
-        aria-label={dict["Patrimônio e vencimentos"]}
-      >
-        <Card className="min-w-0 max-w-full overflow-x-hidden lg:col-span-6">
-          <CardHeader
-            title={dict["Composição patrimonial e compromissos"]}
-            subtitle={dict["Disponível em contas, investimentos, faturas/dívidas e patrimônio líquido."]}
-            action={
-              <Link
-                href="/contas"
-                className="inline-flex min-h-11 items-center text-[0.8125rem] font-medium text-brand-600 hover:underline dark:text-brand-300"
-              >
-                {dict["Ver contas"]}
-              </Link>
-            }
-          />
-          <PatrimonyChart
-            availableCents={balances.availableCents}
-            investedCents={balances.investedCents}
-            invoicesAndDebtsCents={balances.debtBalanceCents + totalCardInvoicesCents}
-            netWorthCents={balances.netWorthCents}
-          />
-        </Card>
-
-        <MoneyInMotionCard
-          cards={creditCards}
-          bills={monthBills}
-          locale={locale}
-          className="lg:col-span-6"
-        />
-      </section>
 
       {cardBreakdown.length ? (
         <section className="mt-4" aria-label={dict["Gastos no cartão de crédito"]}>
