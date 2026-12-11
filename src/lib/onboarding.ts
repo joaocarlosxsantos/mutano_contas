@@ -125,6 +125,72 @@ export function deriveOnboardingJourney(facts: OnboardingFacts, local?: Onboardi
 }
 export type OnboardingJourney = ReturnType<typeof deriveOnboardingJourney>;
 
+export type CoreOnboardingStep = {
+  id: "mode" | "first-data" | "planning";
+  title: string;
+  description: string;
+  status: OnboardingStepStatus;
+  href: string;
+  actionLabel: string;
+  canSkip: boolean;
+};
+
+/** Reduces the internal 7-step journey to 3 immediate-value actions for the dashboard UI. */
+export function deriveCoreOnboardingSteps(
+  journey: OnboardingJourney,
+  local?: OnboardingLocalState,
+  locale: Locale = "pt-BR",
+): CoreOnboardingStep[] {
+  const skipped = parseOnboardingLocalState(local).skippedSteps;
+  const integratingOnly = journey.profile === "integracao_total";
+  const byId = new Map(journey.steps.map((s) => [s.id, s]));
+  const modeStep = byId.get("mode");
+  const firstDataStep = byId.get("first-data");
+  const planningStep = byId.get("planning");
+
+  const resolveStatus = (id: OnboardingStepId, raw?: OnboardingStepStatus): OnboardingStepStatus => {
+    const base = raw ?? "pendente";
+    if (base !== "concluido" && base !== "nao_aplicavel" && skipped.includes(id)) return "pulado";
+    return base;
+  };
+
+  return [
+    {
+      id: "mode",
+      title: translateServer(locale, "Renda e modo calibrados"),
+      description: translateServer(locale, "Seu ponto de partida já está configurado e pode ser ajustado quando quiser."),
+      status: resolveStatus("mode", modeStep?.status),
+      href: "/configuracoes",
+      actionLabel: translateServer(locale, "Ajustar configurações"),
+      canSkip: false,
+    },
+    {
+      id: "first-data",
+      title: integratingOnly
+        ? translateServer(locale, "Conectar e sincronizar banco")
+        : translateServer(locale, "Primeiro lançamento ou extrato"),
+      description: integratingOnly
+        ? translateServer(locale, "Sincronize sua conta bancária para ver suas movimentações.")
+        : translateServer(locale, "Registre um gasto rápido ou importe um extrato CSV/OFX."),
+      status: resolveStatus("first-data", firstDataStep?.status),
+      href: firstDataStep?.href ?? "/lancamentos",
+      actionLabel: integratingOnly
+        ? translateServer(locale, "Conectar e sincronizar")
+        : translateServer(locale, "Adicionar 1º lançamento"),
+      canSkip: true,
+    },
+    {
+      id: "planning",
+      title: translateServer(locale, "Primeiro orçamento ou meta"),
+      description: translateServer(locale, "Defina um limite mensal para acompanhar seus gastos com tranquilidade."),
+      status: resolveStatus("planning", planningStep?.status),
+      href: "/orcamento",
+      actionLabel: translateServer(locale, "Definir orçamento"),
+      canSkip: true,
+    },
+  ];
+}
+
 function localizedonboardingCalibrationSchema(locale: Locale) { return z.object({
   usageProfile: z.enum(USAGE_PROFILES),
   income: z.string().trim().min(1, translateServer(locale, "Informe sua renda ou escolha adiar.")).max(40)

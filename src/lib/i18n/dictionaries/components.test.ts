@@ -154,8 +154,9 @@ describe("localized shared UI", () => {
     language.value = "en";
     const fields = renderToStaticMarkup(createElement(UsageProfileFields, { defaultValue: "manual" }));
     expect(fields).toContain("How do you want to use the app?");
-    expect(fields).toContain("Full integration");
-    expect(fields).toContain("Manual only");
+    expect(fields).toContain("Automatic + manual (recommended)");
+    expect(fields).toContain("Automatic sync only");
+    expect(fields).toContain("Manual entries only");
     const tour = renderToStaticMarkup(createElement(SectionTour, { userId: "u" }));
     expect(tour).toContain("Discover the app");
     expect(tour).toContain("Start tour");

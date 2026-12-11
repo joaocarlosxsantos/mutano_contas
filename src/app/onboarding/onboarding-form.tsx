@@ -38,7 +38,7 @@ export function OnboardingForm({
 
   return (
     <form aria-busy={pending} action={formAction} className="space-y-6">
-      <UsageProfileFields defaultValue={defaults.usageProfile} />
+      <UsageProfileFields defaultValue={defaults.usageProfile || "hibrido"} />
       <div className="card space-y-3 p-3 sm:space-y-5 sm:p-6 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none">
         <Field className="max-sm:rounded-xl max-sm:border max-sm:bg-[var(--surface)] max-sm:p-3"
           label={t("Renda mensal líquida")}

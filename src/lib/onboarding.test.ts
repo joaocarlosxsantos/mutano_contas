@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { deriveOnboardingJourney, emptyOnboardingLocalState, getOnboardingTour, onboardingCalibrationSchema, onboardingStorageKey,
+import { deriveCoreOnboardingSteps, deriveOnboardingJourney, emptyOnboardingLocalState, getOnboardingTour, onboardingCalibrationSchema, onboardingStorageKey,
   parseOnboardingLocalState, readOnboardingLocalState, summarizeInitialOnboardingSync, transitionOnboardingLocalState, writeOnboardingLocalState, type OnboardingFacts } from "./onboarding";
 import { canVisitRoute } from "./usage-profile";
 
@@ -37,6 +37,14 @@ describe("Trilha derivada de sete etapas", () => {
     expect(deriveOnboardingJourney(input).steps.find(s => s.id === "notifications")?.status).toBe("concluido");
     input.notifications.decided = false; input.notifications.telegramLinked = true;
     expect(deriveOnboardingJourney(input).steps.find(s => s.id === "notifications")?.status).toBe("em_andamento");
+  });
+  it("resume a jornada inicial para 3 ações de valor imediato sem jargão interno", () => {
+    const core = deriveCoreOnboardingSteps(deriveOnboardingJourney(facts()));
+    expect(core).toHaveLength(3);
+    expect(core.map(s => s.id)).toEqual(["mode", "first-data", "planning"]);
+    expect(core[0]?.status).toBe("concluido");
+    expect(core[1]?.href).toBe("/lancamentos");
+    expect(core[2]?.href).toBe("/orcamento");
   });
 });
 

@@ -58,7 +58,7 @@ describe("server and pure text localization", () => {
   it("keeps Portuguese defaults and supports English labels in pure helpers", () => {
     expect(calculateCategorySuggestion([10000]).label).toBe("média 1m");
     expect(calculateCategorySuggestion([10000], "en").label).toBe("1m average");
-    expect(getProfileOptions("en")[0].label).toBe("Full integration");
+    expect(getProfileOptions("en")[0].label).toBe("Automatic + manual (recommended)");
     expect(getSiteChatCommands("en").find(item => item.command === "/saldo")?.label).toBe("Balance");
     const alert = buildBudgetAlerts([{ categoryId: "a", name: "Casa", spentCents: 2000, limitCents: 1000, remainingCents: -1000, status: "estourou" }], "en")[0];
     expect(alert.title).toBe('Budget for "Casa" exceeded');

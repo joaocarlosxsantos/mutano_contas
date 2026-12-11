@@ -61,7 +61,7 @@ export function SectionTour({ userId }: { userId: string }) {
   return (
     <>
       {state.tour.status === "not_started" ? (
-        <aside className="mb-4 flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between" aria-label={t("Conhecer o aplicativo")}>
+        <aside className="mb-4 flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between [main:has([data-guided-onboarding='true'])_&]:hidden" aria-label={t("Conhecer o aplicativo")}>
           <div><h2 className="text-sm font-semibold text-[var(--text)]">{t("Conhecer o app")}</h2><p className="mt-1 text-xs text-[var(--text-muted)]">{t("Um tour curto mostra para que serve cada seção. Você pode pausar quando quiser.")}</p></div>
           <div className="flex flex-wrap gap-2">
             <button type="button" onClick={start} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 text-sm font-semibold text-[var(--on-acento)]"><Compass className="size-4" />{t("Começar tour")}</button>
