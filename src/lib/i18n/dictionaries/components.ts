@@ -254,7 +254,15 @@ export const ptBR = {
   "Nenhum aviso por aqui.": "Nenhum aviso por aqui.",
   "Nenhum aviso não lido.": "Nenhum aviso não lido.",
   "Nenhum aviso crítico.": "Nenhum aviso crítico.",
-  "Notificações, {count} não lidas": "Notificações, {count} não lidas"
+  "Notificações, {count} não lidas": "Notificações, {count} não lidas",
+  "Outras": "Outras",
+  "Distribuição de despesas por categoria": "Distribuição de despesas por categoria",
+  "Total": "Total",
+  "Disponível em contas": "Disponível em contas",
+  "Faturas / Dívidas": "Faturas / Dívidas",
+  "Composição patrimonial: patrimônio líquido de {total}.": "Composição patrimonial: patrimônio líquido de {total}.",
+  "Gráfico de composição patrimonial e compromissos": "Gráfico de composição patrimonial e compromissos",
+  "Valor": "Valor"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -511,7 +519,15 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Nenhum aviso por aqui.": "No notifications here.",
   "Nenhum aviso não lido.": "No unread notifications.",
   "Nenhum aviso crítico.": "No critical notifications.",
-  "Notificações, {count} não lidas": "Notifications, {count} unread"
+  "Notificações, {count} não lidas": "Notifications, {count} unread",
+  "Outras": "Other",
+  "Distribuição de despesas por categoria": "Expense distribution by category",
+  "Total": "Total",
+  "Disponível em contas": "Available in accounts",
+  "Faturas / Dívidas": "Invoices / Debts",
+  "Composição patrimonial: patrimônio líquido de {total}.": "Net worth composition: net worth of {total}.",
+  "Gráfico de composição patrimonial e compromissos": "Net worth & commitments chart",
+  "Valor": "Amount"
 };
 
 export function getComponentsDict(locale: Locale) { return locale === "en" ? en : ptBR; }

@@ -28,6 +28,7 @@ import { accountBalance, netWorth } from "@/lib/balances";
 import { detectSubscriptions } from "@/lib/subscriptions";
 import { calculateCategorySuggestion, getCategoryHistoryWindow } from "@/lib/budget-suggestions";
 import { transactionDateOrder, transactionsInInvoice } from "./transaction-dates";
+import { getCivilToday, invoiceCycle } from "@/lib/invoices";
 import { endOfCutoffDay, isAtypicalCategorySpending } from "@/lib/insight-metrics";
 import { todayRef } from "@/lib/dates";
 
@@ -1489,6 +1490,145 @@ export async function getDetectedSubscriptions(userId: string, connection: Pick<
     txs,
     rules.map((r) => r.description),
     now,
+  );
+}
+
+export type CreditCardOverviewRow = {
+  id: string;
+  name: string;
+  institution: string | null;
+  closingDay: number | null;
+  dueDay: number | null;
+  creditLimitCents: number | null;
+  availableCreditCents: number | null;
+  invoiceCents: number;
+  usedLimitCents: number | null;
+  invoiceRef: string | null;
+};
+
+/** Resumo de cartões de crédito ativos com fatura atual e limite usado. */
+export async function getCreditCardsOverview(
+  userId: string,
+  now = new Date(),
+  connection: Pick<typeof db, "select"> = db,
+): Promise<CreditCardOverviewRow[]> {
+  const cardAccounts = await connection
+    .select({
+      id: accountsTable.id,
+      name: accountsTable.name,
+      institution: accountsTable.institution,
+      closingDay: accountsTable.closingDay,
+      dueDay: accountsTable.dueDay,
+      creditLimitCents: accountsTable.creditLimitCents,
+      availableCreditCents: accountsTable.availableCreditCents,
+    })
+    .from(accountsTable)
+    .where(
+      and(
+        eq(accountsTable.userId, userId),
+        eq(accountsTable.type, "CREDIT_CARD"),
+        eq(accountsTable.archived, false),
+      ),
+    )
+    .orderBy(asc(accountsTable.createdAt));
+
+  if (!cardAccounts.length) return [];
+
+  const civilToday = getCivilToday(now);
+  const currentMonthRef = todayRef(now).slice(0, 7);
+
+  return Promise.all(
+    cardAccounts.map(async (card) => {
+      let currentCycleRef: string | null = currentMonthRef;
+      let periodStart: Date | null = null;
+      let closesOn: Date | null = null;
+
+      if (card.closingDay && card.dueDay) {
+        try {
+          const cycle = invoiceCycle(civilToday, card.closingDay, card.dueDay);
+          currentCycleRef = cycle.ref;
+          periodStart = cycle.periodStart;
+          closesOn = cycle.closesOn;
+        } catch {
+          // Valores fora de 1-31 usam o mês corrente como referência.
+        }
+      }
+
+      let invoiceCents: number | null = null;
+      if (currentCycleRef) {
+        const [ofInvoice] = await connection
+          .select({ totalAmountCents: openFinanceInvoices.totalAmountCents })
+          .from(openFinanceInvoices)
+          .where(
+            and(
+              eq(openFinanceInvoices.userId, userId),
+              eq(openFinanceInvoices.accountId, card.id),
+              eq(openFinanceInvoices.invoiceRef, currentCycleRef),
+            ),
+          )
+          .limit(1);
+
+        if (ofInvoice && ofInvoice.totalAmountCents !== null) {
+          invoiceCents = ofInvoice.totalAmountCents;
+        }
+      }
+
+      if (invoiceCents === null) {
+        const conditions = [
+          eq(txTable.userId, userId),
+          eq(txTable.accountId, card.id),
+          eq(txTable.kind, "EXPENSE"),
+          eq(txTable.isTransfer, false),
+          eq(txTable.isCardPayment, false),
+          or(
+            isNull(txTable.externalStatus),
+            eq(txTable.externalStatus, "POSTED"),
+            eq(txTable.externalStatus, "PENDING"),
+          ),
+        ];
+
+        if (currentCycleRef && periodStart && closesOn) {
+          conditions.push(
+            transactionsInInvoice(
+              currentCycleRef,
+              and(
+                sql`${txTable.date} >= ${periodStart.toISOString()}::timestamptz`,
+                sql`${txTable.date} <= ${closesOn.toISOString()}::timestamptz`,
+              ),
+            ),
+          );
+        } else if (currentCycleRef) {
+          conditions.push(transactionsInInvoice(currentCycleRef, undefined));
+        }
+
+        const [txSum] = await connection
+          .select({ total: sql<number>`coalesce(sum(${txTable.amountCents}), 0)::int` })
+          .from(txTable)
+          .where(and(...conditions));
+
+        invoiceCents = Number(txSum?.total ?? 0);
+      }
+
+      const usedLimitCents =
+        card.creditLimitCents !== null && card.creditLimitCents !== undefined
+          ? card.availableCreditCents !== null && card.availableCreditCents !== undefined
+            ? Math.max(0, card.creditLimitCents - card.availableCreditCents)
+            : invoiceCents
+          : null;
+
+      return {
+        id: card.id,
+        name: card.name,
+        institution: card.institution,
+        closingDay: card.closingDay,
+        dueDay: card.dueDay,
+        creditLimitCents: card.creditLimitCents,
+        availableCreditCents: card.availableCreditCents,
+        invoiceCents,
+        usedLimitCents,
+        invoiceRef: currentCycleRef,
+      };
+    }),
   );
 }
 

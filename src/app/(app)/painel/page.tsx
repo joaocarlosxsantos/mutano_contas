@@ -6,10 +6,12 @@ import { requireUserId } from "@/lib/auth";
 import {
   getAvgMonthlyCostCents,
   getBalances,
+  getBillsForMonth,
   getBudgetOverview,
   getDebtOverview,
   getCardCategoryBreakdown,
   getCategoryBreakdown,
+  getCreditCardsOverview,
   getEmergencyFundSavedCents,
   getGoals,
   getMonthSummary,
@@ -45,6 +47,8 @@ import { Progress } from "@/components/ui/progress";
 import { EmptyState } from "@/components/ui/empty";
 import { MonthlyFlowChart, FixedVariableChart } from "@/components/charts/monthly-flow";
 import { CategoryBars } from "@/components/charts/category-bars";
+import { CategoryDonutChart } from "@/components/charts/category-donut";
+import { PatrimonyChart } from "@/components/charts/patrimony-chart";
 import { getIntlLocale, type Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import { AutoSync } from "./auto-sync";
@@ -55,6 +59,8 @@ import { AlertsCard } from "./alerts-card";
 import { OnboardingCard } from "./onboarding-card";
 import { ForecastCard } from "./forecast-card";
 import { DailyBudgetCard } from "./daily-budget-card";
+import { OverviewKpis } from "./overview-kpis";
+import { MoneyInMotionCard } from "./money-in-motion-card";
 
 async function resolveLocale(): Promise<Locale> {
   try {
@@ -83,6 +89,7 @@ export default async function DashboardPage({
   const { m } = await searchParams;
   const ref = monthRefFromParam(m);
 
+  const now = new Date();
   const [
     user,
     summary,
@@ -98,6 +105,8 @@ export default async function DashboardPage({
     goals,
     onboarding,
     balances,
+    monthBills,
+    creditCards,
   ] = await Promise.all([
     getUser(userId),
     getMonthSummary(userId, ref, { cardMode: "cash" }),
@@ -113,11 +122,19 @@ export default async function DashboardPage({
     getGoals(userId),
     getOnboardingChecklist(userId),
     getBalances(userId),
+    getBillsForMonth(userId, ref),
+    getCreditCardsOverview(userId, now),
   ]);
 
   const investedAccounts = balances.accounts.filter((a) => a.type === "INVESTMENT");
   const position = investmentPosition(balances);
   const alerts = [...buildBudgetAlerts(budget.rows), ...buildGoalAlerts(goals)];
+
+  const totalCardInvoicesCents = creditCards.reduce((sum, c) => sum + c.invoiceCents, 0);
+  const paidBillsCount = monthBills.filter((b) => b.paid).length;
+  const pendingBills = monthBills.filter((b) => !b.paid);
+  const pendingBillsCents = pendingBills.reduce((sum, b) => sum + b.totalCents, 0);
+  const pendingBillsCount = pendingBills.length;
 
   const sobrou = balanceCents(summary);
   const rate = savingsRate(summary);
@@ -139,7 +156,6 @@ export default async function DashboardPage({
 
   const hasData = summary.incomeCents > 0 || summary.expenseCents > 0 || cardBreakdown.length > 0;
 
-  const now = new Date();
   const calendar = forecastCalendar(ref, now);
   const isCurrentMonth = calendar.period === "current";
 
@@ -244,8 +260,29 @@ export default async function DashboardPage({
         </div>
       </section>
 
-      <section className={`mt-4 space-y-3 ${isCurrentMonth && hasData ? "lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0" : ""}`} aria-label={dict["Ritmo e previsões"]}>
-        {hasData && (user.monthlyIncomeCents > 0 || summary.incomeCents > 0) && dailyAnalysis && <DailyBudgetCard locale={locale} dailyBudget={dailyAnalysis.daily} spentTodayCents={dailyAnalysis.spentTodayCents} historyDays={dailyAnalysis.historyDays} />}
+      <OverviewKpis
+        locale={locale}
+        availableCents={balances.availableCents}
+        investedCents={balances.investedCents}
+        investedSharePct={position.sharePct}
+        totalCardInvoicesCents={totalCardInvoicesCents}
+        cardCount={creditCards.length}
+        pendingBillsCents={pendingBillsCents}
+        paidBillsCount={paidBillsCount}
+        pendingBillsCount={pendingBillsCount}
+      />
+
+      <section className={`mt-4 space-y-3 ${isCurrentMonth && dailyAnalysis ? "lg:grid lg:grid-cols-2 lg:gap-4 lg:space-y-0" : ""}`} aria-label={dict["Ritmo e previsões"]}>
+        {isCurrentMonth && dailyAnalysis && (
+          <DailyBudgetCard
+            locale={locale}
+            dailyBudget={dailyAnalysis.daily}
+            spentTodayCents={dailyAnalysis.spentTodayCents}
+            historyDays={dailyAnalysis.historyDays}
+            availableBalanceCents={dailyAnalysis.availableBalanceCents}
+            reservedCommitmentsCents={dailyAnalysis.reservedCommitmentsCents}
+          />
+        )}
         <ForecastCard locale={locale} forecast={forecast} monthName={monthLabel(ref, locale)} />
       </section>
 
@@ -321,13 +358,51 @@ export default async function DashboardPage({
             subtitle={dict["Ranking das categorias que mais pesaram no mês."]}
           />
           {breakdown.length ? (
-            <CategoryBars slices={breakdown} />
+            <div className="space-y-5">
+              <CategoryDonutChart slices={breakdown} />
+              <div className="border-t border-[var(--border)] pt-4">
+                <CategoryBars slices={breakdown} />
+              </div>
+            </div>
           ) : (
             <p className="muted py-8 text-center text-[0.8125rem]">
               {dict["Sem despesas registradas neste mês."]}
             </p>
           )}
         </Card>
+      </section>
+
+      <section
+        className="mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 lg:grid-cols-12"
+        aria-label={dict["Patrimônio e vencimentos"]}
+      >
+        <Card className="min-w-0 max-w-full overflow-x-hidden lg:col-span-6">
+          <CardHeader
+            title={dict["Composição patrimonial e compromissos"]}
+            subtitle={dict["Disponível em contas, investimentos, faturas/dívidas e patrimônio líquido."]}
+            action={
+              <Link
+                href="/contas"
+                className="inline-flex min-h-11 items-center text-[0.8125rem] font-medium text-brand-600 hover:underline dark:text-brand-300"
+              >
+                {dict["Ver contas"]}
+              </Link>
+            }
+          />
+          <PatrimonyChart
+            availableCents={balances.availableCents}
+            investedCents={balances.investedCents}
+            invoicesAndDebtsCents={balances.debtBalanceCents + totalCardInvoicesCents}
+            netWorthCents={balances.netWorthCents}
+          />
+        </Card>
+
+        <MoneyInMotionCard
+          cards={creditCards}
+          bills={monthBills}
+          locale={locale}
+          className="lg:col-span-6"
+        />
       </section>
 
       {cardBreakdown.length ? (

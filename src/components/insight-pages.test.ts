@@ -15,7 +15,9 @@ vi.mock("@/server/queries", () => ({
   getEmergencyFundSavedCents: async () => 0, getBudgetOverview: async () => ({ rows: [] }),
   getRecurringStatus: async () => ({ pending: [], pendingIncomeCents: 0, pendingExpenseCents: 0 }),
   getDebtOverview: async () => ({ debts: [] }), getGoals: async () => [], getOnboardingChecklist: async () => ({}),
-  getBalances: async () => ({ accounts: [], netWorthCents: 0, investedCents: 0 }),
+  getBalances: async () => ({ accounts: [], availableCents: 0, debtBalanceCents: 0, netWorthCents: 0, investedCents: 0 }),
+  getBillsForMonth: async () => [],
+  getCreditCardsOverview: async () => [],
   getAtypicalSpendingToday: async () => [], getDetectedSubscriptions: async () => [],
 }));
 vi.mock("@/server/dashboard-forecast", () => ({ getDashboardForecast: async () => ({}) }));
@@ -48,7 +50,7 @@ const params = () => ({ searchParams: Promise.resolve({ m: "2026-03" }) });
 
 describe("cota diária nas páginas", () => {
   it.each([
-    [0, 0, 0, false], [0, 0, 100000, false], [1000, 0, 0, false],
+    [0, 0, 0, true], [0, 0, 100000, true], [1000, 0, 0, true],
     [1000, 0, 100000, true], [0, 100000, 0, true],
   ])("painel com despesa %i, entrada %i e renda cadastrada %i", async (expense, income, expectedIncome, visible) => {
     Object.assign(data, { expense, income, expectedIncome });

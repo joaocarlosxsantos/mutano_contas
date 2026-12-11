@@ -314,6 +314,7 @@ export function spendingForecast(input: {
   const spentToday = sum(realized.filter((r) => r.date === today && isVariableSpending(r)));
 
   let free: number;
+  let reservedCommitmentsCents: number;
   if (hasBalanceContext) {
     const windowIncome = sum(
       commitments.filter((r) => r.kind === "INCOME" && r.date >= today && stamp(r.date) < windowEnd),
@@ -325,8 +326,10 @@ export function spendingForecast(input: {
     const windowNonCardCommitments = sum(
       nonCardCommitments.filter((r) => r.kind === "EXPENSE" && r.paid !== true && stamp(r.date) < windowEnd),
     );
-    free = input.availableBalanceCents! + windowIncome - windowNonCardCommitments - pendingCardInvoicesCents;
+    reservedCommitmentsCents = windowNonCardCommitments + pendingCardInvoicesCents;
+    free = input.availableBalanceCents! + windowIncome - reservedCommitmentsCents;
   } else {
+    reservedCommitmentsCents = effectiveCommittedExpense;
     free = income - effectiveRealizedExpense - effectiveCommittedExpense;
   }
 
@@ -468,6 +471,8 @@ export function spendingForecast(input: {
     weekdayCents,
     spentTodayCents: spentToday,
     committedCents: committed,
+    reservedCommitmentsCents,
+    availableBalanceCents: input.availableBalanceCents ?? null,
     historyDays: Math.round((time - historyStart) / DAY),
   };
 }
