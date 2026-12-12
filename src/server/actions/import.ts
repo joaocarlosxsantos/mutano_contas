@@ -8,8 +8,9 @@ import { accounts, categories, importBatches, transactions } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { getProfileRestriction } from "@/server/usage-profile";
 import { parseStatement } from "@/lib/parsers";
-import { fingerprint, suggestCategoryId } from "@/lib/categorize";
-import { loadUserRulesMap, matchLearnedRule, learnCategoryRule } from "@/server/categorization/learning";
+import { fingerprint } from "@/lib/categorize";
+import { loadUserRulesMap, learnCategoryRule } from "@/server/categorization/learning";
+import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
 import { resolveImportDate } from "@/lib/import-dates";
 import { isInvoicePaymentLine } from "@/lib/import-filters";
 import { formatDate, monthLabel, monthRange, monthRefFromParam, monthRefToParam, type MonthRef } from "@/lib/dates";
@@ -138,7 +139,7 @@ export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
     };
   }
 
-  const [cats, userRulesMap] = await Promise.all([
+  const [cats, userRulesMap, ownAccounts] = await Promise.all([
     db
       .select({
         id: categories.id,
@@ -150,6 +151,7 @@ export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
       .from(categories)
       .where(and(eq(categories.userId, userId), eq(categories.archived, false))),
     loadUserRulesMap(db, userId),
+    db.select({ name: accounts.name }).from(accounts).where(and(eq(accounts.userId, userId), eq(accounts.archived, false))),
   ]);
 
   const natureById = new Map(cats.map((c) => [c.id, c.nature]));
@@ -175,9 +177,11 @@ export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
     prints.add(fp);
 
     // 1) Prioridade para regra aprendida do histórico do usuário (por descrição normalizada)
-    const learned = matchLearnedRule(r.description, kind, userRulesMap);
-    const categoryId = learned ? learned.categoryId : suggestCategoryId(r.description, cats, kind);
-    const resolvedNature = (learned?.nature ?? (categoryId ? (natureById.get(categoryId) ?? "VARIABLE") : "VARIABLE")) as
+    const engineCategories: CategorizationCategory[] = cats;
+    const userRuleIds = new Map([...userRulesMap].map(([pattern, rule]) => [pattern, rule.categoryId]));
+    const result = categorizeDeterministic({ description: r.description, kind }, engineCategories, userRuleIds, ownAccounts.map((account) => account.name));
+    const categoryId = result.categoryId;
+    const resolvedNature = (result.nature ?? (categoryId ? (natureById.get(categoryId) ?? "VARIABLE") : "VARIABLE")) as
       | "FIXED"
       | "VARIABLE";
 
@@ -188,7 +192,7 @@ export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
       amountCents,
       kind,
       categoryId,
-      isTransfer: false,
+      isTransfer: result.isTransfer,
       nature: resolvedNature,
       // Todas as linhas começam marcadas para importar — é o usuário quem
       // desmarca, mesmo quando há uma possível duplicata (veja abaixo).

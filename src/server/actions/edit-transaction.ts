@@ -11,6 +11,7 @@ import { requireUserId } from "@/lib/auth";
 import { MAX_CENTS, parseMoneyToCents } from "@/lib/money";
 import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { getProfileRestriction } from "@/server/usage-profile";
+import { learnCategoryRule } from "@/server/categorization/learning";
 
 function localizededitSchema(locale: Locale) { return z.object({
   id: z.string().min(1).max(32),
@@ -54,9 +55,10 @@ export async function editManualTransaction(input: unknown): Promise<{ error?: s
         accountType: row.account.type, closingDay: row.account.closingDay, dueDay: row.account.dueDay, date: day,
       }),
     }).where(and(eq(transactions.id, id), eq(transactions.userId, userId), eq(transactions.origin, "MANUAL")));
-    return { ok: true };
+    return { ok: true, categoryId: current.categoryId };
   });
   if (result.ok) {
+    if (result.categoryId) await learnCategoryRule(db, { userId, description, categoryId: result.categoryId, source: "USER" });
     revalidatePath("/lancamentos"); revalidatePath("/contas"); revalidatePath("/painel");
     revalidatePath("/orcamento"); revalidatePath("/insights");
   }

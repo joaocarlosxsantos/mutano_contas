@@ -9,7 +9,7 @@ import { todayRef } from "@/lib/dates";
 import { createId } from "@/lib/id";
 import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { anchorPluggyCivilDate, isBeforeCutoff } from "./cutoff";
-import { categorizeBatch, disabledCategorizerProvider, type CategorizationCategory } from "@/server/categorization";
+import { categorizeBatch, getCategorizerProvider, type CategorizationCategory } from "@/server/categorization";
 import { isExternalIdentityTombstoned } from "./deletion-policy";
 
 import { notificationDispatcher } from "@/server/notifications/dispatcher";
@@ -180,7 +180,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           if (wasExisting) batch.summary.updated++;
           else batch.summary.inserted++;
         }
-        const categorized = await categorizeBatch(validRows.map(({ row, kind }) => ({ description: row.description, kind, operationType: row.operationType, payeeMCC: row.creditCardMetadata?.payeeMCC })), { categories: categoryOptions, userRules, providerCache, ownAccountNames: ownAccountRows.map((account) => account.name), provider: disabledCategorizerProvider });
+        const categorized = await categorizeBatch(validRows.map(({ row, kind }) => ({ description: row.description, kind, operationType: row.operationType, payeeMCC: row.creditCardMetadata?.payeeMCC })), { categories: categoryOptions, userRules, providerCache, ownAccountNames: ownAccountRows.map((account) => account.name), provider: getCategorizerProvider() });
         signal?.throwIfAborted();
         for (const key of Object.keys(categorizationCounts) as (keyof typeof categorizationCounts)[]) categorizationCounts[key] += categorized.counts[key];
         for (const cacheUpdate of categorized.aiCacheUpdates) await tx.insert(categoryRules).values({ userId, normalizedPattern: cacheUpdate.normalizedKey, categoryId: cacheUpdate.categoryId, source: "AI", updatedAt: new Date() }).onConflictDoUpdate({ target: [categoryRules.userId, categoryRules.normalizedPattern], set: { categoryId: cacheUpdate.categoryId, source: "AI", updatedAt: new Date() } });

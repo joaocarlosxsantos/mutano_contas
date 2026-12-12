@@ -1,164 +1,159 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNotNull, sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
-import { categories, categoryRules, type CategoryKind, type ExpenseNature } from "@/db/schema";
+import { categories, categoryRules, transactions, type CategoryKind, type ExpenseNature } from "@/db/schema";
 import { normalizeDescription } from "./normalize";
 
 type DbOrTx = typeof defaultDb | Parameters<Parameters<typeof defaultDb.transaction>[0]>[0];
+export type LearnedRuleRecord = { normalizedPattern: string; categoryId: string; kind: CategoryKind; nature: ExpenseNature | null; matchCount?: number };
+export type LearnedRuleValue = LearnedRuleRecord | string;
+const STOP_WORDS = new Set(["PIX", "ENVIADO", "ENVIADA", "RECEBIDO", "RECEBIDA", "COMPRA", "CARTAO", "BOLETO", "PAGAMENTO", "PAGTO", "DEBITO", "AUTOMATICO", "TED", "DOC", "LTDA", "ME", "EPP", "EIRELI", "SA", "BR", "BRA"]);
 
-export type LearnedRuleRecord = {
-  normalizedPattern: string;
-  categoryId: string;
-  kind: CategoryKind;
-  nature: ExpenseNature | null;
-};
-
-/**
- * Constrói um mapa de busca rápida por padrão normalizado.
- */
 export function buildRulesLookupMap(records: readonly LearnedRuleRecord[]): Map<string, LearnedRuleRecord> {
-  const map = new Map<string, LearnedRuleRecord>();
-  for (const r of records) {
-    map.set(r.normalizedPattern, r);
-  }
-  return map;
+  return new Map(records.map((record) => [record.normalizedPattern, record]));
 }
 
-/**
- * Tenta encontrar uma regra aprendida que case com a descrição normalizada e com o tipo (INCOME/EXPENSE).
- */
-export function matchLearnedRule(
+function meaningfulTokens(key: string): Set<string> {
+  return new Set(key.split(/\s+/).filter((token) => token.length >= 2 && !/^\d+$/.test(token) && !STOP_WORDS.has(token)));
+}
+
+function recordValue(value: LearnedRuleValue, pattern: string): LearnedRuleRecord {
+  return typeof value === "string" ? { normalizedPattern: pattern, categoryId: value, kind: "EXPENSE", nature: null } : value;
+}
+
+export function matchLearnedRuleWithSimilarity(
   description: string,
   kind: CategoryKind,
-  rulesMap: ReadonlyMap<string, LearnedRuleRecord>,
+  userRulesIndex: ReadonlyMap<string, LearnedRuleValue>,
 ): LearnedRuleRecord | null {
   const normalized = normalizeDescription(description);
-  let rule = rulesMap.get(normalized.key);
-  if (!rule) {
-    // Tenta sem números soltos no final (ex: identificadores de terminal ou código de filial)
-    const strippedKey = normalized.key.replace(/\b\d+\b/g, "").replace(/\s+/g, " ").trim();
-    if (strippedKey && strippedKey !== normalized.key) {
-      rule = rulesMap.get(strippedKey);
+  const candidates = [normalized.merchantKey, normalized.key, normalized.legacyKey];
+  for (const key of candidates) {
+    const exact = userRulesIndex.get(key);
+    if (exact) {
+      const rule = recordValue(exact, key);
+      if (rule.kind === kind) return rule;
     }
   }
-  if (!rule) return null;
-  if (rule.kind !== kind) return null;
-  return rule;
+  for (const [pattern, value] of userRulesIndex) {
+    const storedMerchant = normalizeDescription(pattern).merchantKey.replace(/^(?:IFOOD|MERCADO PAGO|MERCADOPAGO|PAGSEGURO|PAGBANK|STONE|CIELO)\s+/, "");
+    if (storedMerchant !== normalized.merchantKey) continue;
+    const rule = recordValue(value, pattern);
+    if (rule.kind === kind) return rule;
+  }
+  const withoutNumbers = normalized.merchantKey.replace(/\b\d+\b/g, " ").replace(/\s+/g, " ").trim();
+  if (withoutNumbers && withoutNumbers !== normalized.merchantKey) {
+    const fallback = userRulesIndex.get(withoutNumbers);
+    if (fallback) {
+      const rule = recordValue(fallback, withoutNumbers);
+      if (rule.kind === kind) return rule;
+    }
+  }
+  const tokens = meaningfulTokens(normalized.merchantKey);
+  if (!tokens.size) return null;
+  let best: { rule: LearnedRuleRecord; score: number; shared: number } | null = null;
+  for (const [pattern, value] of userRulesIndex) {
+    const rule = recordValue(value, pattern);
+    if (rule.kind !== kind) continue;
+    const ruleTokens = meaningfulTokens(normalizeDescription(pattern).merchantKey);
+    if (!ruleTokens.size) continue;
+    let shared = 0;
+    for (const token of tokens) if (ruleTokens.has(token)) shared++;
+    if (!shared) continue;
+    const score = shared / new Set([...tokens, ...ruleTokens]).size;
+    if (score >= 0.72 && (!best || score > best.score)) best = { rule, score, shared };
+  }
+  return best?.rule ?? null;
 }
 
-/**
- * Salva ou atualiza a regra aprendida para o usuário a partir de uma descrição corrigida ou categorizada.
- */
+export function matchLearnedRule(description: string, kind: CategoryKind, rulesMap: ReadonlyMap<string, LearnedRuleRecord>): LearnedRuleRecord | null {
+  return matchLearnedRuleWithSimilarity(description, kind, rulesMap);
+}
+
 export async function learnCategoryRule(
   dbClient: DbOrTx,
-  params: {
-    userId: string;
-    description: string;
-    categoryId: string;
-    source?: "USER" | "AI";
-  },
+  params: { userId: string; description: string; categoryId: string; source?: "USER" | "AI" },
 ): Promise<{ ok: boolean; pattern?: string }> {
   const { userId, description, categoryId, source = "USER" } = params;
   if (!userId || !description || !categoryId) return { ok: false };
-
   const normalized = normalizeDescription(description);
-  if (!normalized.key) return { ok: false };
-
-  // Garante que a categoria pertence ao usuário (proteção contra IDOR)
-  const [cat] = await dbClient
-    .select({ id: categories.id })
-    .from(categories)
-    .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-    .limit(1);
-
+  if (!normalized.merchantKey) return { ok: false };
+  const [cat] = await dbClient.select({ id: categories.id }).from(categories).where(and(eq(categories.id, categoryId), eq(categories.userId, userId))).limit(1);
   if (!cat) return { ok: false };
-
-  await dbClient
-    .insert(categoryRules)
-    .values({
-      userId,
-      normalizedPattern: normalized.key,
-      categoryId,
-      source,
-      matchCount: 1,
-      updatedAt: new Date(),
-    })
+  const [existing] = await dbClient.select({ categoryId: categoryRules.categoryId, matchCount: categoryRules.matchCount })
+    .from(categoryRules).where(and(eq(categoryRules.userId, userId), eq(categoryRules.normalizedPattern, normalized.merchantKey))).limit(1);
+  let divergenceConfirmed = false;
+  let confirmedCount = 0;
+  if (existing && existing.categoryId !== categoryId && existing.matchCount >= 3) {
+    const cutoff = new Date(Date.now() - 90 * 86400000);
+    const recentCorrections = await dbClient.select({ description: transactions.description })
+      .from(transactions).where(and(
+        eq(transactions.userId, userId), eq(transactions.categoryId, categoryId), eq(transactions.isTransfer, false),
+        sql`${transactions.date} >= ${cutoff}`,
+      ));
+    const normalizedKeys = new Set([normalized.merchantKey, normalized.key]);
+    confirmedCount = recentCorrections.filter((row) => {
+      const keys = normalizeDescription(row.description);
+      return normalizedKeys.has(keys.merchantKey) || normalizedKeys.has(keys.key);
+    }).length;
+    divergenceConfirmed = confirmedCount >= 2;
+    if (!divergenceConfirmed) return { ok: true, pattern: normalized.merchantKey };
+  }
+  await dbClient.insert(categoryRules).values({ userId, normalizedPattern: normalized.merchantKey, categoryId, source, matchCount: 1, updatedAt: new Date() })
     .onConflictDoUpdate({
       target: [categoryRules.userId, categoryRules.normalizedPattern],
       set: {
         categoryId,
         source,
         updatedAt: new Date(),
-        matchCount: sql`${categoryRules.matchCount} + 1`,
+        matchCount: divergenceConfirmed ? confirmedCount : sql`${categoryRules.matchCount} + 1`,
       },
     });
-
-  return { ok: true, pattern: normalized.key };
+  return { ok: true, pattern: normalized.merchantKey };
 }
 
-/**
- * Busca uma regra aprendida no banco para uma única transação e atualiza o contador de aplicação.
- */
-export async function findLearnedCategory(
-  dbClient: typeof defaultDb,
-  params: {
-    userId: string;
-    description: string;
-    kind: CategoryKind;
-  },
-): Promise<{ categoryId: string; nature: ExpenseNature | null } | null> {
-  const { userId, description, kind } = params;
-  const normalized = normalizeDescription(description);
-  if (!normalized.key) return null;
-
-  const [match] = await dbClient
-    .select({
-      categoryId: categoryRules.categoryId,
-      nature: categories.nature,
-      kind: categories.kind,
-      ruleId: categoryRules.id,
-    })
-    .from(categoryRules)
-    .innerJoin(categories, eq(categoryRules.categoryId, categories.id))
-    .where(
-      and(
-        eq(categoryRules.userId, userId),
-        eq(categoryRules.normalizedPattern, normalized.key),
-        eq(categories.archived, false),
-      ),
-    )
-    .limit(1);
-
-  if (!match || match.kind !== kind) return null;
-
-  // Atualiza lastAppliedAt de forma não-bloqueante
-  dbClient
-    .update(categoryRules)
-    .set({ lastAppliedAt: new Date() })
-    .where(eq(categoryRules.id, match.ruleId))
-    .catch(() => {
-      // Falha silenciosa em telemetria não trava fluxo do usuário
-    });
-
-  return { categoryId: match.categoryId, nature: match.nature };
+export async function bootstrapUserRulesFromHistory(dbClient: DbOrTx, userId: string): Promise<number> {
+  const rows = await dbClient.select({ description: transactions.description, categoryId: transactions.categoryId, kind: categories.kind, nature: categories.nature, date: transactions.date, origin: transactions.origin })
+    .from(transactions).innerJoin(categories, eq(categories.id, transactions.categoryId))
+    .where(and(eq(transactions.userId, userId), eq(transactions.isTransfer, false), isNotNull(transactions.categoryId), eq(categories.userId, userId), eq(categories.archived, false)));
+  const now = Date.now();
+  const aggregates = new Map<string, { categoryId: string; kind: CategoryKind; count: number; weight: number; nature: ExpenseNature }[]>();
+  for (const row of rows) {
+    if (!row.categoryId) continue;
+    const pattern = normalizeDescription(row.description).merchantKey;
+    if (!pattern) continue;
+    const key = `${pattern}\u0000${row.kind}`;
+    const list = aggregates.get(key) ?? [];
+    const existing = list.find((vote) => vote.categoryId === row.categoryId);
+    const recency = now - row.date.getTime() <= 90 * 86400000 ? 1.5 : 1;
+    const originWeight = row.origin === "MANUAL" ? 1.25 : 1;
+    if (existing) { existing.count++; existing.weight += recency * originWeight; }
+    else list.push({ categoryId: row.categoryId, kind: row.kind, count: 1, weight: recency * originWeight, nature: row.nature });
+    aggregates.set(key, list);
+  }
+  let bootstrapped = 0;
+  for (const [compound, votes] of aggregates) {
+    const total = votes.reduce((sum, vote) => sum + vote.weight, 0);
+    const winner = [...votes].sort((a, b) => b.weight - a.weight)[0]!;
+    if (winner.weight / total < 0.6) continue;
+    const pattern = compound.slice(0, compound.lastIndexOf("\u0000"));
+    const inserted = await dbClient.insert(categoryRules).values({ userId, normalizedPattern: pattern, categoryId: winner.categoryId, source: "USER", matchCount: winner.count, updatedAt: new Date() })
+      .onConflictDoNothing({ target: [categoryRules.userId, categoryRules.normalizedPattern] }).returning({ id: categoryRules.id });
+    if (inserted.length) bootstrapped++;
+  }
+  return bootstrapped;
 }
 
-/**
- * Carrega todas as regras aprendidas de um usuário em um mapa para processamento rápido em lote (ex.: importação).
- */
-export async function loadUserRulesMap(
-  dbClient: typeof defaultDb,
-  userId: string,
-): Promise<Map<string, LearnedRuleRecord>> {
-  const rows = await dbClient
-    .select({
-      normalizedPattern: categoryRules.normalizedPattern,
-      categoryId: categoryRules.categoryId,
-      kind: categories.kind,
-      nature: categories.nature,
-    })
-    .from(categoryRules)
-    .innerJoin(categories, eq(categoryRules.categoryId, categories.id))
+export async function findLearnedCategory(dbClient: typeof defaultDb, params: { userId: string; description: string; kind: CategoryKind }): Promise<{ categoryId: string; nature: ExpenseNature | null } | null> {
+  const rules = await dbClient.select({ normalizedPattern: categoryRules.normalizedPattern, categoryId: categoryRules.categoryId, kind: categories.kind, nature: categories.nature, matchCount: categoryRules.matchCount })
+    .from(categoryRules).innerJoin(categories, eq(categoryRules.categoryId, categories.id))
+    .where(and(eq(categoryRules.userId, params.userId), eq(categories.archived, false)));
+  const match = matchLearnedRuleWithSimilarity(params.description, params.kind, buildRulesLookupMap(rules));
+  return match ? { categoryId: match.categoryId, nature: match.nature } : null;
+}
+
+export async function loadUserRulesMap(dbClient: typeof defaultDb, userId: string): Promise<Map<string, LearnedRuleRecord>> {
+  const rows = await dbClient.select({ normalizedPattern: categoryRules.normalizedPattern, categoryId: categoryRules.categoryId, kind: categories.kind, nature: categories.nature, matchCount: categoryRules.matchCount })
+    .from(categoryRules).innerJoin(categories, eq(categoryRules.categoryId, categories.id))
     .where(and(eq(categoryRules.userId, userId), eq(categories.archived, false)));
-
   return buildRulesLookupMap(rows);
 }

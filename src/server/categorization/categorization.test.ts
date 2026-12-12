@@ -14,15 +14,22 @@ const categories: CategorizationCategory[] = [
   { id: "dining", name: "Alimentação fora", kind: "EXPENSE", nature: "VARIABLE", keywords: ["ifood", "restaurante"] },
   { id: "transport", name: "Transporte", kind: "EXPENSE", nature: "VARIABLE", keywords: ["uber", "posto"] },
   { id: "shopping", name: "Compras", kind: "EXPENSE", nature: "VARIABLE", keywords: ["amazon", "shopee"] },
+  { id: "leisure", name: "Lazer", kind: "EXPENSE", nature: "VARIABLE", keywords: [] },
   { id: "other", name: "Outros", kind: "EXPENSE", nature: "VARIABLE", keywords: [] },
 ];
 
 describe("pure categorization pipeline", () => {
   it("normalizes Itaú/acquirer prefixes, dates, installments and city suffixes", () => {
-    expect(normalizeDescription("IFD*PIZZARIA DO ZE SAO PAULO BRA 01/03").key).toBe("IFOOD PIZZARIA DO ZE");
-    expect(normalizeDescription("COMPRA CARTAO 14/10/2026 DROGASIL BARUERI BR PARC 02/12").key).toBe("COMPRA CARTAO DROGASIL");
-    expect(normalizeDescription("DEB AUT ENEL").key).toBe("DEBITO AUTOMATICO ENEL");
-    expect(normalizeDescription("PAGAMENTO BOLETO SABESP").key).toBe("BOLETO SABESP");
+    expect(normalizeDescription("IFD*PIZZARIA DO ZE SAO PAULO BRA 01/03").key).toBe("PIZZARIA DO ZE");
+    expect(normalizeDescription("COMPRA CARTAO 14/10/2026 DROGASIL BARUERI BR PARC 02/12").key).toBe("DROGASIL");
+    expect(normalizeDescription("DEB AUT ENEL").key).toBe("ENEL");
+    expect(normalizeDescription("PAGAMENTO BOLETO SABESP").key).toBe("SABESP");
+    const card = normalizeDescription("COMPRA CARTAO PAG*PADARIA XYZ 042 SAO PAULO SP");
+    const pix = normalizeDescription("PIX ENVIADO PADARIA XYZ LTDA");
+    expect(card.merchantKey).toBe("PADARIA XYZ");
+    expect(pix.merchantKey).toBe(card.merchantKey);
+    expect(normalizeDescription("PIX ENVIADO MERCADO BOM PRECO CPF 123.456.789-00").providerDescription).toBe("PIX ENVIADO MERCADO BOM PRECO");
+    expect(normalizeDescription("UBER *TRIP HELP.UBER.COM 9921").merchantKey).toBe("UBER");
   });
 
   it("applies exact income, own-account transfer and card-payment suggestion rules", () => {
@@ -39,6 +46,12 @@ describe("pure categorization pipeline", () => {
     expect(categorizeDeterministic({ description: "IFD*PIZZARIA", kind: "EXPENSE" }, categories).categoryId).toBe("dining");
     expect(categorizeDeterministic({ description: "LOJA SEM NOME", kind: "EXPENSE", payeeMCC: 5411 }, categories).categoryId).toBe("market");
     expect(categorizeDeterministic({ description: "MP*DROGASIL", kind: "EXPENSE" }, categories).categoryId).toBe("health");
+    expect(categorizeDeterministic({ description: "DROGARIA SAO PAULO", kind: "EXPENSE" }, categories).categoryId).toBe("health");
+    expect(categorizeDeterministic({ description: "IMPOSTO PREDIAL", kind: "EXPENSE" }, categories).categoryId).toBeNull();
+    expect(categorizeDeterministic({ description: "DEBITO AUTOMATICO ACADEMIA", kind: "EXPENSE" }, categories).categoryId).toBeNull();
+    for (const [mcc, categoryId] of [[5499, "market"], [5813, "dining"], [5977, "health"], [5995, "shopping"], [4900, "home"], [4814, "home"], [7011, "leisure"], [8011, "health"]] as const) {
+      expect(categorizeDeterministic({ description: "ESTABELECIMENTO", kind: "EXPENSE", payeeMCC: mcc }, categories).categoryId).toBe(categoryId);
+    }
   });
 
   it("prioritizes a user's correction over exact rules, dictionary, and AI", async () => {
@@ -68,13 +81,13 @@ describe("pure categorization pipeline", () => {
     let providerInput: readonly string[] = [];
     const provider = { categorize: vi.fn(async (descriptions: readonly string[]) => { providerInput = descriptions; return [{ categoryKey: "other", confidence: 0.95 }]; }) };
     const result = await categorizeBatch([{
-      description: "PIX ENVIADO Maria Souza CPF 123.456.789-00 CHAVE PIX maria.souza@example.com AG 1234 CONTA 987654321",
+      description: "PIX ENVIADO Mercado Bom Preco CPF 123.456.789-00 CHAVE PIX maria.souza@example.com AG 1234 CONTA 987654321",
       kind: "EXPENSE",
     }], { categories, provider });
     const serialized = JSON.stringify(providerInput);
     expect(provider.categorize).toHaveBeenCalledTimes(1);
-    expect(serialized).toBe('["PIX ENVIADO"]');
-    expect(serialized).not.toMatch(/Maria|Souza|123|987654321|example|CONTA|AG/);
+    expect(serialized).toBe('["PIX ENVIADO MERCADO BOM PRECO"]');
+    expect(serialized).not.toMatch(/123|987654321|example|CONTA|AG/);
     expect(result.results[0]).toMatchObject({ categoryId: "other", layer: "provider" });
   });
 
