@@ -28,6 +28,7 @@ export function McpPanel() {
   );
   const [expiry, setExpiry] = useState<McpTokenExpiry>("90");
   const [pending, setPending] = useState(false);
+  const [revoked, setRevoked] = useState(false);
   const [token, setToken] = useState<string | null>(null);
   const [expiresAt, setExpiresAt] = useState<string | null>(null);
   const [showToken, setShowToken] = useState(false);
@@ -73,10 +74,31 @@ export function McpPanel() {
         return;
       }
       setToken(parsed.token);
+      setRevoked(false);
       setExpiresAt(parsed.expiresAt);
       setShowToken(false);
     } catch {
       setError(translatePlanning(locale, "Não foi possível gerar o token MCP. Tente novamente."));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function handleRevokeTokens() {
+    setPending(true);
+    setError(null);
+    try {
+      const response = await fetch("/api/external/token", { method: "DELETE" });
+      if (!response.ok) {
+        setError(translatePlanning(locale, "Não foi possível revogar os tokens. Tente novamente."));
+        return;
+      }
+      setToken(null);
+      setExpiresAt(null);
+      setShowToken(false);
+      setRevoked(true);
+    } catch {
+      setError(translatePlanning(locale, "Não foi possível revogar os tokens. Tente novamente."));
     } finally {
       setPending(false);
     }
@@ -144,6 +166,7 @@ export function McpPanel() {
       </div>
 
       <div aria-live="polite" className="space-y-3">
+        {revoked ? <p role="status" className="text-sm text-[var(--text)]">{translatePlanning(locale, "Tokens externos revogados. Todos os tokens anteriores foram invalidados.")}</p> : null}
         {error ? (
           <p role="alert" className="text-sm text-[var(--text-out)]">
             {error}
@@ -199,6 +222,10 @@ export function McpPanel() {
           </div>
         ) : null}
       </div>
+
+      <Button type="button" variant="outline" disabled={pending} onClick={handleRevokeTokens} className="min-h-11">
+        {pending ? translatePlanning(locale, "Revogando...") : translatePlanning(locale, "Revogar tokens")}
+      </Button>
 
       <div className="space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">

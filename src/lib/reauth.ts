@@ -3,7 +3,7 @@ import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
-import { clearFailures, isRateLimited, recordFailure } from "@/lib/rate-limit";
+import { clearSharedFailures, isSharedRateLimited, recordSharedFailure } from "@/server/rate-limit";
 
 export const EXPORT_TOKEN_TTL_MS = 5 * 60 * 1000; // 5 minutos
 const REAUTH_MAX_ATTEMPTS = 5;
@@ -80,7 +80,7 @@ export async function verifyUserPassword(
   }
 
   const rateKey = `reauth:${userId}`;
-  const limit = isRateLimited(rateKey, REAUTH_MAX_ATTEMPTS);
+  const limit = await isSharedRateLimited(rateKey, REAUTH_MAX_ATTEMPTS);
   if (!limit.allowed) {
     const waitMsg = limit.retryAfterSeconds
       ? ` Tente novamente em ${Math.ceil(limit.retryAfterSeconds / 60)} minuto(s).`
@@ -95,17 +95,17 @@ export async function verifyUserPassword(
     .limit(1);
 
   if (!user || !user.passwordHash) {
-    recordFailure(rateKey);
+    await recordSharedFailure(rateKey, 15 * 60_000);
     return { ok: false, error: "Usuário não encontrado." };
   }
 
   const valid = await bcrypt.compare(password, user.passwordHash);
   if (!valid) {
-    recordFailure(rateKey);
+    await recordSharedFailure(rateKey, 15 * 60_000);
     return { ok: false, error: "Senha incorreta." };
   }
 
-  clearFailures(rateKey);
+  await clearSharedFailures(rateKey);
   return { ok: true };
 }
 

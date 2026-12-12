@@ -67,6 +67,7 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  externalTokenVersion: integer("external_token_version").notNull().default(1),
   usageProfile: text("usage_profile").$type<"integracao_total" | "hibrido" | "manual">().notNull().default("hibrido"),
 
   /** Renda mensal líquida, em centavos. */
@@ -80,6 +81,12 @@ export const users = pgTable("users", {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const rateLimits = pgTable("rate_limits", {
+  key: text("key").primaryKey(),
+  count: integer("count").notNull(),
+  resetAt: timestamp("reset_at", { withTimezone: true }).notNull(),
+}, (t) => [index("rate_limits_reset_at_idx").on(t.resetAt)]);
 
 /** Telegram: credenciais de vínculo nunca são armazenadas em texto puro. */
 export const telegramLinkCodes = pgTable("telegram_link_codes", {

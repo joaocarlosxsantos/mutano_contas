@@ -49,11 +49,11 @@ export function isRateLimited(key: string, max = MAX_ATTEMPTS, now = Date.now())
   return result(live(key, now), max, now);
 }
 
-export function recordFailure(key: string, now = Date.now()) {
+export function recordFailure(key: string, now = Date.now(), windowMs = WINDOW_MS) {
   purge(now);
   const e = live(key, now);
   if (e) e.count++;
-  else store.set(key, { count: 1, resetAt: now + WINDOW_MS });
+  else store.set(key, { count: 1, resetAt: now + windowMs });
 }
 
 export function clearFailures(key: string) {

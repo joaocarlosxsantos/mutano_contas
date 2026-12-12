@@ -1,18 +1,19 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("@/db", () => ({ db: {} }));
-
 const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   owner: vi.fn(),
   limit: vi.fn(),
+  select: vi.fn(),
+  update: vi.fn(),
 }));
 
+vi.mock("@/db", () => ({ db: { select: mocks.select, update: mocks.update } }));
 vi.mock("@/lib/auth", () => ({ auth: mocks.auth }));
 vi.mock("@/server/telegram/site-chat", () => ({ siteChatOwnerExists: mocks.owner }));
-vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: mocks.limit }));
+vi.mock("@/server/rate-limit", () => ({ checkSharedRateLimit: mocks.limit }));
 
-import { POST } from "./route";
+import { DELETE, POST } from "./route";
 
 describe("POST /api/external/token", () => {
   const originalEnv = { ...process.env };
@@ -24,6 +25,8 @@ describe("POST /api/external/token", () => {
     mocks.auth.mockResolvedValue({ user: { id: "user_1" } });
     mocks.owner.mockResolvedValue(true);
     mocks.limit.mockReturnValue({ allowed: true });
+    mocks.select.mockReturnValue({ from: () => ({ where: () => ({ limit: async () => [{ version: 1 }] }) }) });
+    mocks.update.mockReturnValue({ set: () => ({ where: () => ({ returning: async () => [{ version: 2 }] }) }) });
   });
 
   afterEach(() => {
@@ -71,6 +74,13 @@ describe("POST /api/external/token", () => {
     mocks.limit.mockReturnValueOnce({ allowed: false });
     const res = await POST(new Request("https://app.test/api/external/token", { method: "POST", headers: { origin: "https://app.test" } }));
     expect(res.status).toBe(429);
-    expect(mocks.limit).toHaveBeenCalledWith("ext-token:user_1", 10);
+    expect(mocks.limit).toHaveBeenCalledWith("ext-token:user_1", 10, 900_000);
+  });
+
+  it("increments token version and returns revocation timestamp", async () => {
+    const response = await DELETE(new Request("https://app.test/api/external/token", { method: "DELETE", headers: { origin: "https://app.test" } }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ ok: true, revokedAt: expect.any(String) });
+    expect(mocks.update).toHaveBeenCalledTimes(1);
   });
 });

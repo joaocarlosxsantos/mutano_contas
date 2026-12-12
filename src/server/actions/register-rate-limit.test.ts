@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ limit: vi.fn(), header: vi.fn() }));
-vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: mocks.limit, isRateLimited: vi.fn(), recordFailure: vi.fn() }));
+vi.mock("@/server/rate-limit", () => ({ checkSharedRateLimit: mocks.limit }));
 vi.mock("next/headers", () => ({ headers: async () => ({ get: mocks.header }) }));
 vi.mock("next-auth", () => ({ AuthError: class AuthError extends Error {} }));
 vi.mock("@/lib/i18n/server", () => ({ getLocale: async () => "pt-BR" }));
@@ -27,7 +27,7 @@ describe("registerAction IP rate limit", () => {
 
     const result = await registerAction({}, form);
     expect(result).toHaveProperty("error");
-    expect(mocks.limit).toHaveBeenCalledWith("register:ip:203.0.113.8", 10);
+    expect(mocks.limit).toHaveBeenCalledWith("register:ip:203.0.113.8", 10, 900_000);
     expect(mocks.limit).toHaveBeenCalledTimes(1);
   });
 });

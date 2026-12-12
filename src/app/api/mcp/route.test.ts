@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   limit: vi.fn(),
 }));
 
-vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: mocks.limit }));
+vi.mock("@/server/rate-limit", () => ({ checkSharedRateLimit: mocks.limit }));
 vi.mock("@/server/notifications/http", () => ({ boundedJson: async (request: Request) => {
   const body = await request.text();
   if (body.length > 8192) throw new Error("body_too_large");
@@ -144,7 +144,7 @@ describe("/api/mcp route", () => {
     const res = await POST(new Request("https://app.test/api/mcp", { method: "POST", body: "{}" }));
     expect(res.status).toBe(429);
     expect(await res.json()).toMatchObject({ jsonrpc: "2.0", error: { code: -32005 }, id: null });
-    expect(mocks.limit).toHaveBeenCalledWith("mcp:user-limited", 60);
+    expect(mocks.limit).toHaveBeenCalledWith("mcp:user-limited", 60, 60_000);
   });
 
   it("rejects oversized JSON payloads through boundedJson", async () => {

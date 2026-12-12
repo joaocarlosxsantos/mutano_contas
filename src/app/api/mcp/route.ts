@@ -1,6 +1,6 @@
 import { EXTERNAL_API_HEADERS, authenticateExternalRequest } from "@/server/external-api/auth";
 import { boundedJson } from "@/server/notifications/http";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { checkSharedRateLimit } from "@/server/rate-limit";
 import { getMcpServerMetadata, handleMcpJsonRpcRequest, jsonRpcError } from "@/server/mcp/server";
 
 export const runtime = "nodejs";
@@ -27,15 +27,15 @@ function mcpInternalError(): Response {
   return mcpJson(jsonRpcError(null, -32603, "Internal error"), 500);
 }
 
-function mcpRateLimited(userId: string): boolean {
-  return !checkRateLimit(`mcp:${userId}`, 60).allowed;
+async function mcpRateLimited(userId: string): Promise<boolean> {
+  return !(await checkSharedRateLimit(`mcp:${userId}`, 60, 60_000)).allowed;
 }
 
 export async function POST(request: Request) {
   try {
     const identity = await authenticateExternalRequest(request);
     if (!identity) return mcpUnauthorized();
-    if (mcpRateLimited(identity.userId)) return mcpJson(jsonRpcError(null, -32005, "Rate limit exceeded"), 429);
+    if (await mcpRateLimited(identity.userId)) return mcpJson(jsonRpcError(null, -32005, "Rate limit exceeded"), 429);
 
     let rawBody: unknown;
     try {
@@ -59,7 +59,7 @@ export async function GET(request: Request) {
   try {
     const identity = await authenticateExternalRequest(request);
     if (!identity) return mcpUnauthorized();
-    if (mcpRateLimited(identity.userId)) return mcpJson(jsonRpcError(null, -32005, "Rate limit exceeded"), 429);
+    if (await mcpRateLimited(identity.userId)) return mcpJson(jsonRpcError(null, -32005, "Rate limit exceeded"), 429);
 
     const accept = request.headers.get("accept")?.toLowerCase() ?? "";
     if (accept.includes("text/event-stream")) {
@@ -80,7 +80,7 @@ export async function DELETE(request: Request) {
   try {
     const identity = await authenticateExternalRequest(request);
     if (!identity) return mcpUnauthorized();
-    if (mcpRateLimited(identity.userId)) return mcpJson(jsonRpcError(null, -32005, "Rate limit exceeded"), 429);
+    if (await mcpRateLimited(identity.userId)) return mcpJson(jsonRpcError(null, -32005, "Rate limit exceeded"), 429);
 
     return mcpJson({ ok: true }, 200);
   } catch {
