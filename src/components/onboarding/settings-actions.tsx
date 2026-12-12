@@ -15,8 +15,8 @@ export function OnboardingSettingsActions() {
       <Link href="/painel#primeiros-passos" className="inline-flex min-h-11 items-center justify-between gap-3 rounded-xl bg-[var(--acento)] px-4 text-sm font-semibold text-[var(--on-acento)] sm:justify-start">
         <span className="inline-flex items-center gap-2"><ListChecks className="size-4" />{t("Retomar primeiros passos")}</span><ArrowRight className="size-4" />
       </Link>
-      <Link href="/painel?tour=rever" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--line)] px-4 text-sm font-medium text-[var(--text)] hover:bg-[var(--surface-2)]">
-        <RotateCcw className="size-4" />{t("Rever tour")}</Link>
+      <Link href="/painel?tour=rever" className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] px-4 text-sm font-semibold text-[var(--text)] hover:bg-[var(--surface-3)]">
+        <RotateCcw className="size-4" />{t("Refazer trilha e tour")}</Link>
     </nav>
   );
 }

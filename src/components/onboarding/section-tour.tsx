@@ -41,7 +41,7 @@ export function SectionTour({ userId }: { userId: string }) {
     const restart = () => dispatch({ type: "tour-start" });
     window.addEventListener(TOUR_REQUEST_EVENT, restart);
     if (new URLSearchParams(window.location.search).get("tour") === "rever") {
-      restart();
+      dispatch({ type: "onboarding-reset" });
       window.history.replaceState(null, "", window.location.pathname);
     }
     return () => window.removeEventListener(TOUR_REQUEST_EVENT, restart);

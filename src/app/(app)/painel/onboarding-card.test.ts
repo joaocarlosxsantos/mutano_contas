@@ -5,7 +5,9 @@ import type { Locale } from "@/lib/i18n/config";
 import { deriveOnboardingJourney, type OnboardingFacts } from "@/lib/onboarding";
 
 const language = vi.hoisted(() => ({ value: "pt-BR" as Locale }));
+const localState = vi.hoisted(() => ({ tour: { status: "not_started", stopId: null as string | null }, skippedSteps: [] as string[] }));
 vi.mock("@/lib/i18n/context", () => ({ useLocale: () => language.value }));
+vi.mock("@/components/onboarding/use-onboarding-state", () => ({ useOnboardingState: () => ({ state: localState, dispatch: vi.fn() }) }));
 
 import { OnboardingCard } from "./onboarding-card";
 
@@ -67,5 +69,25 @@ describe("OnboardingCard", () => {
     expect(html).toContain("Add 1st transaction");
     expect(html).toContain("Import statement");
     expect(html).toContain("Set budget");
+  });
+
+  it("hides a completed or dismissed journey", () => {
+    const completedJourney = deriveOnboardingJourney({
+      ...baseFacts,
+      profile: "manual",
+      hasManualTransaction: true,
+      hasBudget: true,
+      notifications: { ...baseFacts.notifications, decided: true },
+      hasReadSummary: true,
+    });
+    expect(renderToStaticMarkup(createElement(OnboardingCard, {
+      journey: completedJourney, profile: "manual", userId: "user-1", hasData: true,
+    }))).toBe("");
+
+    localState.tour.status = "dismissed";
+    expect(renderToStaticMarkup(createElement(OnboardingCard, {
+      journey: deriveOnboardingJourney({ ...baseFacts, profile: "manual" }), profile: "manual", userId: "user-1", hasData: true,
+    }))).toBe("");
+    localState.tour.status = "not_started";
   });
 });

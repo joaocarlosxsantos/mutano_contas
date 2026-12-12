@@ -37,9 +37,9 @@ export function Sidebar({ userName, accounts, categories }: {
   return <>
     <header className="sticky top-0 z-40 flex h-[calc(4rem+env(safe-area-inset-top))] min-h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b bg-[var(--bg)] px-3 pt-[env(safe-area-inset-top)] lg:fixed lg:left-0 lg:top-0 lg:z-10 lg:w-[232px] lg:border-b-0 lg:px-2 lg:pt-4">
       {brand}
-      <div className="flex shrink-0 items-center gap-1">
+      <div className="flex shrink-0 items-center gap-1.5">
         <NotificationBell mobileOnly />
-        <span className="lg:hidden"><LanguageToggle /></span><ThemeToggle />
+        <span className="flex items-center gap-1 lg:hidden"><LanguageToggle /><ThemeToggle /></span>
       </div>
     </header>
     <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col border-r border-[var(--line)] bg-[var(--bg)] p-4 pt-[84px] lg:flex">

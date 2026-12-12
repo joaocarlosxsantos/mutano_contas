@@ -66,7 +66,11 @@ describe("Tour e armazenamento exclusivamente local", () => {
     state = transitionOnboardingLocalState(state, { type: "tour-dismiss" }, "manual");
     expect(transitionOnboardingLocalState(state, { type: "tour-resume" }, "manual").tour.status).toBe("dismissed");
     expect(transitionOnboardingLocalState(state, { type: "tour-start" }, "manual").tour.status).toBe("active");
-    expect(getOnboardingTour("manual").some(s => s.id === "integration")).toBe(false);
+    state = { ...state, skippedSteps: ["planning"] };
+    expect(transitionOnboardingLocalState(state, { type: "onboarding-reset" }, "manual")).toEqual({
+      ...emptyOnboardingLocalState(), tour: { status: "active", stopId: null },
+    });
+    expect(getOnboardingTour("manual").find(s => s.id === "integration")?.routes.some(route => route.href === "/configuracoes/integracao")).toBe(false);
   });
   it("isola usuários, ignora injeção de fatos/segredos e preserva dispensa em nova versão", () => {
     const map = new Map<string, string>(), storage = { getItem: (key: string) => map.get(key) ?? null, setItem: (key: string, value: string) => { map.set(key, value); } };
