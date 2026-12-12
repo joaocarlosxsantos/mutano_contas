@@ -43,6 +43,14 @@ function form(values: Record<string, string>) {
 const profile = { name: "Maria", income: "1000", emergencyMonths: "6", savingsTargetPct: "20" };
 const rule = { goalId: "goal-a", amount: "50", dayOfMonth: "10", startMonth: "2026-11", note: "Aporte" };
 
+it("reserva de emergência ignora valores inválidos antes de consultar o banco", async () => {
+  await upsertEmergencyGoal(0);
+  await upsertEmergencyGoal(1.5);
+  await upsertEmergencyGoal(2_000_000_001);
+  expect(mocks.conditions).toHaveLength(0);
+  expect(mocks.values).toHaveLength(0);
+});
+
 it("update de reserva inclui ID e usuário autenticado no WHERE", async () => {
   mocks.rows.push([{ id: "existing-goal" }]);
   await upsertEmergencyGoal(10000);

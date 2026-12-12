@@ -266,7 +266,7 @@ export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
     const oldBatches = await db
       .select({ id: importBatches.id })
       .from(importBatches)
-      .where(and(eq(importBatches.accountId, input.accountId), eq(importBatches.invoiceRef, invoiceParam)));
+      .where(and(eq(importBatches.userId, userId), eq(importBatches.accountId, input.accountId), eq(importBatches.invoiceRef, invoiceParam)));
     const oldBatchIds = oldBatches.map((b) => b.id);
     if (oldBatchIds.length) {
       const [{ count }] = await db

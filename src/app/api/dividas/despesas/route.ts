@@ -19,6 +19,6 @@ export async function GET(request: Request) {
     .leftJoin(accounts, and(eq(transactions.accountId, accounts.id), eq(accounts.userId, session.user.id)))
     .leftJoin(categories, and(eq(transactions.categoryId, categories.id), eq(categories.userId, session.user.id)))
     .where(and(eq(transactions.userId, session.user.id), eq(transactions.kind, "EXPENSE"), eq(transactions.isTransfer, false), gte(transactions.date, start), lt(transactions.date, end)))
-    .orderBy(desc(transactions.date), desc(transactions.id));
-  return Response.json({ month: monthRefToParam(ref), label: monthLabel(ref, locale), expenses }, { headers: { "Cache-Control": "private, no-store" } });
+    .orderBy(desc(transactions.date), desc(transactions.id)).limit(500);
+  return Response.json({ month: monthRefToParam(ref), label: monthLabel(ref, locale), expenses }, { headers: { "Cache-Control": "private, no-store", Vary: "Cookie", "X-Content-Type-Options": "nosniff" } });
 }

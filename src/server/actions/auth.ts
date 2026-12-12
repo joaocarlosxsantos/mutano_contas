@@ -74,6 +74,10 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
 
   const { name, email, password } = parsed.data;
 
+  const clientIp = await getClientIp();
+  const ipRateLimit = checkRateLimit(`register:ip:${clientIp}`, 10);
+  if (!ipRateLimit.allowed) return { error: translateServer(locale, "Muitas tentativas. Tente novamente em alguns minutos.") };
+
   const rateLimit = checkRateLimit(`register:${email}`);
   if (!rateLimit.allowed) {
     return { error: translateServer(locale, "Muitas tentativas. Tente novamente em alguns minutos.") };

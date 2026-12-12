@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import crypto from "node:crypto";
 
 const mocks = vi.hoisted(() => ({
   select: vi.fn(),
@@ -52,6 +53,24 @@ describe("external-api auth", () => {
     expect(verifySignedExternalToken(token, "test-external-secret-32-chars-minimum", 1_700_000_100)).toBe("user_123");
   });
 
+  it("defaults expiration to 30 days and rejects signed tokens without exp", () => {
+    const now = 1_700_000_000;
+    const token = createExternalApiToken("user_123", { nowSeconds: now });
+    const payloadB64 = token.split(".")[1]!;
+    const payload = JSON.parse(Buffer.from(payloadB64, "base64url").toString("utf8"));
+    expect(payload.exp - now).toBe(30 * 86_400);
+
+    const noExpB64 = Buffer.from(JSON.stringify({ uid: "user_123", iat: now })).toString("base64url");
+    const signature = crypto.createHmac("sha256", "test-external-secret-32-chars-minimum").update(`mutano_v1.${noExpB64}`).digest("base64url");
+    expect(verifySignedExternalToken(`mutano_v1.${noExpB64}.${signature}`, "test-external-secret-32-chars-minimum", now)).toBeNull();
+  });
+
+  it("rejects weak and placeholder signing secrets", () => {
+    expect(() => createExternalApiToken("user_123", { secret: "change-me" })).toThrow();
+    expect(() => createExternalApiToken("user_123", { secret: "replace-with-secret-long-enough-to-pass" })).toThrow();
+    expect(() => createExternalApiToken("user_123", { secret: "short-secret" })).toThrow();
+  });
+
   it("rejects tampered, malformed, or expired signed tokens", () => {
     const token = createExternalApiToken("user_123", { nowSeconds: 1_700_000_000, expiresInSeconds: 60 });
     const parts = token.split(".");
@@ -94,7 +113,7 @@ describe("external-api auth", () => {
 
   it("falls back to AUTH_SECRET when EXTERNAL_API_SECRET is not set", async () => {
     delete process.env.EXTERNAL_API_SECRET;
-    process.env.AUTH_SECRET = "fallback-auth-secret";
+    process.env.AUTH_SECRET = "fallback-auth-secret-with-minimum-32-characters";
     const token = createExternalApiToken("user_fallback");
     mockDbSelectRows([{ id: "user_fallback" }]);
 

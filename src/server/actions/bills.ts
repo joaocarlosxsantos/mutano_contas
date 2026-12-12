@@ -367,7 +367,8 @@ async function batchUpdateParticipantAmounts(
 export async function addBillParticipant(billId: string, name: string, phone?: string): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
-  const trimmed = name.trim();
+  const trimmed = sanitizeFreeText(name).slice(0, 100).trim();
+  const cleanPhone = phone ? sanitizeFreeText(phone).slice(0, 30).trim() : "";
   if (!trimmed) return { error: translateServer(locale, "Informe o nome.") };
 
   const [bill] = await db
@@ -388,7 +389,7 @@ export async function addBillParticipant(billId: string, name: string, phone?: s
     const oldAmounts = oldParticipants.map((p) => p.amountCents);
     const newCount = oldParticipants.length + 1;
 
-    await tx.insert(billParticipants).values({ billId, name: trimmed, phone: phone?.trim() || null });
+    await tx.insert(billParticipants).values({ billId, name: trimmed, phone: cleanPhone || null });
 
     const allParticipants = await tx
       .select({ id: billParticipants.id })
@@ -487,7 +488,7 @@ export async function updateBillAmount(_prev: ActionState, formData: FormData): 
   }
 
   if (bill.type === "INDIVIDUAL") {
-    await db.update(bills).set(billUpdates).where(eq(bills.id, billId));
+    await db.update(bills).set(billUpdates).where(and(eq(bills.id, billId), eq(bills.userId, userId)));
     refresh();
     return { ok: true };
   }
@@ -519,7 +520,7 @@ export async function updateBillAmount(_prev: ActionState, formData: FormData): 
   }
 
   await db.transaction(async (tx) => {
-    await tx.update(bills).set(billUpdates).where(eq(bills.id, billId));
+    await tx.update(bills).set(billUpdates).where(and(eq(bills.id, billId), eq(bills.userId, userId)));
     await batchUpdateParticipantAmounts(tx, participants, amounts);
   });
 
@@ -752,12 +753,12 @@ export async function updateBillGrouping(billId: string, groupingId: string | nu
   }
 
   await db.transaction(async (tx) => {
-    await tx.update(bills).set({ groupingId, updatedAt: new Date() }).where(eq(bills.id, billId));
+    await tx.update(bills).set({ groupingId, updatedAt: new Date() }).where(and(eq(bills.id, billId), eq(bills.userId, userId)));
     if (bill.ruleId) {
       await tx
         .update(billRules)
         .set({ groupingId, updatedAt: new Date() })
-        .where(eq(billRules.id, bill.ruleId));
+        .where(and(eq(billRules.id, bill.ruleId), eq(billRules.userId, userId)));
     }
   });
 

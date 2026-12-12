@@ -76,6 +76,8 @@ export async function createGoal(_prev: ActionState, formData: FormData): Promis
 export async function contributeToGoal(goalId: string, formData: FormData): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
+  const noteResult = safeNotesSchema(2000).safeParse(String(formData.get("note") ?? ""));
+  if (!noteResult.success) return { error: translateServer(locale, noteResult.error.issues[0]?.message ?? translateServer(locale, "Anotação inválida.")) };
   const cents = Math.abs(parseMoneyToCents(String(formData.get("amount") ?? "")));
   if (cents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
   if (cents <= 0) return { error: translateServer(locale, "Informe um valor válido.") };
@@ -104,7 +106,7 @@ export async function contributeToGoal(goalId: string, formData: FormData): Prom
     await tx.insert(goalContributions).values({
       goalId,
       deltaCents: applied,
-      note: String(formData.get("note") ?? "") || null,
+      note: noteResult.data || null,
     });
     return true;
   });
@@ -131,6 +133,7 @@ export async function deleteGoal(goalId: string): Promise<ActionState> {
 export async function upsertEmergencyGoal(targetCents: number) {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
+  if (!Number.isSafeInteger(targetCents) || targetCents <= 0 || targetCents > MAX_CENTS) return;
 
   const [existing] = await db
     .select({ id: goals.id })

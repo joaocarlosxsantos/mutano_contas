@@ -6,15 +6,20 @@ const mocks = vi.hoisted(() => ({
   authenticateExternalRequest: vi.fn(),
   getExternalSummaryData: vi.fn(),
   getExternalAccountsData: vi.fn(),
+  limit: vi.fn(),
 }));
 
-vi.mock("@/server/external-api/auth", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@/server/external-api/auth")>();
-  return {
-    ...actual,
-    authenticateExternalRequest: mocks.authenticateExternalRequest,
-  };
-});
+vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: mocks.limit }));
+vi.mock("@/server/notifications/http", () => ({ boundedJson: async (request: Request) => {
+  const body = await request.text();
+  if (body.length > 8192) throw new Error("body_too_large");
+  return JSON.parse(body);
+} }));
+
+vi.mock("@/server/external-api/auth", () => ({
+  EXTERNAL_API_HEADERS: { "Cache-Control": "private, no-store, max-age=0", Pragma: "no-cache" },
+  authenticateExternalRequest: mocks.authenticateExternalRequest,
+}));
 
 vi.mock("@/server/external-api/data", () => ({
   getExternalSummaryData: mocks.getExternalSummaryData,
@@ -39,6 +44,7 @@ function expectMcpSecurityHeaders(res: Response) {
 describe("/api/mcp route", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+    mocks.limit.mockReturnValue({ allowed: true });
   });
 
   it("returns 401 JSON-RPC error on POST, GET and DELETE when unauthenticated", async () => {
@@ -130,6 +136,22 @@ describe("/api/mcp route", () => {
       error: { code: -32700, message: "Parse error" },
       id: null,
     });
+  });
+
+  it("returns JSON-RPC 429 when rate limited", async () => {
+    mocks.authenticateExternalRequest.mockResolvedValue({ userId: "user-limited" });
+    mocks.limit.mockReturnValueOnce({ allowed: false });
+    const res = await POST(new Request("https://app.test/api/mcp", { method: "POST", body: "{}" }));
+    expect(res.status).toBe(429);
+    expect(await res.json()).toMatchObject({ jsonrpc: "2.0", error: { code: -32005 }, id: null });
+    expect(mocks.limit).toHaveBeenCalledWith("mcp:user-limited", 60);
+  });
+
+  it("rejects oversized JSON payloads through boundedJson", async () => {
+    mocks.authenticateExternalRequest.mockResolvedValue({ userId: "user-large" });
+    const res = await POST(new Request("https://app.test/api/mcp", { method: "POST", body: JSON.stringify({ data: "x".repeat(9000) }) }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ error: { code: -32700 } });
   });
 
   it("handles GET metadata and 405 for SSE Accept, plus DELETE session close", async () => {
