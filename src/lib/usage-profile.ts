@@ -30,7 +30,7 @@ export function profileRestriction(profile: UsageProfile, capability: ProfileCap
 
 export function canVisitRoute(profile: UsageProfile, pathname: string): boolean {
   const at = (route: string) => pathname === route || pathname.startsWith(`${route}/`);
-  if (at("/importar") || at("/recorrentes")) return canUseCapability(profile, "manual-entry");
+  if (at("/importar")) return canUseCapability(profile, "manual-entry");
   if (at("/configuracoes/integracao")) return canUseCapability(profile, "integration");
   return true;
 }

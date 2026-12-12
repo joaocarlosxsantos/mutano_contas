@@ -30,7 +30,7 @@ describe("current profile authorization", () => {
     await expect(requireProfileRoute("/configuracoes/integracao")).rejects.toThrow("redirect:/painel");
     mocks.rows = [{ usageProfile: "integracao_total" }];
     await expect(requireProfileRoute("/importar")).rejects.toThrow("redirect:/painel");
-    await expect(requireProfileRoute("/recorrentes")).rejects.toThrow("redirect:/painel");
+    expect(await requireProfileRoute("/recorrentes")).toEqual({ userId: "owner-a", profile: "integracao_total" });
     expect(await requireProfileRoute("/metas")).toEqual({ userId: "owner-a", profile: "integracao_total" });
   });
   it("checks session before any route policy read", async () => {
