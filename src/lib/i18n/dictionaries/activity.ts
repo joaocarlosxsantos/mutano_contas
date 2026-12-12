@@ -598,7 +598,24 @@ export const ptBR = {
   "Dia": "Dia",
   "Sem vencimento": "Sem vencimento",
   "Paga": "Paga",
-  "Nenhuma conta a pagar neste mês.": "Nenhuma conta a pagar neste mês."
+  "Nenhuma conta a pagar neste mês.": "Nenhuma conta a pagar neste mês.",
+  "Valor ganho com o Mutano Contas": "Valor ganho com o Mutano Contas",
+  "Ganhos objetivos calculados apenas com seus dados reais do período.": "Ganhos objetivos calculados apenas com seus dados reais do período.",
+  "Você economizou ": "Você economizou ",
+  " vs. mês passado": " vs. mês passado",
+  "Gastos no mesmo patamar do mês passado": "Gastos no mesmo patamar do mês passado",
+  "Gastos ": "Gastos ",
+  "% acima do mês passado": "% acima do mês passado",
+  "Foco nos próximos dias mantém o equilíbrio": "Foco nos próximos dias mantém o equilíbrio",
+  "Orçamentos no limite": "Orçamentos no limite",
+  " categorias dentro da meta": " categorias dentro da meta",
+  "Revise os tetos para ajustar o mês": "Revise os tetos para ajustar o mês",
+  "Reajustes detectados": "Reajustes detectados",
+  " assinatura(s) com variação de preço": " assinatura(s) com variação de preço",
+  "Assinaturas monitoradas": "Assinaturas monitoradas",
+  " recorrente(s) acompanhada(s) no mês": " recorrente(s) acompanhada(s) no mês",
+  "Reserva de emergência acumulada": "Reserva de emergência acumulada",
+  "% da meta": "% da meta"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -1199,7 +1216,24 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Dia": "Day",
   "Sem vencimento": "No due date",
   "Paga": "Paid",
-  "Nenhuma conta a pagar neste mês.": "No bills to pay this month."
+  "Nenhuma conta a pagar neste mês.": "No bills to pay this month.",
+  "Valor ganho com o Mutano Contas": "Value gained with Mutano Contas",
+  "Ganhos objetivos calculados apenas com seus dados reais do período.": "Objective gains calculated strictly from your real period data.",
+  "Você economizou ": "You saved ",
+  " vs. mês passado": " vs. last month",
+  "Gastos no mesmo patamar do mês passado": "Spending on par with last month",
+  "Gastos ": "Spending ",
+  "% acima do mês passado": "% above last month",
+  "Foco nos próximos dias mantém o equilíbrio": "Staying mindful over the next days keeps balance",
+  "Orçamentos no limite": "Budgets on track",
+  " categorias dentro da meta": " categories within target",
+  "Revise os tetos para ajustar o mês": "Review limits to adjust the month",
+  "Reajustes detectados": "Price hikes detected",
+  " assinatura(s) com variação de preço": " subscription(s) with price change",
+  "Assinaturas monitoradas": "Monitored subscriptions",
+  " recorrente(s) acompanhada(s) no mês": " recurring item(s) tracked this month",
+  "Reserva de emergência acumulada": "Emergency reserve built",
+  "% da meta": "% of goal"
 };
 
 export type ActivityKey = keyof typeof ptBR;
