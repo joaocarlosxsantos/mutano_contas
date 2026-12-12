@@ -27,11 +27,11 @@ type Rule = {
   endMonth: number | null;
 };
 
-export function RuleList({ rules }: { rules: Rule[]; monthRef?: MonthRef }) {
+export function RuleList({ rules, readOnly = false }: { rules: Rule[]; monthRef?: MonthRef; readOnly?: boolean }) {
   return (
     <ul className="divide-y">
       {rules.map((rule) => (
-        <Row key={rule.id} rule={rule} />
+        <Row key={rule.id} rule={rule} readOnly={readOnly} />
       ))}
     </ul>
   );
@@ -57,7 +57,7 @@ function statusOf(rule: Rule, dict: Record<string, string>): { label: string; cl
   return { label: dict["fora do período"], className: "bg-[var(--surface-2)] text-[var(--text-muted)]" };
 }
 
-function Row({ rule }: { rule: Rule }) {
+function Row({ rule, readOnly }: { rule: Rule; readOnly: boolean }) {
   const locale = useLocale();
   const dict = getActivityDict(locale);
   const [pending, start] = useTransition();
@@ -95,35 +95,39 @@ function Row({ rule }: { rule: Rule }) {
         {rule.kind === "INCOME" ? "+" : "−"} {formatCents(rule.amountCents, locale)}
       </span>
 
-      <button
-        type="button"
-        aria-label={rule.active ? `${dict["Pausar "]}${rule.description}` : `${dict["Retomar "]}${rule.description}`}
-        title={rule.active ? dict["Pausar"] : dict["Retomar"]}
-        disabled={pending}
-        onClick={() => start(async () => void (await toggleRecurringRule(rule.id, !rule.active)))}
-        className="min-h-11 min-w-11 muted shrink-0 cursor-pointer rounded-lg p-2.5 hover:bg-[var(--surface-2)]"
-      >
-        {rule.active ? <Pause className="size-4" /> : <Play className="size-4" />}
-      </button>
+      {!readOnly ? (
+        <>
+          <button
+            type="button"
+            aria-label={rule.active ? `${dict["Pausar "]}${rule.description}` : `${dict["Retomar "]}${rule.description}`}
+            title={rule.active ? dict["Pausar"] : dict["Retomar"]}
+            disabled={pending}
+            onClick={() => start(async () => void (await toggleRecurringRule(rule.id, !rule.active)))}
+            className="min-h-11 min-w-11 muted shrink-0 cursor-pointer rounded-lg p-2.5 hover:bg-[var(--surface-2)]"
+          >
+            {rule.active ? <Pause className="size-4" /> : <Play className="size-4" />}
+          </button>
 
-      <button
-        type="button"
-        aria-label={`${dict["Excluir "]}${rule.description}`}
-        disabled={pending}
-        onClick={async () => {
-          const ok = await confirm({
-            title: `${dict["Excluir a recorrência \""]}${rule.description}${dict["\"?"]}`,
-            description: dict["Os lançamentos já criados continuam no histórico."],
-            confirmLabel: dict["Excluir"],
-            tone: "danger",
-          });
-          if (!ok) return;
-          start(async () => void (await deleteRecurringRule(rule.id)));
-        }}
-        className="inline-flex items-center justify-center min-h-11 min-w-11 muted shrink-0 cursor-pointer rounded-lg p-2.5 hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
-      >
-        <Trash2 className="size-4" />
-      </button>
+          <button
+            type="button"
+            aria-label={`${dict["Excluir "]}${rule.description}`}
+            disabled={pending}
+            onClick={async () => {
+              const ok = await confirm({
+                title: `${dict["Excluir a recorrência \""]}${rule.description}${dict["\"?"]}`,
+                description: dict["Os lançamentos já criados continuam no histórico."],
+                confirmLabel: dict["Excluir"],
+                tone: "danger",
+              });
+              if (!ok) return;
+              start(async () => void (await deleteRecurringRule(rule.id)));
+            }}
+            className="inline-flex items-center justify-center min-h-11 min-w-11 muted shrink-0 cursor-pointer rounded-lg p-2.5 hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
+          >
+            <Trash2 className="size-4" />
+          </button>
+        </>
+      ) : null}
     </li>
   );
 }

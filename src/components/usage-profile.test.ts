@@ -40,7 +40,7 @@ describe("profile-aware shell", () => {
     expect(html).toContain("focus-visible:outline");
     expect(html).toContain("min-h-12");
     if (profile === "manual") expect(html).not.toContain("Integração");
-    if (profile === "integracao_total") expect(html).not.toContain("Movimentações");
+    if (profile === "integracao_total") expect(html).toContain('href="/recorrentes"');
   });
   it("hides account creation in integration-only mode and keeps it for manual/hybrid", () => {
     for (const profile of ["integracao_total", "manual", "hibrido"] as const) {
@@ -53,7 +53,7 @@ describe("profile-aware shell", () => {
     const html = markup("integracao_total");
     expect(html).not.toContain('aria-label="Novo lançamento"');
     expect(html).not.toContain('href="/importar"');
-    expect(html).not.toContain('href="/recorrentes"');
+    expect(html).toContain('href="/recorrentes"');
     expect(html).toContain('href="/configuracoes/integracao"');
     expect(html).toContain('href="/usuario"');
   });

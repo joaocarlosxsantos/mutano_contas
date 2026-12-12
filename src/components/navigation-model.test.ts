@@ -35,9 +35,9 @@ describe("grouped navigation", () => {
     const routes = (profile: "hibrido" | "manual" | "integracao_total") => getNavigationSections(profile, "desktop").flatMap((section) => section.items.map((item) => item.href));
     expect(routes("hibrido").sort()).toEqual(["/painel", "/insights", "/lancamentos", "/contas", "/recorrentes", "/importar", "/contas-a-pagar", "/orcamento", "/metas", "/dividas", "/projecoes", "/configuracoes/integracao", "/configuracoes"].sort());
     expect(getNavigationSections("manual", "desktop").map((section) => section.label)).not.toContain("Integração");
-    expect(getNavigationSections("integracao_total", "more").map((section) => section.label)).not.toContain("Movimentações");
+    expect(getNavigationSections("integracao_total", "more").map((section) => section.label)).toContain("Movimentações");
     expect(routes("integracao_total")).not.toContain("/importar");
-    expect(routes("integracao_total")).not.toContain("/recorrentes");
+    expect(routes("integracao_total")).toContain("/recorrentes");
   });
   it("marks only the most specific active destination", () => {
     expect(isDestinationActive("/configuracoes/integracao", "/configuracoes")).toBe(false);
