@@ -14,6 +14,7 @@ O **Mutano Contas** possui integração nativa com o Telegram via Webhook. O bot
 | `/hoje` | Informa a cota recomendada de gastos para o dia de hoje, permitindo fechar o mês com saldo positivo. |
 | `/assinaturas` | Consulta assinaturas recorrentes e possíveis aumentos de preço. Também pode ser enviado como `assinaturas`, sem a barra. |
 | `/resumo` | Gera o resumo diário consolidado imediato: (1) saldo total de contas e movimentações de ontem, (2) faturas atuais de cartão e limite disponível, (3) 2 a 3 insights prioritários do dia. Reutiliza o mesmo motor da rotina matinal. |
+| `/resumo semana`, `/resumo semanal` | Gera o resumo financeiro semanal. |
 | `/relatorio` | Consulta o relatório financeiro do mês. |
 | `/cartao` | Exibe a fatura atual, limite disponível e as últimas 5 compras em cada cartão cadastrado (limite de até 5 cartões). |
 | `/avisos` | Consulta os avisos disponíveis. |
