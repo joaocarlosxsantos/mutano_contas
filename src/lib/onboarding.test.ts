@@ -46,6 +46,12 @@ describe("Trilha derivada de sete etapas", () => {
     expect(core[1]?.href).toBe("/lancamentos");
     expect(core[2]?.href).toBe("/orcamento");
   });
+  it("conclui o passo de planejamento ao criar 1º orçamento OU 1ª meta", () => {
+    expect(deriveOnboardingJourney(facts({ hasBudget: true, hasGoal: false })).steps.find(s => s.id === "planning")?.status).toBe("concluido");
+    expect(deriveOnboardingJourney(facts({ hasBudget: false, hasGoal: true })).steps.find(s => s.id === "planning")?.status).toBe("concluido");
+    const coreWithGoal = deriveCoreOnboardingSteps(deriveOnboardingJourney(facts({ hasGoal: true })));
+    expect(coreWithGoal.find(s => s.id === "planning")?.status).toBe("concluido");
+  });
 });
 
 describe("Tour e armazenamento exclusivamente local", () => {

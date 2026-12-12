@@ -598,7 +598,12 @@ export const ptBR = {
   "Dia": "Dia",
   "Sem vencimento": "Sem vencimento",
   "Paga": "Paga",
-  "Nenhuma conta a pagar neste mês.": "Nenhuma conta a pagar neste mês."
+  "Nenhuma conta a pagar neste mês.": "Nenhuma conta a pagar neste mês.",
+  "Mais opções": "Mais opções",
+  "Ocultar opções": "Ocultar opções",
+  "Categoria sugerida:": "Categoria sugerida:",
+  "Notas": "Notas",
+  "Opcional (ex.: detalhes da compra)": "Opcional (ex.: detalhes da compra)"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -1199,7 +1204,12 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Dia": "Day",
   "Sem vencimento": "No due date",
   "Paga": "Paid",
-  "Nenhuma conta a pagar neste mês.": "No bills to pay this month."
+  "Nenhuma conta a pagar neste mês.": "No bills to pay this month.",
+  "Mais opções": "More options",
+  "Ocultar opções": "Hide options",
+  "Categoria sugerida:": "Suggested category:",
+  "Notas": "Notes",
+  "Opcional (ex.: detalhes da compra)": "Optional (e.g. purchase details)"
 };
 
 export type ActivityKey = keyof typeof ptBR;

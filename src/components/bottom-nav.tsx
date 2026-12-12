@@ -8,7 +8,7 @@ import { useTranslation } from "@/lib/i18n/use-translation";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useActionState, useState } from "react";
-import { MoreHorizontal, Plus } from "lucide-react";
+import { MoreHorizontal, Plus, ChevronDown } from "lucide-react";
 import { Sheet, useSheetClose } from "@/components/sheet";
 import { Field, Input, Select } from "@/components/ui/field";
 import { SubmitButton } from "@/components/ui/button";
@@ -19,6 +19,7 @@ import { getNavigationSections, getPrimaryDestinations, isDestinationActive } fr
 import { useUsageProfile } from "@/components/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
 import { todayRef } from "@/lib/dates";
+import { suggestCategoryForInput } from "@/lib/categorize";
 import { parseMoneyToCents } from "@/lib/money";
 import { cn } from "@/lib/cn";
 import type { PlainAccount, PlainCategory } from "@/app/(app)/lancamentos/types";
@@ -83,6 +84,42 @@ function QuickEntryForm({ accounts, categories, onClose }: QuickEntryProps) {
   const closeSheet = useSheetClose();
   const router = useRouter();
   const [kind, setKind] = useState("EXPENSE");
+  const [description, setDescription] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [categoryTouched, setCategoryTouched] = useState(false);
+  const [nature, setNature] = useState<"FIXED" | "VARIABLE">("VARIABLE");
+  const [showDetails, setShowDetails] = useState(false);
+
+  const visibleCategories = categories.filter((c) => c.kind === kind);
+  const selectedCategory = visibleCategories.find((c) => c.id === categoryId) ?? null;
+
+  function onDescriptionChange(value: string) {
+    setDescription(value);
+    if (kind === "TRANSFER" || categoryTouched) return;
+    const suggested = suggestCategoryForInput(value, categories, kind as "INCOME" | "EXPENSE");
+    if (suggested) {
+      setCategoryId(suggested.id);
+      if (suggested.nature) setNature(suggested.nature);
+    } else {
+      setCategoryId("");
+    }
+  }
+
+  function onKindChange(nextKind: string) {
+    setKind(nextKind);
+    setCategoryTouched(false);
+    if (nextKind === "TRANSFER") {
+      setCategoryId("");
+      return;
+    }
+    const suggested = suggestCategoryForInput(description, categories, nextKind as "INCOME" | "EXPENSE");
+    if (suggested) {
+      setCategoryId(suggested.id);
+      if (suggested.nature) setNature(suggested.nature);
+    } else {
+      setCategoryId("");
+    }
+  }
   const [state, action, pending] = useActionState(async (_previous: ActionState, form: FormData): Promise<ActionState> => {
     try {
       const result = kind === "TRANSFER"
@@ -98,21 +135,41 @@ function QuickEntryForm({ accounts, categories, onClose }: QuickEntryProps) {
         <fieldset disabled={pending} className="grid grid-cols-3 gap-2">
           <legend className="sr-only">{t("Tipo de lançamento")}</legend>
           {[["EXPENSE", t("Saída")], ["INCOME", t("Entrada")], ["TRANSFER", t("Transferência")]].map(([value, label]) =>
-            <button key={value} type="button" aria-pressed={kind === value} onClick={() => setKind(value)}
+            <button key={value} type="button" aria-pressed={kind === value} onClick={() => onKindChange(value)}
               className={cn("min-h-11 min-w-0 cursor-pointer rounded-xl border px-1 text-xs", kind === value ? "border-[var(--acento)] bg-[var(--surface-2)]" : "border-[var(--line-strong)]")}>{label}</button>)}
         </fieldset>
         <input type="hidden" name="kind" value={kind} />
-        <Field label={t("Descrição")}><Input name="description" required minLength={2} placeholder={t("Ex.: Mercado")} /></Field>
-        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={t("Valor (R$)")}><Input name="amount" inputMode="decimal" required placeholder={t("0,00")} className="tnum" /></Field>
-          <Field label={t("Data")}><Input name="date" type="date" required defaultValue={todayRef()} /></Field>
+        <Field label={t("Valor (R$)")}><Input name="amount" inputMode="decimal" required placeholder={t("0,00")} className="tnum" /></Field>
+        <div>
+          <Field label={t("Descrição")}><Input name="description" required minLength={2} placeholder={t("Ex.: Mercado")} value={description} onChange={(e) => onDescriptionChange(e.target.value)} /></Field>
+          {kind !== "TRANSFER" && selectedCategory && !showDetails ? (
+            <p className="mt-1.5 text-xs text-[var(--text-muted)]" data-suggested-category="true">
+              {t("Categoria sugerida:")} <span className="font-medium text-[var(--text)]">{selectedCategory.name}</span>
+            </p>
+          ) : null}
         </div>
         <Field label={kind === "TRANSFER" ? t("Conta de origem") : t("Conta")}><Select name="accountId" required>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</Select></Field>
         {kind === "TRANSFER" ?
-          <Field label={t("Conta de destino")}><Select name="toAccountId" required defaultValue={accounts[1]?.id ?? ""}><option value="" disabled>{t("Selecione a conta")}</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</Select></Field> : <>
-            <Field label={t("Categoria")}><Select key={kind} name="categoryId"><option value="">{t("Sem categoria")}</option>{categories.filter((category) => category.kind === kind).map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</Select></Field>
-            <Field label={t("Tipo de gasto")}><Select name="nature"><option value="VARIABLE">{t("Variável")}</option><option value="FIXED">{t("Fixo")}</option></Select></Field>
-          </>}
+          <Field label={t("Conta de destino")}><Select name="toAccountId" required defaultValue={accounts[1]?.id ?? ""}><option value="" disabled>{t("Selecione a conta")}</option>{accounts.map((account) => <option key={account.id} value={account.id}>{account.name}</option>)}</Select></Field> : null}
+
+        <button
+          type="button"
+          onClick={() => setShowDetails((prev) => !prev)}
+          aria-expanded={showDetails}
+          className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 text-xs font-medium text-[var(--text-brand)] hover:underline"
+        >
+          <ChevronDown className={cn("size-4 transition-transform", showDetails && "rotate-180")} aria-hidden="true" />
+          {showDetails ? t("Ocultar opções") : t("Mais opções")}
+        </button>
+
+        <div className={showDetails ? "space-y-4" : "hidden"} data-quick-details={showDetails ? "open" : "closed"}>
+          <Field label={t("Data")}><Input name="date" type="date" required defaultValue={todayRef()} /></Field>
+          {kind !== "TRANSFER" ? <>
+            <Field label={t("Categoria")}><Select key={kind} name="categoryId" value={categoryId} onChange={(e) => { setCategoryId(e.target.value); setCategoryTouched(true); const cat = categories.find((c) => c.id === e.target.value); if (cat) setNature(cat.nature); }}><option value="">{t("Sem categoria")}</option>{visibleCategories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}</Select></Field>
+            <Field label={t("Tipo de gasto")}><Select name="nature" value={nature} onChange={(e) => setNature(e.target.value as "FIXED" | "VARIABLE")}><option value="VARIABLE">{t("Variável")}</option><option value="FIXED">{t("Fixo")}</option></Select></Field>
+            <Field label={t("Notas")}><Input name="notes" maxLength={2000} placeholder={t("Opcional (ex.: detalhes da compra)")} /></Field>
+          </> : null}
+        </div>
         {state.error && <p role="alert" className="text-sm text-[var(--text-out)]">{translateError(state.error, locale)}</p>}
         <div className="sticky bottom-0 -mx-5 border-t border-[var(--line)] bg-[var(--surface)] px-5 py-3"><SubmitButton className="min-h-12 w-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]" pendingLabel={t("Salvando…")}>{t("Salvar lançamento")}</SubmitButton></div>
       </form>}

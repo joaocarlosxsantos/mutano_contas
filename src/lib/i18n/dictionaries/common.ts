@@ -65,7 +65,11 @@ export const ptBR = {
   "Salvar lançamento": "Salvar lançamento",
   "Salvar": "Salvar",
   "Excluir": "Excluir",
-  "Menos": "Menos"
+  "Menos": "Menos",
+  "Ocultar opções": "Ocultar opções",
+  "Categoria sugerida:": "Categoria sugerida:",
+  "Notas": "Notas",
+  "Opcional (ex.: detalhes da compra)": "Opcional (ex.: detalhes da compra)"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -133,7 +137,11 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Salvar lançamento": "Save transaction",
   "Salvar": "Save",
   "Excluir": "Delete",
-  "Menos": "Minus"
+  "Menos": "Minus",
+  "Ocultar opções": "Hide options",
+  "Categoria sugerida:": "Suggested category:",
+  "Notas": "Notes",
+  "Opcional (ex.: detalhes da compra)": "Optional (e.g. purchase details)"
 };
 
 export function getCommonDict(locale: Locale) { return locale === "en" ? en : ptBR; }

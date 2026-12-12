@@ -1,3 +1,5 @@
+import { DEFAULT_CATEGORIES } from "./default-categories";
+
 /** Normaliza texto para comparação: sem acento, minúsculo, sem ruído. */
 export function normalize(text: string): string {
   return text
@@ -39,6 +41,50 @@ export function suggestCategoryId(
     }
   }
   return bestId;
+}
+
+export type SuggestableCategory = {
+  id: string;
+  name: string;
+  kind: string;
+  nature?: "FIXED" | "VARIABLE";
+  keywords?: readonly string[];
+};
+
+const defaultKeywordsByKey = new Map(
+  DEFAULT_CATEGORIES.map((c) => [`${c.kind}:${normalize(c.name)}`, c.keywords] as const),
+);
+
+/**
+ * Sugere categoria durante a digitação de um lançamento rápido.
+ * Combina as palavras-chave da categoria, o dicionário padrão (quando vazio)
+ * e o próprio nome da categoria.
+ */
+export function suggestCategoryForInput(
+  description: string,
+  categories: readonly SuggestableCategory[],
+  kind: "INCOME" | "EXPENSE",
+): { id: string; name: string; nature?: "FIXED" | "VARIABLE" } | null {
+  const desc = normalize(description);
+  if (desc.length < 2) return null;
+
+  const hints: CategoryHint[] = categories
+    .filter((c) => c.kind === kind)
+    .map((c) => {
+      const own = c.keywords ?? [];
+      const fallback = own.length === 0 ? (defaultKeywordsByKey.get(`${kind}:${normalize(c.name)}`) ?? []) : [];
+      return {
+        id: c.id,
+        name: c.name,
+        kind: c.kind,
+        keywords: [...own, ...fallback, c.name],
+      };
+    });
+
+  const bestId = suggestCategoryId(description, hints, kind);
+  if (!bestId) return null;
+  const matched = categories.find((c) => c.id === bestId);
+  return matched ? { id: matched.id, name: matched.name, nature: matched.nature } : null;
 }
 
 /** Impressão digital para não importar a mesma transação duas vezes. */

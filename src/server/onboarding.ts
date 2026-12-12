@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, budgets, inAppNotifications, openFinanceConnections, openFinanceCredentials, pushSubscriptions, telegramLinks, transactions, userNotificationPreferences, users } from "@/db/schema";
+import { accounts, budgets, goals, inAppNotifications, openFinanceConnections, openFinanceCredentials, pushSubscriptions, telegramLinks, transactions, userNotificationPreferences, users } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { todayRef } from "@/lib/dates";
 import { deriveOnboardingJourney, onboardingStorageKey, type IntegrationProgress, type OnboardingFacts } from "@/lib/onboarding";
@@ -22,7 +22,7 @@ export async function loadOnboardingFacts(userId: string, connection: Pick<typeo
   const [user] = await connection.select({ profile: users.usageProfile, onboardedAt: users.onboardedAt }).from(users).where(eq(users.id, userId)).limit(1);
   if (!user || !isUsageProfile(user.profile)) throw new Error("onboarding_owner_unavailable");
   const tomorrow = new Date(`${todayRef(now)}T00:00:00Z`); tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
-  const [accountRows, transactionRows, credentials, connectionRows, budgetRows, prefsRows, pushRows, telegramRows, summaryRows] = await Promise.all([
+  const [accountRows, transactionRows, credentials, connectionRows, budgetRows, prefsRows, pushRows, telegramRows, summaryRows, goalRows] = await Promise.all([
     connection.select({ id: accounts.id, financeMode: accounts.financeMode, connectionId: accounts.externalConnectionId,
       linked: sql<boolean>`${accounts.externalAccountId} is not null`,
     }).from(accounts).where(and(eq(accounts.userId, userId), eq(accounts.archived, false))),
@@ -43,6 +43,7 @@ export async function loadOnboardingFacts(userId: string, connection: Pick<typeo
     connection.select({ linked: sql<boolean>`true` }).from(telegramLinks).where(eq(telegramLinks.userId, userId)).limit(1),
     connection.select({ id: inAppNotifications.id }).from(inAppNotifications).where(and(eq(inAppNotifications.userId, userId),
       eq(inAppNotifications.visible, true), isNotNull(inAppNotifications.readAt), inArray(inAppNotifications.type, ["DAILY_SUMMARY", "WEEKLY_SUMMARY", "MONTHLY_SUMMARY"]))).limit(1),
+    connection.select({ id: goals.id }).from(goals).where(and(eq(goals.userId, userId), eq(goals.archived, false))).limit(1),
   ]);
   const connections = connectionRows.map(row => ({ ...row, linkedAccounts: accountRows.filter(a => a.financeMode === "integracao" && a.linked && a.connectionId === row.id).length }));
   const statuses = connections.map(connectionOnboardingStatus);
@@ -57,6 +58,7 @@ export async function loadOnboardingFacts(userId: string, connection: Pick<typeo
     credentialConfigured: credentials.length > 0,
     integration: { status, connections: connections.length, linkedAccounts: connections.reduce((n, c) => n + c.linkedAccounts, 0), syncedConnections },
     hasBudget: budgetRows.length > 0,
+    hasGoal: goalRows.length > 0,
     notifications: { decided: prefsRows.length > 0, inAppEnabled: prefsRows[0]?.inAppEnabled ?? false, pushEnabled: prefsRows[0]?.pushEnabled ?? false,
       telegramEnabled: prefsRows[0]?.telegramEnabled ?? false, pushRegisteredOnAnyDevice: pushRows.length > 0, telegramLinked: telegramRows.length > 0 },
     hasReadSummary: summaryRows.length > 0,

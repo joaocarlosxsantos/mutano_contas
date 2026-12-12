@@ -21,7 +21,7 @@ const fixture = (): unknown[][] => [
   [{ profile: "hibrido", onboardedAt: now }],
   [{ id: "local", financeMode: "integracao", connectionId: "connection", linked: true }], [], [{ configured: true }],
   [{ id: "connection", status: "UPDATED", lastAttemptAt: now, lastSyncedAt: now, hasError: false }],
-  [], [{ inAppEnabled: false, pushEnabled: false, telegramEnabled: false }], [], [], [],
+  [], [{ inAppEnabled: false, pushEnabled: false, telegramEnabled: false }], [], [], [], [],
 ];
 beforeEach(() => { vi.clearAllMocks(); mocks.auth.mockResolvedValue("session-owner"); });
 describe("Fatos de onboarding autenticados", () => {
@@ -31,10 +31,19 @@ describe("Fatos de onboarding autenticados", () => {
     expect(facts.integration).toEqual({ status: "complete", connections: 1, linkedAccounts: 1, syncedConnections: 1 });
     expect(facts.hasTransaction).toBe(false); expect(facts.notifications.decided).toBe(true);
     for (const predicate of d.predicates) expect(new PgDialect().sqlToQuery(predicate).params).toContain("owner");
-    expect(d.select).toHaveBeenCalledTimes(10);
+    expect(d.select).toHaveBeenCalledTimes(11);
     expect(d.projections.flatMap(p => Object.keys(p as object)).some(k => /secret|envelope|token|chatId|externalAccountId/.test(k))).toBe(false);
     const summaries = new PgDialect().sqlToQuery(d.predicates[9]);
     expect(summaries.params).toContain("DAILY_SUMMARY"); expect(summaries.sql).toContain('"read_at" is not null');
+    expect(facts.hasGoal).toBe(false);
+  });
+  it("marca hasGoal quando há meta ativa do dono", async () => {
+    const rows = fixture();
+    rows[10].push({ id: "goal-1" });
+    const d = connection(rows);
+    const facts = await loadOnboardingFacts("owner", d.db, now);
+    expect(facts.hasGoal).toBe(true);
+    expect(new PgDialect().sqlToQuery(d.predicates[10]).params).toContain("owner");
   });
   it("outro dispositivo/relogin recompõe os mesmos fatos; vínculo com um banco não conclui todos", async () => {
     const rows = fixture(); rows[4].push({ id: "second", status: "ERROR", lastAttemptAt: now, lastSyncedAt: now, hasError: true });

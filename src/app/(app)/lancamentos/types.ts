@@ -4,6 +4,7 @@ export type PlainCategory = {
   kind: "INCOME" | "EXPENSE";
   nature: "FIXED" | "VARIABLE";
   color: string;
+  keywords?: string[];
 };
 
 export type PlainAccount = { id: string; name: string };
