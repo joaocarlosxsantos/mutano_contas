@@ -48,7 +48,7 @@ O banco de dados é modelado com Drizzle ORM em `src/db/schema.ts`.
 - **Open Finance:** `openFinanceCredentials`, `openFinanceItems`, `openFinanceConnections`, `openFinanceSyncHistory`.
 
 ### 3.2. Migrações Drizzle
-- As migrações residem na pasta `drizzle/` (de `0000_initial.sql` a `0025_clear_speedball.sql`).
+- As migrações residem em `drizzle/`; `0026_telegram_transaction_drafts.sql` já consta no journal. O build não aplica migrações.
 - O comando `npm run db:generate` gera o SQL a partir do diff do schema.
 - O comando `npm run db:migrate` aplica as migrações usando a conexão `DIRECT_URL`.
 - **Atenção:** O processo de build na Vercel (`next build`) **não executa migrações**. As migrações devem ser executadas manualmente ou via pipeline antes ou após o deploy.
@@ -104,8 +104,7 @@ O Mutano Contas suporta três perfis de uso que adaptam a interface e o fluxo à
 ### 6.2. Endpoints de API e Crons (`src/app/api/`)
 - `/api/auth/[...nextauth]`: Autenticação Auth.js.
 - `/api/telegram/webhook`: Webhook de comunicação do Bot do Telegram, validado por segredo em cabeçalho.
-- `/api/cron/insights`: Disparado diariamente às 08:00, 14:00 e 20:00 (horário de Brasília) via Vercel Cron. Executa verificação de alertas de fatura, contas a vencer, orçamentos e saldo projetado.
-- `/api/cron/insights/monthly`: Disparado no dia 1º de cada mês às 08:00 para envio do fechamento consolidado.
+- `/api/cron/insights`: Disparado às 17:00 e 23:00 UTC (14:00 e 20:00 em São Paulo) via Vercel Cron. Executa verificação de alertas de fatura, contas a vencer, orçamentos e saldo projetado.
+- `/api/cron/insights/monthly`: Disparado no dia 1º de cada mês às 11:10 UTC (08:10 em São Paulo) para envio do fechamento consolidado.
 - `/api/exportar/backup`: Exportação completa dos dados do usuário em JSON.
-- `/api/exportar/lancamentos`: Exportação de lançamentos filtrados em CSV ou planilha Excel.
-- `/api/exportar/relatorio`: Geração de relatório consolidado em PDF via PDFKit.
+- `/api/exportar/lancamentos`: Exportação de lançamentos filtrados em CSV.

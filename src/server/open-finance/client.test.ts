@@ -45,7 +45,8 @@ describe("Pluggy client", () => {
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     try {
       await expect(getPluggyInvestmentSnapshot("key", "item", "remote")).rejects.toMatchObject({ endpoint: "/investments/:id/transactions", providerMessage: "Missing investment [redacted]" });
-      expect(log).toHaveBeenCalledWith("Pluggy HTTP error", expect.objectContaining({ status: 404, code: "NOT_FOUND", endpoint: "/investments/:id/transactions", message: expect.any(String) }));
+      expect(log).toHaveBeenCalledWith("Pluggy HTTP error", { status: 404, endpoint: "/investments/:id/transactions" });
+      expect(JSON.stringify(log.mock.calls)).not.toContain(privateId);
     } finally { log.mockRestore(); }
   });
 
@@ -211,10 +212,9 @@ describe("Pluggy client", () => {
     expect((caught as PluggyHttpError).providerMessage).not.toContain("secret-client");
     expect((caught as PluggyHttpError).providerMessage).not.toContain("secret-item");
     expect(pluggyErrorForUser(caught as PluggyHttpError)).toContain("só existe em Demo");
-    expect(log).toHaveBeenCalledWith("Pluggy HTTP error", expect.objectContaining({ status: 403, code: "LIST_ITEMS_FEATURE_NOT_ENABLED", endpoint: "/auth", message: expect.any(String) }));
-    const logged = log.mock.calls[0]?.[1] as { message?: string } | undefined;
-    expect(logged?.message).not.toContain("client-123");
-    expect(logged?.message).not.toContain("secret-client");
+    expect(log).toHaveBeenCalledWith("Pluggy HTTP error", { status: 403, endpoint: "/auth" });
+    expect(JSON.stringify(log.mock.calls)).not.toContain("client-123");
+    expect(JSON.stringify(log.mock.calls)).not.toContain("secret-client");
     log.mockRestore();
   });
 
@@ -227,8 +227,18 @@ describe("Pluggy client", () => {
     expect(caught).toMatchObject({ status: 404, code: "ITEM_NOT_FOUND", endpoint: "/items/:id" });
     expect((caught as PluggyHttpError).providerMessage).not.toContain("private-item-id");
     expect(pluggyErrorForUser(caught as PluggyHttpError)).toContain("não encontrado");
-    expect(log).toHaveBeenCalledWith("Pluggy HTTP error", expect.objectContaining({ status: 404, code: "ITEM_NOT_FOUND", endpoint: "/items/:id", message: expect.any(String) }));
+    expect(log).toHaveBeenCalledWith("Pluggy HTTP error", { status: 404, endpoint: "/items/:id" });
     log.mockRestore();
+  });
+
+  it("does not log a provider body on HTTP 401", async () => {
+    const body = "fictional provider body with private text";
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(JSON.stringify({ message: body }), { status: 401 })));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(authenticatePluggy("client", "secret")).rejects.toMatchObject({ status: 401 });
+      expect(JSON.stringify(log.mock.calls)).not.toContain(body);
+    } finally { log.mockRestore(); }
   });
 
   it("retries 5xx once and keeps the final HTTP status and short message", async () => {
@@ -243,7 +253,7 @@ describe("Pluggy client", () => {
     expect(caught).toMatchObject({ status: 503, code: "UPSTREAM_DOWN", endpoint: "/v2/transactions" });
     expect((caught as PluggyHttpError).providerMessage).toHaveLength(200);
     expect(pluggyErrorForUser(caught as PluggyHttpError)).toContain("Tente novamente mais tarde");
-    expect(log).toHaveBeenCalledWith("Pluggy HTTP error", expect.objectContaining({ status: 503, code: "UPSTREAM_DOWN", endpoint: "/v2/transactions", message: expect.any(String) }));
+    expect(log).toHaveBeenCalledWith("Pluggy HTTP error", { status: 503, endpoint: "/v2/transactions" });
     log.mockRestore();
   });
 });

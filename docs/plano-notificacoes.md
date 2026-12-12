@@ -16,10 +16,10 @@ Atualmente, todas as notificações automáticas e proativas do sistema são des
 | Rota do Cron | Schedule UTC | Horário Brasília (BRT) | Arquivo Fonte | Frequência |
 | :--- | :--- | :--- | :--- | :--- |
 | `/api/cron/daily-summary` | `0 11 * * *` | **08:00 BRT** | `src/app/api/cron/daily-summary/route.ts` | Diário |
-| `/api/cron/insights` | `0 11 * * *` | **08:00 BRT** | `src/app/api/cron/insights/route.ts` | Diário (Manhã) |
+| `/api/cron/insights` | `0 17 * * *` e `0 23 * * *` | **14:00 e 20:00 em São Paulo** | `src/app/api/cron/insights/route.ts` | Diário |
 | `/api/cron/insights` | `0 17 * * *` | **14:00 BRT** | `src/app/api/cron/insights/route.ts` | Diário (Tarde) |
 | `/api/cron/insights` | `0 23 * * *` | **20:00 BRT** | `src/app/api/cron/insights/route.ts` | Diário (Noite) |
-| `/api/cron/insights/monthly` | `0 11 1 * *` | **08:00 BRT** | `src/app/api/cron/insights/monthly/route.ts` | Mensal (Dia 1) |
+| `/api/cron/insights/monthly` | `10 11 1 * *` | **08:10 em São Paulo** | `src/app/api/cron/insights/monthly/route.ts` | Mensal (Dia 1) |
 
 ---
 

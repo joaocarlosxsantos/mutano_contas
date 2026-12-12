@@ -126,3 +126,6 @@ O aplicativo tem como proposta de valor: **insights diários, economia e evoluç
 | **8** | **Excluir documentações de QA e planos de features já entregues (15 arquivos)** | Limpa ruído e desinformação na pasta `docs/`, mantendo documentação viva e o RAG. | **Zero** | Rápido (remover arquivos legados) |
 | **9** | **Remover `AccountsPanel` duplicado de `src/app/(app)/configuracoes`** | Elimina manutenção duplicada de CRUD de contas; centraliza tudo em `/contas`. | **Baixo** | Médio (substituir bloco por link) |
 | **10** | **Remover módulo de rateio de grupos (`/contas-a-pagar/grupos` e tabelas `shared_*`)** | Desacopla funcionalidade paralela fora do foco de economia individual; -600 linhas de código e -5 tabelas. | **Médio** | Planejado (migration + remoção de rotas) |
+# Atualização de estado (2026-12)
+
+Esta auditoria registra propostas da época em que foi escrita. O estado atual é: `/api/exportar/backup` fornece JSON, `/api/exportar/lancamentos` fornece CSV, e não existe rota de relatório PDF nem exportação Excel. As recomendações abaixo sobre esses formatos são históricas e já foram implementadas.

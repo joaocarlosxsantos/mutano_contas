@@ -8,15 +8,20 @@ O **Mutano Contas** possui integração nativa com o Telegram via Webhook. O bot
 
 | Comando | Descrição |
 |---|---|
-| `/start [codigo]` | Vincula o chat do Telegram à sua conta do Mutano Contas usando o código temporário gerado no painel Web (`Configurações > Telegram`). |
+| `/start <código>` | Conclui o vínculo pelo link temporário gerado em **Configurações > Telegram**. O código é aleatório, de uso único e expira em 10 minutos; use o botão **Gerar link do Telegram** e não compartilhe o link. |
 | `/saldo` | Lista o saldo de cada conta ativa (corrente, poupança, investimento) e o saldo total consolidado. |
-| `/cartao` | Exibe a fatura atual, limite disponível e as últimas 5 compras em cada cartão cadastrado (limite de até 5 cartões). |
 | `/previsao` | Projeta o saldo final do mês com base na taxa de queima diária (*burn rate*) atual versus receitas e despesas restantes. |
 | `/hoje` | Informa a cota recomendada de gastos para o dia de hoje, permitindo fechar o mês com saldo positivo. |
+| `/assinaturas` | Consulta assinaturas recorrentes e possíveis aumentos de preço. Também pode ser enviado como `assinaturas`, sem a barra. |
 | `/resumo` | Gera o resumo diário consolidado imediato: (1) saldo total de contas e movimentações de ontem, (2) faturas atuais de cartão e limite disponível, (3) 2 a 3 insights prioritários do dia. Reutiliza o mesmo motor da rotina matinal. |
+| `/resumo semana`, `/resumo semanal` | Gera o resumo financeiro semanal. |
+| `/relatorio` | Consulta o relatório financeiro do mês. |
+| `/cartao` | Exibe a fatura atual, limite disponível e as últimas 5 compras em cada cartão cadastrado (limite de até 5 cartões). |
+| `/avisos` | Consulta os avisos disponíveis. |
+| `/desfazer` | Tenta desfazer um lançamento recente quando disponível. |
+| `/menu` | Mostra o menu de comandos disponíveis. |
+| `/ajuda` | Mostra os comandos disponíveis e exemplos de interação. |
 | `/pausar` | Pausa temporariamente os alertas proativos agendados (o bot continuará respondendo a comandos manuais). |
-| `/desvincular` | Desconecta permanentemente o chat do Telegram da sua conta do aplicativo. |
-| `/ajuda` | Exibe a lista completa de comandos e exemplos de interação. |
 
 ---
 
@@ -46,12 +51,8 @@ O sistema executa rotinas automáticas via **Vercel Cron**:
 - **Preferências:** Respeita a opção `summary` (resumo diário) em `Configurações > Notificações Telegram`.
 - **Atualização antes do resumo:** Depois do claim de envio, tenta sincronizar as conexões integradas do usuário pelo mesmo núcleo do botão manual, com cooldown compartilhado de 60 segundos e teto total de 8 segundos por usuário. O cron processa no máximo três usuários em paralelo. Falha ou timeout usa os dados salvos e informa a hora disponível, sem impedir o envio ao usuário nem aos demais. A chave de envio `${dia}:ds`, de 13 caracteres, permanece igual.
 
-### 3.2. Checagem Periódica de Insights (08:00, 14:00 e 20:00 BRT)
-A rota `/api/cron/insights` é agendada para 3 horários diários:
-- **08:00** (11:00 UTC)
-- **14:00** (17:00 UTC)
-- **20:00** (23:00 UTC)
-- **Dia 1º às 08:00:** Relatório mensal de fechamento em `/api/cron/insights/monthly`.
+### 3.2. Checagem Periódica de Insights (14:00 e 20:00 em São Paulo)
+A rota `/api/cron/insights` é agendada diariamente às **17:00 UTC (14:00)** e **23:00 UTC (20:00)** no fuso de São Paulo. O fechamento mensal roda no dia 1º às 11:10 UTC (08:10 em São Paulo) em `/api/cron/insights/monthly`.
 
 ### 3.3. Tipos de Alertas
 1. **Fatura do Cartão:** Disparado 3 dias antes, 1 dia antes e no dia do vencimento da fatura.
