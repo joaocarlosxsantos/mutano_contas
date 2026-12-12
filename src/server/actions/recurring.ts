@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { and, eq, inArray } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, recurringRules, transactions } from "@/db/schema";
+import { accounts, categories, recurringRules, transactions } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { getProfileRestriction } from "@/server/usage-profile";
 import { parseMoneyToCents, MAX_CENTS } from "@/lib/money";
@@ -73,6 +73,12 @@ export async function createRecurringRule(
     .limit(1);
   if (!account) return { error: translateServer(locale, "Conta inválida.") };
   if (account.financeMode === "integracao") return { error: translateServer(locale, "Esta conta está integrada. Troque para modo manual antes de criar recorrências.") };
+
+  if (d.categoryId) {
+    const [category] = await db.select({ id: categories.id }).from(categories)
+      .where(and(eq(categories.id, d.categoryId), eq(categories.userId, userId))).limit(1);
+    if (!category) return { error: translateServer(locale, "Categoria inválida.") };
+  }
 
   const [startYear, startMonth] = d.startMonth.split("-").map(Number);
   const end = d.endMonth && /^\d{4}-\d{2}$/.test(d.endMonth) ? d.endMonth.split("-").map(Number) : null;

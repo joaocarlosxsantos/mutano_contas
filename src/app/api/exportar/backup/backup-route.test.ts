@@ -91,9 +91,16 @@ describe("API route /api/exportar/backup with reauthentication", () => {
     expect(body.error).toBe("Senha incorreta.");
   });
 
-  it("GET com token de exportação válido retorna 200 e arquivo de backup", async () => {
+  it("GET ignora token de exportação em query string", async () => {
     const token = issueExportToken("user-backup-route", 60_000);
     const req = new NextRequest(`http://localhost:3000/api/exportar/backup?token=${token}`);
+    const res = await GET(req);
+    expect(res.status).toBe(401);
+  });
+
+  it("GET com token de exportação no header retorna 200 e arquivo de backup", async () => {
+    const token = issueExportToken("user-backup-route", 60_000);
+    const req = new NextRequest("http://localhost:3000/api/exportar/backup", { headers: { "x-export-token": token } });
     const res = await GET(req);
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("application/json");

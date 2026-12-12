@@ -58,6 +58,12 @@ function refresh() {
   revalidatePath("/painel");
 }
 
+function isValidCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00.000Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 /**
  * Confere que a conta (e a categoria, se informada) pertencem mesmo a quem
  * está fazendo a gravação — sem isso, alguém poderia gravar um lançamento seu
@@ -105,6 +111,7 @@ export async function createTransaction(_prev: ActionState, formData: FormData):
   if (!parsed.success) return { error: translateServer(locale, parsed.error.issues[0]?.message ?? translateServer(locale, "Confira os campos.")) };
 
   const d = parsed.data;
+  if (!isValidCalendarDate(d.date)) return { error: translateServer(locale, "Informe uma data válida.") };
   const userExplicitCategory = Boolean(d.categoryId);
   let inferredTransfer = false;
   if (!d.categoryId) {
@@ -201,6 +208,7 @@ export async function updateTransaction(id: string, formData: FormData): Promise
   if (!parsed.success) return { error: translateServer(locale, parsed.error.issues[0]?.message ?? translateServer(locale, "Confira os campos.")) };
 
   const d = parsed.data;
+  if (!isValidCalendarDate(d.date)) return { error: translateServer(locale, "Informe uma data válida.") };
   const amountCents = Math.abs(parseMoneyToCents(d.amount));
   if (amountCents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
   if (amountCents <= 0) return { error: translateServer(locale, "O valor precisa ser maior que zero.") };
@@ -208,6 +216,7 @@ export async function updateTransaction(id: string, formData: FormData): Promise
   const check = await getAccountAndVerify(userId, d.accountId, d.categoryId || null);
   if (check.error || !check.account) return { error: check.error ?? translateServer(locale, "Conta inválida.") };
   const account = check.account;
+  if (account.financeMode === "integracao") return { error: translateServer(locale, "Esta conta recebe lançamentos automaticamente. Troque o modo em Configurações → Integração para lançar manualmente.") };
 
   const date = new Date(`${d.date}T12:00:00.000Z`);
 

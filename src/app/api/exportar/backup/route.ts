@@ -180,10 +180,7 @@ export async function GET(request: NextRequest) {
   if (!userId) {
     return Response.json({ error: "Não autenticado." }, { status: 401, headers: NO_STORE_HEADERS });
   }
-  const sp = request.nextUrl.searchParams;
-
   const token =
-    sp.get("token") ||
     request.headers.get("x-export-token") ||
     request.cookies.get("export-token")?.value;
 

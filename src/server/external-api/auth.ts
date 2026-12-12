@@ -15,7 +15,14 @@ const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
 export interface ExternalTokenPayload {
   uid: string;
   iat: number;
-  exp?: number;
+  exp: number;
+}
+
+const DEFAULT_TOKEN_TTL_SECONDS = 30 * 86_400;
+const MAX_TOKEN_TTL_SECONDS = 365 * 86_400;
+function validSecret(secret: string): boolean {
+  const normalized = secret.trim();
+  return normalized.length >= 32 && !/^(change-me|replace-with|your[-_]|troque-por|exemplo|example|placeholder)/i.test(normalized);
 }
 
 export function jsonExternal(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
@@ -35,7 +42,7 @@ export function internalErrorResponse(): Response {
 
 export function getExternalSigningSecret(): string | null {
   const secret = process.env.EXTERNAL_API_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
-  return secret ? secret : null;
+  return secret && validSecret(secret) ? secret : null;
 }
 
 export function timingSafeEqualStrings(a: string, b: string): boolean {
@@ -62,7 +69,7 @@ export function createExternalApiToken(
   }
 
   const secret = options?.secret?.trim() || getExternalSigningSecret();
-  if (!secret) {
+  if (!secret || !validSecret(secret)) {
     throw new Error("Defina EXTERNAL_API_SECRET ou AUTH_SECRET para assinar tokens.");
   }
 
@@ -70,9 +77,7 @@ export function createExternalApiToken(
   const payload: ExternalTokenPayload = {
     uid: trimmedUserId,
     iat,
-    ...(options?.expiresInSeconds && options.expiresInSeconds > 0
-      ? { exp: iat + Math.floor(options.expiresInSeconds) }
-      : {}),
+    exp: iat + Math.min(MAX_TOKEN_TTL_SECONDS, Math.max(1, Math.floor(options?.expiresInSeconds ?? DEFAULT_TOKEN_TTL_SECONDS))),
   };
 
   const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
@@ -110,10 +115,8 @@ export function verifySignedExternalToken(
   if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return null;
   const record = parsed as Record<string, unknown>;
   if (typeof record.uid !== "string" || !record.uid.trim() || record.uid.length > 64) return null;
-  if (record.exp !== undefined) {
-    if (typeof record.exp !== "number" || !Number.isFinite(record.exp) || record.exp <= nowSeconds) {
-      return null;
-    }
+  if (typeof record.exp !== "number" || !Number.isFinite(record.exp) || record.exp <= nowSeconds) {
+    return null;
   }
 
   return record.uid;

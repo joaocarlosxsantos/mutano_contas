@@ -42,16 +42,25 @@ export function BackupButton() {
         return;
       }
 
-      // Token temporário válido por 5 minutos: dispara o download nativo do arquivo
+      // Token temporário via header, evitando exposição em URL, histórico e logs.
       setIsOpen(false);
       setPassword("");
-      const downloadUrl = `/api/exportar/backup?token=${encodeURIComponent(res.token)}`;
+      const response = await fetch("/api/exportar/backup", { headers: { "x-export-token": res.token } });
+      if (!response.ok) {
+        setError(translatePlanning(locale, "Não foi possível baixar o backup."));
+        setIsOpen(true);
+        return;
+      }
+      const blob = await response.blob();
+      const downloadUrl = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = downloadUrl;
+      link.download = "mutano-contas-backup.json";
       link.setAttribute("download", "");
       document.body.appendChild(link);
       link.click();
       document.body.removeChild(link);
+      URL.revokeObjectURL(downloadUrl);
     });
   }
 

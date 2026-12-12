@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { siteChatOwnerExists } from "@/server/telegram/site-chat";
+import { checkRateLimit } from "@/lib/rate-limit";
 import {
   createExternalApiToken,
   EXTERNAL_API_HEADERS,
@@ -22,21 +23,24 @@ export async function POST(request: Request) {
 
     const origin = request.headers.get("origin");
     const requestOrigin = new URL(request.url).origin;
-    if ((origin && origin !== requestOrigin) || request.headers.get("sec-fetch-site") === "cross-site") {
+    if (origin !== requestOrigin || request.headers.get("sec-fetch-site") === "cross-site") {
       return jsonExternal({ error: "invalid_origin" }, 403);
     }
+
+    if (!checkRateLimit(`ext-token:${userId}`, 10).allowed) return jsonExternal({ error: "rate_limited" }, 429);
 
     if (!getExternalSigningSecret()) {
       return jsonExternal({ error: "external_api_secret_not_configured" }, 503);
     }
 
-    let expiresInSeconds: number | undefined;
+    let expiresInSeconds = 30 * 86_400;
     const contentType = request.headers.get("content-type")?.split(";")[0]?.trim().toLowerCase();
     if (contentType === "application/json") {
       try {
         const body = (await request.json()) as { expiresInDays?: unknown };
-        if (typeof body?.expiresInDays === "number" && Number.isFinite(body.expiresInDays) && body.expiresInDays > 0) {
-          expiresInSeconds = Math.min(365, Math.floor(body.expiresInDays)) * 86_400;
+        if (body?.expiresInDays !== undefined) {
+          if (typeof body.expiresInDays !== "number" || !Number.isInteger(body.expiresInDays) || body.expiresInDays < 1 || body.expiresInDays > 365) return jsonExternal({ error: "invalid_expiration" }, 400);
+          expiresInSeconds = body.expiresInDays * 86_400;
         }
       } catch {
         return jsonExternal({ error: "invalid_json" }, 400);
@@ -44,9 +48,7 @@ export async function POST(request: Request) {
     }
 
     const token = createExternalApiToken(userId, { expiresInSeconds });
-    const expiresAt = expiresInSeconds
-      ? new Date(Date.now() + expiresInSeconds * 1000).toISOString()
-      : null;
+    const expiresAt = new Date(Date.now() + expiresInSeconds * 1000).toISOString();
 
     return Response.json(
       { token, tokenType: "Bearer", expiresAt },
