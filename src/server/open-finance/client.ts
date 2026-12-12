@@ -61,7 +61,8 @@ async function request(path: string, apiKey?: string, body?: unknown, signal?: A
         continue;
       }
       const endpoint = safeEndpoint(path);
-      console.error("Pluggy HTTP error", { status, code: safe.code, endpoint, message: safe.message });
+      // O corpo do provedor é texto livre e pode conter dados privados; não o registre.
+      console.error("Pluggy HTTP error", { status, endpoint });
       throw new PluggyHttpError(status, safe.code, safe.message, endpoint);
     } catch (error) {
       if (signal?.aborted) throw error;

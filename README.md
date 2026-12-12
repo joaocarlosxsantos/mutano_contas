@@ -59,7 +59,7 @@ O aplicativo se molda ao estilo de controle do usuário:
 - **`manual`:** Gestão estritamente manual e via arquivos, sem abas de Open Finance.
 
 ### 11. Bot do Telegram Integrado
-- **Comandos Rápidos:** `/saldo`, `/cartao`, `/previsao`, `/hoje`, `/resumo`, `/pausar`, `/desvincular` e `/ajuda`.
+- **Comandos Rápidos:** `/saldo`, `/cartao`, `/previsao`, `/hoje`, `/resumo`, `/relatorio`, `/avisos`, `/desfazer`, `/pausar` e `/ajuda`. O vínculo é gerado em Configurações; desconexão é feita no app.
 - **Alertas Proativos:** Notificações de faturas próximas de vencer (3d, 1d e hoje), contas a pagar vencendo, orçamentos atingindo 80%/100% e alerta preventivo de saldo negativo.
 - **Inteligência Artificial:** Respostas em linguagem natural para dúvidas financeiras com suporte a Google Gemini ou Claude (Anthropic).
 - **Sem Spam:** Janela de silêncio obrigatória (08h às 21h no horário de Brasília) e deduplicação atômica de envios.
@@ -68,7 +68,7 @@ O aplicativo se molda ao estilo de controle do usuário:
 ### 12. PWA (Progressive Web App) & Exportações
 - **Instalação Nativa:** Suporte a PWA para Android, iOS e Desktop com `manifest.webmanifest` e banner guiado de instalação.
 - **Modo Offline:** Service Worker (`public/sw.js`) com cache de ativos e página estática de contingência (`public/offline.html`).
-- **Exportação de Dados:** Backup completo da conta em JSON, exportação de transações em CSV/Excel e emissão de relatório consolidado em PDF.
+- **Exportação de Dados:** backup JSON em `/api/exportar/backup` e lançamentos em CSV em `/api/exportar/lancamentos`.
 
 ---
 
@@ -81,7 +81,7 @@ O aplicativo se molda ao estilo de controle do usuário:
 | **Banco de Dados** | PostgreSQL ([Neon](https://neon.tech/), Supabase ou Docker), [Drizzle ORM](https://orm.drizzle.team/) |
 | **Autenticação & Criptografia** | [Auth.js v5](https://authjs.dev/) (sessão JWT, `bcryptjs`), Cifra `AES-256-GCM` com AAD |
 | **Validação & Parsing** | [Zod 4](https://zod.dev/), [PapaParse](https://www.papaparse.com/), [Date-fns](https://date-fns.org/) |
-| **Relatórios & Arquivos** | [PDFKit](https://pdfkit.org/), [ExcelJS](https://github.com/exceljs/exceljs) |
+| **Relatórios & Arquivos** | JSON e CSV nativos |
 | **Testes de Unidade** | [Vitest](https://vitest.dev/) (mais de 590 testes cobrindo todas as regras de negócio) |
 
 Consulte o documento completo de arquitetura em [docs/arquitetura.md](docs/arquitetura.md).
@@ -123,6 +123,9 @@ Edite o arquivo `.env`. Nenhuma variável exige segredos pré-existentes para in
 | `AI_PROVIDER` | Não | Provedor de IA para o bot (`gemini` ou `anthropic`). |
 | `GEMINI_API_KEY` | Não | Chave da API Google Gemini para perguntas em linguagem natural. |
 | `ANTHROPIC_API_KEY` | Não | Chave da API Anthropic Claude. |
+| `CATEGORIZATION_AI_ENABLED` | Não | Habilita categorização com IA quando definido como `true` e há provedor e chave configurados. |
+| `EXTERNAL_API_SECRET` | Não | Segredo HMAC para autenticação da API externa/MCP. |
+| `EXTERNAL_API_TOKEN` | Não | Token estático alternativo para autenticação da API externa/MCP. |
 
 ### 3. Banco de Dados Local (Docker)
 Para subir uma instância local do PostgreSQL:
@@ -182,8 +185,8 @@ O projeto está otimizado para deploy na **Vercel** com banco PostgreSQL gerenci
    DIRECT_URL="sua-url-neon-direta" npm run db:migrate
    ```
 4. Os cron jobs configurados em `vercel.json` serão agendados automaticamente pela Vercel:
-   - `/api/cron/insights` (08h, 14h, 20h horário de Brasília)
-   - `/api/cron/insights/monthly` (dia 1º às 08h)
+   - `/api/cron/insights` às 17:00 e 23:00 UTC (14h e 20h em São Paulo)
+   - `/api/cron/insights/monthly` no dia 1º às 11:10 UTC (08:10 em São Paulo)
 5. Para ativar o bot do Telegram em produção, registre o webhook na API do Telegram conforme orientado em [docs/bot-telegram.md](docs/bot-telegram.md).
 
 ---

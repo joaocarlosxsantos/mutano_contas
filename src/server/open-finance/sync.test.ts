@@ -150,4 +150,13 @@ describe("núcleo de sync comum ao botão, painel e Telegram", () => {
     expect(SYNC_STALE_LOCK_MS).toBe(1_200_000);
     expect(query.params).toContain(new Date(Date.now() - SYNC_STALE_LOCK_MS).toISOString());
   });
+  it("auto-sync pula item UPDATING sem marcar erro", async () => {
+    mocks.itemStatus.mockResolvedValue({ status: "UPDATING", executionStatus: "PROCESSING" });
+    const result = await syncOpenFinanceForUser("owner", id, "auto");
+    expect(result).toMatchObject({ skipped: true, status: "UPDATING", imported: 0, accounts: [{ accountName: "Test" }] });
+    expect(mocks.update.mock.calls).toHaveLength(2);
+    expect(mocks.auth).toHaveBeenCalledOnce();
+    expect(mocks.remote).not.toHaveBeenCalled();
+    expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+  });
 });
