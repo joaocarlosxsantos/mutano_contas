@@ -59,6 +59,8 @@ import { ForecastCard } from "./forecast-card";
 import { DailyBudgetCard } from "./daily-budget-card";
 import { OverviewKpis } from "./overview-kpis";
 import { MoneyInMotionCard } from "./money-in-motion-card";
+import { ValueGainedCard } from "./value-gained-card";
+import { computePerceivedValue } from "@/lib/perceived-value";
 
 async function resolveLocale(): Promise<Locale> {
   try {
@@ -153,6 +155,28 @@ export default async function DashboardPage({
   });
 
   const hasData = summary.incomeCents > 0 || summary.expenseCents > 0 || cardBreakdown.length > 0;
+
+  const previousMonthPoint = series.length >= 2 ? series[series.length - 2] : undefined;
+  const previousMonthExpenseCents =
+    previousMonthPoint && (previousMonthPoint.saiu > 0 || previousMonthPoint.entrou > 0)
+      ? previousMonthPoint.saiu
+      : null;
+  const budgetedRows = (budget.rows ?? []).filter((r) => r.limitCents !== null);
+  const budgetsTotal = budgetedRows.length;
+  const budgetsWithinLimit = budgetedRows.filter((r) => r.status !== "estourou").length;
+  const recurringCount = (recurring.rules ?? []).filter((r) => r.active && r.kind === "EXPENSE").length;
+
+  const perceivedValue = hasData
+    ? computePerceivedValue({
+        currentMonthExpenseCents: summary.expenseCents,
+        previousMonthExpenseCents,
+        budgetsWithinLimit,
+        budgetsTotal,
+        recurringCount,
+        emergencySavedCents: emergencySaved,
+        emergencyTargetCents: emergencyTarget,
+      })
+    : null;
 
   const calendar = forecastCalendar(ref, now);
   const isCurrentMonth = calendar.period === "current";
@@ -282,6 +306,10 @@ export default async function DashboardPage({
           paidBillsCount={paidBillsCount}
           pendingBillsCount={pendingBillsCount}
         />
+
+        {hasData && perceivedValue?.hasHighlights ? (
+          <ValueGainedCard summary={perceivedValue} locale={locale} />
+        ) : null}
 
         {/* Gráficos principais imediatamente abaixo dos números */}
         {hasData ? (
