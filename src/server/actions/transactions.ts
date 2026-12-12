@@ -15,7 +15,8 @@ import { createId } from "@/lib/id";
 import { transferLegs } from "@/lib/transfers";
 import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { insertInstallments } from "@/server/installments";
-import { learnCategoryRule, findLearnedCategory } from "@/server/categorization/learning";
+import { learnCategoryRule, loadUserRulesMap } from "@/server/categorization/learning";
+import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
 import {
   safeDescriptionSchema,
   safeNotesSchema,
@@ -105,12 +106,19 @@ export async function createTransaction(_prev: ActionState, formData: FormData):
 
   const d = parsed.data;
   const userExplicitCategory = Boolean(d.categoryId);
+  let inferredTransfer = false;
   if (!d.categoryId) {
-    const learned = await findLearnedCategory(db, { userId, description: d.description, kind: d.kind });
-    if (learned) {
-      d.categoryId = learned.categoryId;
-      if (!d.nature && learned.nature) d.nature = learned.nature;
-    }
+    const [categoryRows, rules, ownAccounts] = await Promise.all([
+      db.select({ id: categories.id, name: categories.name, kind: categories.kind, nature: categories.nature, keywords: categories.keywords }).from(categories).where(and(eq(categories.userId, userId), eq(categories.archived, false))),
+      loadUserRulesMap(db, userId),
+      db.select({ name: accounts.name }).from(accounts).where(and(eq(accounts.userId, userId), eq(accounts.archived, false))),
+    ]);
+    const categoryOptions: CategorizationCategory[] = categoryRows;
+    const userRuleIds = new Map([...rules].map(([pattern, rule]) => [pattern, rule.categoryId]));
+    const result = categorizeDeterministic({ description: d.description, kind: d.kind }, categoryOptions, userRuleIds, ownAccounts.map((row) => row.name));
+    d.categoryId = result.categoryId ?? undefined;
+    if (result.nature) d.nature = result.nature;
+    inferredTransfer = result.isTransfer;
   }
 
   const amountCents = Math.abs(parseMoneyToCents(d.amount));
@@ -168,6 +176,7 @@ export async function createTransaction(_prev: ActionState, formData: FormData):
     description: d.description,
     amountCents,
     kind: d.kind,
+    isTransfer: inferredTransfer,
     nature: d.kind === "INCOME" ? "VARIABLE" : d.nature,
     notes: d.notes || null,
     invoiceRef,

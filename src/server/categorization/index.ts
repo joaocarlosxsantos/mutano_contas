@@ -3,6 +3,7 @@ import { matchMcc, matchMerchant } from "./catalog";
 import { normalizeDescription } from "./normalize";
 import { disabledCategorizerProvider, MIN_PROVIDER_CONFIDENCE, type CategorizerProvider } from "./provider";
 import { isInvestmentTransferDescription } from "./investment-rules";
+import { matchLearnedRuleWithSimilarity, type LearnedRuleRecord } from "./learning";
 
 export type CategorizationCategory = { id: string; name: string; kind: CategoryKind; nature: ExpenseNature; keywords: readonly string[] };
 export type CategoryKey = "salary" | "extra_income" | "investment_income" | "housing" | "home_bills" | "education" | "health" | "subscriptions" | "fixed_transport" | "debt" | "groceries" | "dining" | "transport" | "leisure" | "shopping" | "personal_care" | "other";
@@ -35,10 +36,14 @@ function categoryByName(categories: readonly CategorizationCategory[], name: str
 }
 
 function categoryByKeyword(categories: readonly CategorizationCategory[], description: string, kind: CategoryKind): CategorizationCategory | null {
+  const hasKeyword = (keyword: string) => {
+    const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
+    return new RegExp(`(?:^|\\b)${escaped}(?:$|\\b)`).test(description);
+  };
   const match = categories
     .filter((category) => category.kind === kind)
     .flatMap((category) => category.keywords.map((keyword) => ({ category, keyword: fold(keyword) })))
-    .filter(({ keyword }) => keyword.length > 1 && description.includes(keyword))
+    .filter(({ keyword }) => keyword.length > 1 && hasKeyword(keyword))
     .sort((a, b) => b.keyword.length - a.keyword.length)[0];
   return match?.category ?? null;
 }
@@ -102,8 +107,13 @@ export function categorizeDeterministic(
   }
   const cardPayment = cardPaymentMatches(input.description, input.operationType);
   if (cardPayment) return { normalizedKey: normalized.key, categoryId: null, nature: null, isTransfer: false, suggestIsCardPayment: true, layer: "rule" };
-  const historyId = userRules.get(normalized.key);
-  const historyCategory = historyId ? categories.find((category) => category.id === historyId && category.kind === input.kind) : null;
+  const historyIndex = new Map<string, LearnedRuleRecord>();
+  for (const [pattern, categoryId] of userRules) {
+    const learned = categories.find((category) => category.id === categoryId);
+    if (learned) historyIndex.set(pattern, { normalizedPattern: pattern, categoryId, kind: learned.kind, nature: learned.nature });
+  }
+  const learnedMatch = matchLearnedRuleWithSimilarity(input.description, input.kind, historyIndex);
+  const historyCategory = learnedMatch ? categories.find((category) => category.id === learnedMatch.categoryId && category.kind === input.kind) : null;
   if (historyCategory) return { normalizedKey: normalized.key, categoryId: historyCategory.id, nature: historyCategory.nature, isTransfer: false, suggestIsCardPayment: false, layer: "user" };
   const rule = exactRule(input, categories);
   if (rule) return { normalizedKey: normalized.key, categoryId: rule.id, nature: rule.nature, isTransfer: false, suggestIsCardPayment: false, layer: "rule" };
@@ -149,9 +159,9 @@ export async function categorizeBatch(
     pending.push({ key, ...item });
   }
   if (pending.length) {
-    const suggestions = await provider.categorize(pending.map((item) => item.description));
+    const suggestions = await provider.categorize(pending.slice(0, 25).map((item) => item.description));
     if (suggestions) {
-      pending.forEach((item, position) => {
+      pending.slice(0, 25).forEach((item, position) => {
         const suggestion = suggestions[position];
         if (!suggestion || suggestion.confidence < MIN_PROVIDER_CONFIDENCE) return;
         const canonical = providerKey(suggestion.categoryKey);

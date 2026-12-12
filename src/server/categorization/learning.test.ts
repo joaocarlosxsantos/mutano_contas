@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeDescription } from "./normalize";
-import { matchLearnedRule, buildRulesLookupMap } from "./learning";
+import { matchLearnedRule, matchLearnedRuleWithSimilarity, buildRulesLookupMap } from "./learning";
 
 describe("Categorization learning logic", () => {
   it("normalizes descriptions consistently for rule learning", () => {
@@ -57,5 +57,15 @@ describe("Categorization learning logic", () => {
     const rulesMap = buildRulesLookupMap([]);
     const match = matchLearnedRule("SUPERMERCADO DESCONHECIDO", "EXPENSE", rulesMap);
     expect(match).toBeNull();
+  });
+
+  it("matches cleaned cross-rail merchant keys and checks category kind", () => {
+    const rules = buildRulesLookupMap([
+      { normalizedPattern: "UBER", categoryId: "transport", kind: "EXPENSE", nature: "VARIABLE" },
+      { normalizedPattern: "PADARIA CENTRAL", categoryId: "food", kind: "EXPENSE", nature: "VARIABLE" },
+    ]);
+    expect(matchLearnedRuleWithSimilarity("UBER *TRIP HELP.UBER.COM 9921", "EXPENSE", rules)?.categoryId).toBe("transport");
+    expect(matchLearnedRuleWithSimilarity("PIX ENVIADO PADARIA CENTRAL FILIAL 2", "EXPENSE", rules)?.categoryId).toBe("food");
+    expect(matchLearnedRuleWithSimilarity("UBER *TRIP", "INCOME", rules)).toBeNull();
   });
 });
