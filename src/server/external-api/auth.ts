@@ -22,7 +22,7 @@ const DEFAULT_TOKEN_TTL_SECONDS = 30 * 86_400;
 const MAX_TOKEN_TTL_SECONDS = 365 * 86_400;
 function validSecret(secret: string): boolean {
   const normalized = secret.trim();
-  return normalized.length >= 32 && !/^(change-me|replace-with|your[-_])/i.test(normalized);
+  return normalized.length >= 32 && !/^(change-me|replace-with|your[-_]|troque-por|exemplo|example|placeholder)/i.test(normalized);
 }
 
 export function jsonExternal(data: unknown, status = 200, extraHeaders?: Record<string, string>): Response {

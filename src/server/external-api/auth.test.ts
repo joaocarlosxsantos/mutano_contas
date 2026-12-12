@@ -68,6 +68,7 @@ describe("external-api auth", () => {
   it("rejects weak and placeholder signing secrets", () => {
     expect(() => createExternalApiToken("user_123", { secret: "change-me" })).toThrow();
     expect(() => createExternalApiToken("user_123", { secret: "replace-with-secret-long-enough-to-pass" })).toThrow();
+    expect(() => createExternalApiToken("user_123", { secret: "troque-por-uma-chave-aleatoria-de-32-bytes" })).toThrow();
     expect(() => createExternalApiToken("user_123", { secret: "short-secret" })).toThrow();
   });
 
