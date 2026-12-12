@@ -29,45 +29,69 @@ export function ForecastCard({ forecast, monthName, className, locale = "pt-BR" 
   ];
 
   return (
-    <Card className={`min-w-0 ${className ?? ""}`}>
-      <CardHeader title={title} subtitle={past
-        ? `${dict["Entradas e saídas realizadas em "]}${monthName}.`
-        : current ? `${dict["Resultado de caixa estimado para "]}${monthName}.`
-        : `${dict["Entradas e saídas previstas para "]}${monthName}${dict[", sem estimativa por média."]}`} />
+    <Card className={`flex h-full min-w-0 flex-col justify-between ${className ?? ""}`}>
+      <div title={!past ? dict["A receber considera a renda mensal cadastrada ainda não recebida e as entradas previstas, sem duplicar valores. Resultado do mês, sem saldo inicial das contas."] : undefined}>
+        <CardHeader
+          title={title}
+          subtitle={
+            past
+              ? `${dict["Entradas e saídas realizadas em "]}${monthName}.`
+              : current
+                ? `${dict["Resultado de caixa estimado para "]}${monthName}.`
+                : `${dict["Entradas e saídas previstas para "]}${monthName}${dict[", sem estimativa por média."]}`
+          }
+        />
 
-      {!forecast.hasData ? (
-        <p className="text-sm text-[var(--text-muted)]">
-          {past ? dict["Sem movimentações realizadas neste mês. Nenhum resultado estimado."] : dict["Sem movimentações ou recorrências previstas neste mês. Nenhum resultado estimado."]}
-        </p>
-      ) : (
-        <>
-          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-            {cells.map(cell => <div key={cell.label} className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-              <p className="text-xs font-medium text-[var(--text-muted)]">{cell.label}</p>
-              <div className="mt-1.5"><Money cents={cell.cents} size="md" className="text-base font-semibold" /></div>
-            </div>)}
-            {current && <div className="min-w-0 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3">
-              <p className="text-xs font-medium text-[var(--text-muted)]">{dict["A receber / a pagar"]}</p>
-              <div className="mt-1.5 space-y-1 text-sm">
-                <p>+ {formatCents(forecast.receivableCents, locale)}</p>
-                <p>− {formatCents(forecast.payableCents, locale)}</p>
+        {!forecast.hasData ? (
+          <p className="text-sm text-[var(--text-muted)]">
+            {past
+              ? dict["Sem movimentações realizadas neste mês. Nenhum resultado estimado."]
+              : dict["Sem movimentações ou recorrências previstas neste mês. Nenhum resultado estimado."]}
+          </p>
+        ) : (
+          <div className="space-y-4">
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-[var(--text-muted)]">
+                {past ? dict["Resultado realizado"] : current ? dict["Resultado estimado"] : dict["Resultado previsto"]}
+              </p>
+              <div className="mt-1">
+                <Money
+                  cents={forecast.projectedBalanceCents}
+                  tone={isNegative ? "out" : undefined}
+                  size="lg"
+                  className="text-2xl font-semibold"
+                />
               </div>
-            </div>}
-            <div className={`min-w-0 rounded-xl border p-3 ${isNegative
-              ? "border-[var(--color-money-out)]/30 bg-[var(--color-money-out)]/5"
-              : "border-[var(--border)] bg-[var(--surface)]"}`}>
-              <p className="text-xs font-medium text-[var(--text-muted)]">{past ? dict["Resultado realizado"] : current ? dict["Resultado estimado"] : dict["Resultado previsto"]}</p>
-              <div className="mt-1.5"><Money cents={forecast.projectedBalanceCents} tone={isNegative ? "out" : undefined} size="md" className="text-base font-semibold" /></div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 rounded-[var(--radius-sm)] bg-[var(--surface-2)]/60 p-3 sm:grid-cols-2 sm:gap-4">
+              {cells.map((cell) => (
+                <div key={cell.label} className="min-w-0">
+                  <p className="text-xs font-medium text-[var(--text-muted)]">{cell.label}</p>
+                  <div className="mt-0.5">
+                    <Money cents={cell.cents} size="sm" className="font-semibold" />
+                  </div>
+                </div>
+              ))}
+              {current && (
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-[var(--text-muted)]">{dict["A receber / a pagar"]}</p>
+                  <div className="tnum mt-0.5 flex flex-wrap gap-x-3 text-xs font-medium">
+                    <span className="text-[var(--text-in)]">+ {formatCents(forecast.receivableCents, locale)}</span>
+                    <span className="text-[var(--text-out)]">− {formatCents(forecast.payableCents, locale)}</span>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
-          {current && <p className="mt-3 text-xs text-[var(--text-muted)]">
-            {forecast.daysRemaining} {forecast.daysRemaining === 1 ? dict["dia restante"] : dict["dias restantes"]} · {dict["Ritmo variável:"]} {formatCents(forecast.dailyAvgCents, locale)}{dict["/dia."]}
-            {" "}{dict["Gastos adicionais estimados:"]} {formatCents(forecast.additionalExpenseCents, locale)}.
-          </p>}
-          {!past && <p className="mt-2 text-xs text-[var(--text-muted)]">
-            {dict["A receber considera a renda mensal cadastrada ainda não recebida e as entradas previstas, sem duplicar valores. Resultado do mês, sem saldo inicial das contas."]}
-          </p>}
-        </>
+        )}
+      </div>
+
+      {forecast.hasData && current && (
+        <p className="tnum mt-4 border-t border-[var(--border)] pt-3 text-xs text-[var(--text-muted)]">
+          {forecast.daysRemaining} {forecast.daysRemaining === 1 ? dict["dia restante"] : dict["dias restantes"]} · {dict["Ritmo:"]}{" "}
+          {formatCents(forecast.dailyAvgCents, locale)}{dict["/dia"]}
+        </p>
       )}
     </Card>
   );

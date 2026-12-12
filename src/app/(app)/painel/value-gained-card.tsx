@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { AlertCircle, PiggyBank, Repeat, Sparkles, Target, TrendingDown, TrendingUp } from "lucide-react";
-import { Card, CardHeader } from "@/components/ui/card";
+import { Card } from "@/components/ui/card";
 import type { Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import { formatCents } from "@/lib/money";
@@ -68,12 +68,9 @@ function highlightMeta(highlight: PerceivedValueHighlight, locale: Locale, dict:
 }
 
 const toneClasses: Record<PerceivedValueHighlight["tone"], string> = {
-  positive:
-    "border-emerald-200/80 bg-emerald-50/60 text-emerald-900 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-200",
-  attention:
-    "border-amber-200/80 bg-amber-50/60 text-amber-900 dark:border-amber-500/25 dark:bg-amber-500/10 dark:text-amber-200",
-  neutral:
-    "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text)]",
+  positive: "bg-[var(--in-soft)] text-[var(--text-in)]",
+  attention: "bg-[var(--warn-soft)] text-[var(--text-warn)]",
+  neutral: "bg-transparent text-[var(--text)]",
 };
 
 const iconToneClasses: Record<PerceivedValueHighlight["tone"], string> = {
@@ -97,18 +94,15 @@ export function ValueGainedCard({
 
   return (
     <section className={cn("mt-4 min-w-0", className)} aria-label={dict["Valor ganho com o Mutano Contas"]}>
-      <Card className="min-w-0">
-        <CardHeader
-          title={
-            <span className="inline-flex items-center gap-2">
-              <Sparkles className="size-4 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
-              <span>{dict["Valor ganho com o Mutano Contas"]}</span>
-            </span>
-          }
-          subtitle={dict["Ganhos objetivos calculados apenas com seus dados reais do período."]}
-        />
+      <Card className="min-w-0 p-0 overflow-hidden">
+        <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5 sm:px-5">
+          <span className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]">
+            <Sparkles className="size-3.5 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
+            <span>{dict["Valor ganho com o Mutano Contas"]}</span>
+          </span>
+        </div>
 
-        <div className="grid min-w-0 grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid min-w-0 grid-cols-1 divide-y divide-[var(--border)] sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4">
           {summary.highlights.map((highlight) => {
             const meta = highlightMeta(highlight, locale, dict);
             const Icon = meta.icon;
@@ -117,7 +111,7 @@ export function ValueGainedCard({
                 key={highlight.id}
                 href={meta.href}
                 className={cn(
-                  "flex min-w-0 flex-col justify-between gap-1.5 rounded-[var(--radius)] border p-3 transition-colors hover:border-[var(--line-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)]",
+                  "flex min-h-11 min-w-0 flex-col justify-between gap-1 px-4 py-3 transition-colors hover:bg-[var(--surface-2)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--acento)]",
                   toneClasses[highlight.tone],
                 )}
               >

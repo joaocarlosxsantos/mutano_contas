@@ -49,7 +49,7 @@ export function HealthCard({
           className="tnum font-mono text-2xl font-semibold tracking-tight"
           style={{ color: textColor }}
         >
-          {health.score}
+          {health.score}/100
         </span>
       </div>
 
@@ -60,38 +60,18 @@ export function HealthCard({
           return (
             <li key={part.label}>
               <div className="mb-1 flex items-baseline justify-between gap-3 text-xs">
-                {isReserve ? (
-                  <a
-                    href="#reserva-emergencia"
-                    className="font-medium text-[var(--text-brand)] hover:underline"
-                  >
-                    {displayLabel}
-                  </a>
-                ) : (
-                  <span className="font-medium text-[var(--text)]">{displayLabel}</span>
-                )}
+                <span className="font-medium text-[var(--text)]">{displayLabel}</span>
                 <span className="tnum font-mono text-[var(--text-muted)] text-xs">
                   {part.score}/{part.max}
                 </span>
               </div>
-              {isReserve ? (
-                <p className="text-xs text-[var(--text-muted)] leading-snug">
-                  {part.score} {dict["de "]}{part.max} {dict["pts. Detalhes em "]}{" "}
-                  <a href="#reserva-emergencia" className="font-medium text-[var(--text-brand)] underline">
-                    {dict["Reserva de emergência"]}
-                  </a>.
-                </p>
-              ) : (
-                <>
-                  <Progress
-                    label={displayLabel}
-                    value={(part.score / part.max) * 100}
-                    color={color}
-                    height={4}
-                  />
-                  <p className="mt-1 text-xs text-[var(--text-muted)] leading-snug">{translateServer(locale, part.hint)}</p>
-                </>
-              )}
+              <Progress
+                label={displayLabel}
+                value={(part.score / part.max) * 100}
+                color={color}
+                height={4}
+              />
+              <p className="mt-1 text-xs text-[var(--text-muted)] leading-snug">{translateServer(locale, part.hint)}</p>
             </li>
           );
         })}
