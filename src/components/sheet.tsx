@@ -238,7 +238,7 @@ export function Sheet({
         data-sheet-panel
         style={{ backdropFilter: "blur(20px) saturate(140%)" }}
         className={cn(
-          "glass t-modal relative flex w-full min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)]",
+          "glass relative flex w-full min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)]",
           maxWidthClasses[maxWidth] ?? "max-w-lg",
           // Mobile: bottom sheet com altura até 90% da viewport e cantos superiores arredondados
           "max-h-[90%] rounded-t-2xl pb-[max(12px,env(safe-area-inset-bottom))]",
