@@ -26,9 +26,9 @@ export function LogoutButton() {
   return <div className="mt-6 border-t border-[var(--line)] pt-4 pb-8">
     {confirming ? <div className="space-y-3" role="group" aria-label={t("Confirmar saída")}>
       <p className="px-3 text-sm">{t("Sair da sua conta?")}</p>
-      <div className="flex flex-wrap gap-2 px-3">
-        <Button type="button" variant="outline" onClick={() => setConfirming(false)}>{t("Cancelar")}</Button>
-        <form action={logout}><Button type="submit">{t("Sim, sair")}</Button></form>
+      <div className="grid grid-cols-2 gap-2 px-3">
+        <Button type="button" size="sm" variant="outline" onClick={() => setConfirming(false)}>{t("Cancelar")}</Button>
+        <form action={logout} className="min-w-0"><Button type="submit" size="sm" className="w-full px-2">{t("Sim, sair")}</Button></form>
       </div>
     </div> : <button type="button" onClick={() => setConfirming(true)} className="flex min-h-11 w-full cursor-pointer items-center gap-3 rounded-xl px-3 text-sm text-[var(--text-muted)] hover:bg-[var(--surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]">
       <LogOut aria-hidden="true" className="size-5" />{t("Sair")}</button>}

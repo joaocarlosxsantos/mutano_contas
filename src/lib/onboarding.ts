@@ -80,10 +80,11 @@ export function getOnboardingTour(profile: UsageProfile, locale: Locale = "pt-BR
 }
 
 export type OnboardingLocalEvent = { type: "skip" | "resume-step"; stepId: OnboardingStepId }
-  | { type: "tour-start" | "tour-resume" | "tour-pause" | "tour-complete" | "tour-dismiss" }
+  | { type: "tour-start" | "tour-resume" | "tour-pause" | "tour-complete" | "tour-dismiss" | "onboarding-reset" }
   | { type: "tour-go"; stopId: TourStopId };
 export function transitionOnboardingLocalState(input: OnboardingLocalState, event: OnboardingLocalEvent, profile: UsageProfile, locale: Locale = "pt-BR"): OnboardingLocalState {
   const state = parseOnboardingLocalState(input);
+  if (event.type === "onboarding-reset") return { ...emptyOnboardingLocalState(), tour: { status: "active", stopId: null } };
   if (event.type === "skip" || event.type === "resume-step") {
     if (!skippable.includes(event.stepId)) return state;
     return { ...state, skippedSteps: event.type === "skip" ? [...new Set([...state.skippedSteps, event.stepId])] : state.skippedSteps.filter(id => id !== event.stepId) };
