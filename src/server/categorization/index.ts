@@ -182,4 +182,4 @@ export async function categorizeBatch(
 }
 
 export { normalizeDescription } from "./normalize";
-export { disabledCategorizerProvider, MIN_PROVIDER_CONFIDENCE, readFutureProviderConfig, type CategorizerProvider } from "./provider";
+export { disabledCategorizerProvider, getCategorizerProvider, MIN_PROVIDER_CONFIDENCE, readFutureProviderConfig, type CategorizerProvider } from "./provider";

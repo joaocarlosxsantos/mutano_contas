@@ -1,6 +1,6 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { normalizeDescription } from "./normalize";
-import { matchLearnedRule, matchLearnedRuleWithSimilarity, buildRulesLookupMap } from "./learning";
+import { matchLearnedRule, matchLearnedRuleWithSimilarity, buildRulesLookupMap, learnCategoryRule } from "./learning";
 
 describe("Categorization learning logic", () => {
   it("normalizes descriptions consistently for rule learning", () => {
@@ -67,5 +67,37 @@ describe("Categorization learning logic", () => {
     expect(matchLearnedRuleWithSimilarity("UBER *TRIP HELP.UBER.COM 9921", "EXPENSE", rules)?.categoryId).toBe("transport");
     expect(matchLearnedRuleWithSimilarity("PIX ENVIADO PADARIA CENTRAL FILIAL 2", "EXPENSE", rules)?.categoryId).toBe("food");
     expect(matchLearnedRuleWithSimilarity("UBER *TRIP", "INCOME", rules)).toBeNull();
+  });
+
+  it("preserva regra consolidada na primeira exceção e troca após a segunda confirmação", async () => {
+    let history: Array<{ description: string }> = [{ description: "PIX PADARIA CENTRAL" }];
+    const update = vi.fn();
+    let selectCount = 0;
+    const db = {
+      select: () => {
+        const currentSelect = ++selectCount;
+        const query = {
+          from() { return query; },
+          where() { return query; },
+          limit: async () => currentSelect === 1
+            ? [{ id: "cat_new" }]
+            : [{ categoryId: "cat_old", matchCount: 5 }],
+          then(resolve: (rows: unknown[]) => unknown) {
+            return Promise.resolve(history).then(resolve);
+          },
+        };
+        return query;
+      },
+      insert: () => ({ values: () => ({ onConflictDoUpdate: update }) }),
+    } as never;
+
+    await learnCategoryRule(db, { userId: "user", description: "PIX PADARIA CENTRAL", categoryId: "cat_new" });
+    expect(update).not.toHaveBeenCalled();
+
+    history = [...history, { description: "PIX PADARIA CENTRAL" }];
+    await learnCategoryRule(db, { userId: "user", description: "PIX PADARIA CENTRAL", categoryId: "cat_new" });
+    expect(update).toHaveBeenCalledWith(expect.objectContaining({
+      set: expect.objectContaining({ categoryId: "cat_new", source: "USER", matchCount: 2 }),
+    }));
   });
 });

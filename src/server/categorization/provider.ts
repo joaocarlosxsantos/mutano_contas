@@ -69,3 +69,7 @@ export function createEnvironmentCategorizerProvider(env: NodeJS.ProcessEnv = pr
   if (config.provider === "disabled" || !apiKey) return disabledCategorizerProvider;
   return { categorize: (descriptions) => callProvider(provider, apiKey, descriptions) };
 }
+
+export function getCategorizerProvider(): CategorizerProvider {
+  return createEnvironmentCategorizerProvider();
+}

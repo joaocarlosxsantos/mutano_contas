@@ -79,13 +79,33 @@ export async function learnCategoryRule(
   if (!normalized.merchantKey) return { ok: false };
   const [cat] = await dbClient.select({ id: categories.id }).from(categories).where(and(eq(categories.id, categoryId), eq(categories.userId, userId))).limit(1);
   if (!cat) return { ok: false };
+  const [existing] = await dbClient.select({ categoryId: categoryRules.categoryId, matchCount: categoryRules.matchCount })
+    .from(categoryRules).where(and(eq(categoryRules.userId, userId), eq(categoryRules.normalizedPattern, normalized.merchantKey))).limit(1);
+  let divergenceConfirmed = false;
+  let confirmedCount = 0;
+  if (existing && existing.categoryId !== categoryId && existing.matchCount >= 3) {
+    const cutoff = new Date(Date.now() - 90 * 86400000);
+    const recentCorrections = await dbClient.select({ description: transactions.description })
+      .from(transactions).where(and(
+        eq(transactions.userId, userId), eq(transactions.categoryId, categoryId), eq(transactions.isTransfer, false),
+        sql`${transactions.date} >= ${cutoff}`,
+      ));
+    const normalizedKeys = new Set([normalized.merchantKey, normalized.key]);
+    confirmedCount = recentCorrections.filter((row) => {
+      const keys = normalizeDescription(row.description);
+      return normalizedKeys.has(keys.merchantKey) || normalizedKeys.has(keys.key);
+    }).length;
+    divergenceConfirmed = confirmedCount >= 2;
+    if (!divergenceConfirmed) return { ok: true, pattern: normalized.merchantKey };
+  }
   await dbClient.insert(categoryRules).values({ userId, normalizedPattern: normalized.merchantKey, categoryId, source, matchCount: 1, updatedAt: new Date() })
     .onConflictDoUpdate({
       target: [categoryRules.userId, categoryRules.normalizedPattern],
       set: {
-        categoryId: sql`case when ${categoryRules.matchCount} >= 3 and ${categoryRules.categoryId} <> ${categoryId} then ${categoryRules.categoryId} else ${categoryId} end`,
-        source: sql`case when ${categoryRules.matchCount} >= 3 and ${categoryRules.categoryId} <> ${categoryId} then ${categoryRules.source} else ${source} end`,
-        updatedAt: new Date(), matchCount: sql`${categoryRules.matchCount} + 1`,
+        categoryId,
+        source,
+        updatedAt: new Date(),
+        matchCount: divergenceConfirmed ? confirmedCount : sql`${categoryRules.matchCount} + 1`,
       },
     });
   return { ok: true, pattern: normalized.merchantKey };
