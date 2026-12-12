@@ -11,7 +11,7 @@ import { db } from "@/db";
 import { accounts, categories, users } from "@/db/schema";
 import { signIn, signOut } from "@/lib/auth";
 import { DEFAULT_CATEGORIES } from "@/lib/default-categories";
-import { checkRateLimit, isRateLimited, recordFailure } from "@/lib/rate-limit";
+import { checkSharedRateLimit, isSharedRateLimited, recordSharedFailure } from "@/server/rate-limit";
 import { safeNameSchema } from "@/server/validation/sanitization";
 
 export type FormState = { error?: string; ok?: boolean };
@@ -75,10 +75,10 @@ export async function registerAction(_prev: FormState, formData: FormData): Prom
   const { name, email, password } = parsed.data;
 
   const clientIp = await getClientIp();
-  const ipRateLimit = checkRateLimit(`register:ip:${clientIp}`, 10);
+  const ipRateLimit = await checkSharedRateLimit(`register:ip:${clientIp}`, 10, 15 * 60_000);
   if (!ipRateLimit.allowed) return { error: translateServer(locale, "Muitas tentativas. Tente novamente em alguns minutos.") };
 
-  const rateLimit = checkRateLimit(`register:${email}`);
+  const rateLimit = await checkSharedRateLimit(`register:${email}`, 5, 15 * 60_000);
   if (!rateLimit.allowed) {
     return { error: translateServer(locale, "Muitas tentativas. Tente novamente em alguns minutos.") };
   }
@@ -132,7 +132,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   const { email, password } = parsed.data;
   const clientIp = await getClientIp();
 
-  const emailRateLimit = isRateLimited(`login:${email}`);
+  const emailRateLimit = await isSharedRateLimited(`login:${email}`, 5);
   if (!emailRateLimit.allowed) {
     const waitMsg = emailRateLimit.retryAfterSeconds
       ? translateServer(locale, " Tente novamente em {0} minuto(s).", Math.ceil(emailRateLimit.retryAfterSeconds / 60))
@@ -141,7 +141,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   }
 
   const ipKey = `login:ip:${clientIp}`;
-  const ipRateLimit = isRateLimited(ipKey, 20);
+  const ipRateLimit = await isSharedRateLimited(ipKey, 20);
   if (!ipRateLimit.allowed) {
     const waitMsg = ipRateLimit.retryAfterSeconds
       ? translateServer(locale, " Tente novamente em {0} minuto(s).", Math.ceil(ipRateLimit.retryAfterSeconds / 60))
@@ -153,7 +153,7 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
     await signIn("credentials", { email, password, redirectTo: "/painel" });
   } catch (error) {
     if (error instanceof AuthError) {
-      recordFailure(ipKey);
+      await recordSharedFailure(ipKey, 15 * 60_000);
       return { error: translateServer(locale, "E-mail ou senha incorretos.") };
     }
     throw error;

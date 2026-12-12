@@ -14,6 +14,7 @@ const BASE64URL_RE = /^[A-Za-z0-9_-]+$/;
 
 export interface ExternalTokenPayload {
   uid: string;
+  ver: number;
   iat: number;
   exp: number;
 }
@@ -61,7 +62,7 @@ function signData(data: string, secret: string): string {
  */
 export function createExternalApiToken(
   userId: string,
-  options?: { expiresInSeconds?: number; secret?: string; nowSeconds?: number },
+  options?: { expiresInSeconds?: number; secret?: string; nowSeconds?: number; tokenVersion?: number },
 ): string {
   const trimmedUserId = userId.trim();
   if (!trimmedUserId) {
@@ -76,6 +77,7 @@ export function createExternalApiToken(
   const iat = options?.nowSeconds ?? Math.floor(Date.now() / 1000);
   const payload: ExternalTokenPayload = {
     uid: trimmedUserId,
+    ver: options?.tokenVersion ?? 1,
     iat,
     exp: iat + Math.min(MAX_TOKEN_TTL_SECONDS, Math.max(1, Math.floor(options?.expiresInSeconds ?? DEFAULT_TOKEN_TTL_SECONDS))),
   };
@@ -95,6 +97,11 @@ export function verifySignedExternalToken(
   secret: string,
   nowSeconds = Math.floor(Date.now() / 1000),
 ): string | null {
+  const payload = verifyExternalPayload(token, secret, nowSeconds);
+  return payload?.uid ?? null;
+}
+
+function verifyExternalPayload(token: string, secret: string, nowSeconds = Math.floor(Date.now() / 1000)): ExternalTokenPayload | null {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
 
@@ -118,8 +125,8 @@ export function verifySignedExternalToken(
   if (typeof record.exp !== "number" || !Number.isFinite(record.exp) || record.exp <= nowSeconds) {
     return null;
   }
-
-  return record.uid;
+  if (typeof record.ver !== "number" || !Number.isSafeInteger(record.ver) || record.ver < 1) return null;
+  return { uid: record.uid, ver: record.ver, iat: typeof record.iat === "number" ? record.iat : 0, exp: record.exp };
 }
 
 function extractBearerToken(request: Request): string | null {
@@ -131,12 +138,17 @@ function extractBearerToken(request: Request): string | null {
   return token ? token : null;
 }
 
-async function userExists(userId: string): Promise<boolean> {
+async function getExternalTokenVersion(userId: string): Promise<number | null> {
   const [row] = await db
-    .select({ id: users.id })
+    .select({ id: users.id, externalTokenVersion: users.externalTokenVersion })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
+  return row?.externalTokenVersion ?? null;
+}
+
+async function userExists(userId: string): Promise<boolean> {
+  const [row] = await db.select({ id: users.id }).from(users).where(eq(users.id, userId)).limit(1);
   return Boolean(row);
 }
 
@@ -153,10 +165,11 @@ export async function authenticateExternalRequest(
   if (token.startsWith(`${TOKEN_PREFIX}.`)) {
     const secret = getExternalSigningSecret();
     if (!secret) return null;
-    const userId = verifySignedExternalToken(token, secret);
-    if (!userId) return null;
-    if (!(await userExists(userId))) return null;
-    return { userId };
+    const payload = verifyExternalPayload(token, secret);
+    if (!payload) return null;
+    const version = await getExternalTokenVersion(payload.uid);
+    if (version === null || payload.ver !== version) return null;
+    return { userId: payload.uid };
   }
 
   const staticToken = process.env.EXTERNAL_API_TOKEN?.trim();

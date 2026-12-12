@@ -94,7 +94,7 @@ describe("external-api auth", () => {
 
   it("authenticates signed token only if user exists in DB", async () => {
     const token = createExternalApiToken("user_123");
-    mockDbSelectRows([{ id: "user_123" }]);
+    mockDbSelectRows([{ id: "user_123", externalTokenVersion: 1 }]);
 
     const auth = await authenticateExternalRequest(
       new Request("https://app.test/api/external/summary", {
@@ -112,11 +112,22 @@ describe("external-api auth", () => {
     expect(missingUser).toBeNull();
   });
 
+  it("rejects signed tokens with a revoked or missing version", async () => {
+    const token = createExternalApiToken("user_revoked", { tokenVersion: 1 });
+    mockDbSelectRows([{ id: "user_revoked", externalTokenVersion: 2 }]);
+    expect(await authenticateExternalRequest(new Request("https://app.test", { headers: { authorization: `Bearer ${token}` } }))).toBeNull();
+
+    const now = Math.floor(Date.now() / 1000);
+    const payload = Buffer.from(JSON.stringify({ uid: "user_revoked", iat: now, exp: now + 60 })).toString("base64url");
+    const signature = crypto.createHmac("sha256", "test-external-secret-32-chars-minimum").update(`mutano_v1.${payload}`).digest("base64url");
+    expect(await authenticateExternalRequest(new Request("https://app.test", { headers: { authorization: `Bearer mutano_v1.${payload}.${signature}` } }))).toBeNull();
+  });
+
   it("falls back to AUTH_SECRET when EXTERNAL_API_SECRET is not set", async () => {
     delete process.env.EXTERNAL_API_SECRET;
     process.env.AUTH_SECRET = "fallback-auth-secret-with-minimum-32-characters";
     const token = createExternalApiToken("user_fallback");
-    mockDbSelectRows([{ id: "user_fallback" }]);
+    mockDbSelectRows([{ id: "user_fallback", externalTokenVersion: 1 }]);
 
     const auth = await authenticateExternalRequest(
       new Request("https://app.test/api/external/summary", {
@@ -129,7 +140,7 @@ describe("external-api auth", () => {
   it("authenticates static EXTERNAL_API_TOKEN with EXTERNAL_API_USER_ID", async () => {
     process.env.EXTERNAL_API_TOKEN = "static-secret-token";
     process.env.EXTERNAL_API_USER_ID = "user_env";
-    mockDbSelectRows([{ id: "user_env" }]);
+    mockDbSelectRows([{ id: "user_env", externalTokenVersion: 1 }]);
 
     const auth = await authenticateExternalRequest(
       new Request("https://app.test/api/external/summary", {
