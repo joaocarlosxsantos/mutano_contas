@@ -92,7 +92,7 @@ export function ChartFrame({ title, data, series, empty, loading = false, childr
         </figcaption>
       )}
       <div role="img" aria-label={`${title}. ${busy ? t("Carregando gráfico.") : empty ? t("Sem dados no período.") : summary}`} aria-busy={busy}
-        className="relative h-40 [@media(max-height:700px)]:h-36 min-w-0 w-full max-w-full overflow-hidden focus-within:ring-2 focus-within:ring-inset focus-within:ring-[var(--acento)] md:h-72" {...interaction?.handlers}>
+        className="relative h-52 md:h-64 min-w-0 w-full max-w-full overflow-hidden focus-within:ring-2 focus-within:ring-inset focus-within:ring-[var(--acento)]" {...interaction?.handlers}>
         {busy || empty ? (
           <p role="status" className="flex h-full items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 text-center text-sm text-[var(--text-muted)]">
             {busy ? t("Carregando gráfico…") : t("Sem dados no período")}

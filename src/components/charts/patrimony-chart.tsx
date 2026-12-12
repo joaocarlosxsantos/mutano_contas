@@ -68,7 +68,7 @@ export function PatrimonyChart({
       <p
         role="status"
         aria-busy={busy}
-        className="flex h-44 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 text-center text-sm text-[var(--text-muted)]"
+        className="flex h-52 md:h-64 items-center justify-center rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 text-center text-sm text-[var(--text-muted)]"
       >
         {busy ? t("Carregando gráfico…") : t("Sem dados no período")}
       </p>
@@ -85,7 +85,7 @@ export function PatrimonyChart({
       <div
         role="img"
         aria-label={t("Gráfico de composição patrimonial e compromissos")}
-        className="h-52 min-w-0 w-full max-w-full overflow-hidden"
+        className="h-52 md:h-64 min-w-0 w-full max-w-full overflow-hidden"
       >
         <ResponsiveContainer width="100%" height="100%" minWidth={0}>
           <BarChart

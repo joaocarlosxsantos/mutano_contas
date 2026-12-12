@@ -620,7 +620,16 @@ export const ptBR = {
   "Ocultar opções": "Ocultar opções",
   "Categoria sugerida:": "Categoria sugerida:",
   "Notas": "Notas",
-  "Opcional (ex.: detalhes da compra)": "Opcional (ex.: detalhes da compra)"
+  "Opcional (ex.: detalhes da compra)": "Opcional (ex.: detalhes da compra)",
+  "Saldo:": "Saldo:",
+  "Reservado:": "Reservado:",
+  "Ritmo:": "Ritmo:",
+  "/dia": "/dia",
+  "Saúde e planejamento": "Saúde e planejamento",
+  "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.": "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.",
+  "Saúde & Reserva": "Saúde & Reserva",
+  "Orçamento & 50/30/20": "Orçamento & 50/30/20",
+  "Análises & Dívidas": "Análises & Dívidas"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -1243,7 +1252,16 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Ocultar opções": "Hide options",
   "Categoria sugerida:": "Suggested category:",
   "Notas": "Notes",
-  "Opcional (ex.: detalhes da compra)": "Optional (e.g. purchase details)"
+  "Opcional (ex.: detalhes da compra)": "Optional (e.g. purchase details)",
+  "Saldo:": "Balance:",
+  "Reservado:": "Reserved:",
+  "Ritmo:": "Pace:",
+  "/dia": "/day",
+  "Saúde e planejamento": "Health and planning",
+  "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.": "Emergency reserve, budget, 50/30/20 split, and net worth indicators.",
+  "Saúde & Reserva": "Health & Reserve",
+  "Orçamento & 50/30/20": "Budget & 50/30/20",
+  "Análises & Dívidas": "Analytics & Debt"
 };
 
 export type ActivityKey = keyof typeof ptBR;

@@ -46,31 +46,20 @@ export function MoneyInMotionCard({
 
       <div className="space-y-5">
         <div>
-          <div className="mb-2 flex items-center justify-between gap-2">
-            <h3 className="flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
-              <CreditCard className="size-3.5" aria-hidden="true" />
-              {dict["Cartões de crédito"]}
-            </h3>
-            <Link
-              href="/contas"
-              className="text-xs font-medium text-brand-600 hover:underline dark:text-brand-300"
-            >
-              {dict["Ver contas"]}
-            </Link>
-          </div>
+          <h3 className="mb-2 flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
+            <CreditCard className="size-3.5" aria-hidden="true" />
+            {dict["Cartões de crédito"]}
+          </h3>
 
           {cards.length > 0 ? (
-            <ul className="space-y-3">
+            <ul className="divide-y divide-[var(--border)]">
               {cards.map((card) => {
                 const limit = card.creditLimitCents ?? 0;
                 const used = card.usedLimitCents ?? card.invoiceCents;
                 const usedPct = limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0;
 
                 return (
-                  <li
-                    key={card.id}
-                    className="rounded-xl border border-[var(--border)] bg-[var(--surface-2)]/40 p-3"
-                  >
+                  <li key={card.id} className="py-2.5 first:pt-0 last:pb-0">
                     <div className="flex min-w-0 items-baseline justify-between gap-3">
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-[var(--text)]">
@@ -96,7 +85,7 @@ export function MoneyInMotionCard({
                     </div>
 
                     {limit > 0 && (
-                      <div className="mt-2.5">
+                      <div className="mt-2">
                         <div className="tnum mb-1 flex items-baseline justify-between gap-2 text-[0.75rem] text-[var(--text-muted)]">
                           <span>
                             {dict["Limite usado:"]} {usedPct.toLocaleString(intlLocale)}%
@@ -109,7 +98,7 @@ export function MoneyInMotionCard({
                           value={usedPct}
                           label={`${card.name}: ${dict["Limite usado"]} ${usedPct}%`}
                           color={usedPct >= 85 ? "var(--text-out)" : "var(--text-brand)"}
-                          height={6}
+                          height={4}
                         />
                       </div>
                     )}

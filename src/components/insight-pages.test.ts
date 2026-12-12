@@ -39,8 +39,13 @@ import { OnboardingCard } from "@/app/(app)/painel/onboarding-card";
 
 function containsType(node: ReactNode, target: unknown): boolean {
   if (Array.isArray(node)) return node.some((item) => containsType(item, target));
-  if (!isValidElement<{ children?: ReactNode }>(node)) return false;
-  return node.type === target || containsType(node.props.children, target);
+  if (!isValidElement<{ children?: ReactNode; tabs?: Array<{ content?: ReactNode }> }>(node)) return false;
+  if (node.type === target) return true;
+  if (containsType(node.props.children, target)) return true;
+  if (Array.isArray(node.props.tabs)) {
+    return node.props.tabs.some((tab) => containsType(tab?.content, target));
+  }
+  return false;
 }
 
 function containsDailyBudget(node: ReactNode): boolean {
