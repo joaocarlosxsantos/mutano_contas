@@ -79,13 +79,13 @@ export function OverviewKpis({
       className="mt-4 grid min-w-0 grid-cols-2 gap-3 lg:grid-cols-4"
       aria-label={dict["Visão geral rápida"]}
     >
-      {items.map((item) => {
+      {items.map((item, index) => {
         const Icon = item.icon;
         return (
           <Link
             key={item.key}
             href={item.href}
-            className="card group min-w-0 p-3.5 transition-colors hover:border-[var(--line-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)] sm:p-4"
+            className={`card t-card-hover t-panel-reveal t-stagger-${index + 1} group min-w-0 p-3.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)] sm:p-4`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className="flex min-w-0 items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">

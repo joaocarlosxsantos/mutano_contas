@@ -226,7 +226,7 @@ export function Sheet({
       }}
       className={cn(
         "fixed inset-0 z-50 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-transparent p-0 text-[var(--text)] outline-none focus:outline-none focus-visible:outline-none",
-        "backdrop:bg-black/60 backdrop:backdrop-blur-sm",
+        "backdrop:bg-black/60 backdrop:backdrop-blur-sm backdrop:transition-[background-color,backdrop-filter] backdrop:duration-[var(--dur-base)]",
         // Mobile: alinha na base (bottom sheet) com respiro para safe-area-inset-top
         "pt-[max(16px,env(safe-area-inset-top))] open:flex open:items-end open:justify-center",
         // Desktop: centraliza perfeitamente no centro da tela com respiro
@@ -238,7 +238,7 @@ export function Sheet({
         data-sheet-panel
         style={{ backdropFilter: "blur(20px) saturate(140%)" }}
         className={cn(
-          "glass relative flex w-full min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)]",
+          "glass t-modal relative flex w-full min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)]",
           maxWidthClasses[maxWidth] ?? "max-w-lg",
           // Mobile: bottom sheet com altura até 90% da viewport e cantos superiores arredondados
           "max-h-[90%] rounded-t-2xl pb-[max(12px,env(safe-area-inset-bottom))]",

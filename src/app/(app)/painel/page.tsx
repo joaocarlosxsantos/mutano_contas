@@ -217,7 +217,7 @@ export default async function DashboardPage({
       <div className="min-w-0">
         {/* Hero mês: 'Sobrou' grande + linha Entrou/Saiu/Fixo menores */}
         <section
-          className="card min-w-0 p-4 sm:p-6 lg:grid lg:grid-cols-12 lg:items-center lg:gap-8"
+          className="card t-card-hover t-panel-reveal min-w-0 p-4 sm:p-6 lg:grid lg:grid-cols-12 lg:items-center lg:gap-8"
           aria-label={dict["Resumo financeiro do mês"]}
         >
           <div className="flex flex-col gap-2 sm:flex-row sm:items-baseline sm:justify-between lg:col-span-5">
@@ -309,10 +309,10 @@ export default async function DashboardPage({
         {/* Gráficos principais imediatamente abaixo dos números */}
         {hasData ? (
         <section
-          className="mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 overflow-x-hidden lg:grid-cols-12"
+          className="t-panel-reveal t-stagger-2 mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 overflow-x-hidden lg:grid-cols-12"
           aria-label={dict["Fluxo e categorias"]}
         >
-          <Card className="min-w-0 max-w-full overflow-x-hidden lg:col-span-7">
+          <Card className="t-card-hover min-w-0 max-w-full overflow-x-hidden lg:col-span-7">
             <CardHeader
               title={dict["Entrou, saiu e sobrou nos últimos 6 meses"]}
               mobileTitle={dict["Fluxo dos últimos 6 meses"]}
@@ -321,7 +321,7 @@ export default async function DashboardPage({
             <MonthlyFlowChart data={series} />
           </Card>
 
-          <Card className="min-w-0 max-w-full overflow-x-hidden lg:col-span-5">
+          <Card className="t-card-hover min-w-0 max-w-full overflow-x-hidden lg:col-span-5">
             <CardHeader
               title={`${dict["Para onde foi o dinheiro em "]}${monthLabel(ref, locale)}`}
               subtitle={dict["Ranking das categorias que mais pesaram no mês."]}
@@ -340,7 +340,7 @@ export default async function DashboardPage({
 
       {/* 2. Camada 2: Ação imediata & pulso */}
       <section
-        className={`mt-6 space-y-3 ${isCurrentMonth && dailyAnalysis ? "lg:grid lg:grid-cols-2 lg:items-stretch lg:gap-4 lg:space-y-0" : ""}`}
+        className={`t-panel-reveal t-stagger-3 mt-6 space-y-3 ${isCurrentMonth && dailyAnalysis ? "lg:grid lg:grid-cols-2 lg:items-stretch lg:gap-4 lg:space-y-0" : ""}`}
         aria-label={dict["Ritmo e previsões"]}
       >
         {isCurrentMonth && dailyAnalysis && (
@@ -361,7 +361,7 @@ export default async function DashboardPage({
       ) : null}
 
       <section
-        className={`mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 ${cardBreakdown.length > 0 ? "lg:grid-cols-12" : ""}`}
+        className={`t-panel-reveal t-stagger-4 mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 ${cardBreakdown.length > 0 ? "lg:grid-cols-12" : ""}`}
         aria-label={dict["Patrimônio e vencimentos"]}
       >
         <MoneyInMotionCard
@@ -372,7 +372,7 @@ export default async function DashboardPage({
         />
 
         {cardBreakdown.length > 0 ? (
-          <Card className="min-w-0 lg:col-span-5">
+          <Card className="t-card-hover min-w-0 lg:col-span-5">
             <CardHeader
               title={`${dict["Faturas de cartão de "]}${monthLabel(ref, locale)}`}
               subtitle={dict["Demonstrativo de compras faturadas no cartão de crédito."]}

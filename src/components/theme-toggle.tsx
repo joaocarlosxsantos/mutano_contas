@@ -30,9 +30,9 @@ export function ThemeToggle() {
       type="button"
       onClick={toggle}
       aria-label={dark ? t("Usar tema claro") : t("Usar tema escuro")}
-      className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors hover:bg-[var(--surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+      className="inline-flex size-11 shrink-0 cursor-pointer items-center justify-center rounded-xl border transition-colors hover:bg-[var(--surface-2)] active:scale-[0.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
     >
-      {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+      {dark ? <Sun className="t-icon-swap size-4" /> : <Moon className="t-icon-swap size-4" />}
     </button>
   );
 }

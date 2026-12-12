@@ -65,7 +65,7 @@ export function PlanningTabs({
               onClick={() => setActiveId(tab.id)}
               onKeyDown={(e) => onKeyDown(e, index)}
               className={cn(
-                "inline-flex min-h-11 items-center rounded-[var(--radius-button)] px-3.5 text-[0.8125rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)]",
+                "inline-flex min-h-11 items-center rounded-[var(--radius-button)] px-3.5 text-[0.8125rem] font-medium transition-[color,background-color,box-shadow] duration-[var(--dur-base)] ease-[var(--ease-out)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)]",
                 selected
                   ? "bg-[var(--surface-2)] text-[var(--text)] ring-1 ring-inset ring-[var(--line-strong)]"
                   : "text-[var(--text-muted)] hover:bg-[var(--surface-2)]/60 hover:text-[var(--text)]",
@@ -86,7 +86,7 @@ export function PlanningTabs({
             id={`panel-${tab.id}`}
             aria-labelledby={`tab-${tab.id}`}
             hidden={!selected}
-            className="min-w-0"
+            className={cn("min-w-0", selected && "t-panel-reveal")}
           >
             {selected ? tab.content : null}
           </div>
