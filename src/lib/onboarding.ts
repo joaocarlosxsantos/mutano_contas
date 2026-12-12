@@ -27,6 +27,7 @@ export type OnboardingFacts = {
   credentialConfigured: boolean;
   integration: { status: IntegrationProgress; connections: number; linkedAccounts: number; syncedConnections: number };
   hasBudget: boolean;
+  hasGoal?: boolean;
   notifications: { decided: boolean; inAppEnabled: boolean; pushEnabled: boolean; pushRegisteredOnAnyDevice: boolean; telegramEnabled: boolean; telegramLinked: boolean };
   hasReadSummary: boolean;
 };
@@ -105,7 +106,7 @@ export function deriveOnboardingJourney(facts: OnboardingFacts, local?: Onboardi
     { id: "mode", title: translateServer(locale, "Escolher modo"), status: facts.modeChosen ? "concluido" : "pendente", href: "/onboarding", actionLabel: translateServer(locale, "Salvar meu modo"), evidence: "onboarded_at" },
     { id: "pluggy", title: translateServer(locale, "Preparar Pluggy"), status: !integrating ? "nao_aplicavel" : facts.credentialConfigured ? "concluido" : "pendente", href: integrating ? "/configuracoes/integracao" : null, actionLabel: translateServer(locale, "Configurar minha conexão"), evidence: "saved_credentials_only" },
     { id: "first-data", title: translateServer(locale, "Primeiros dados"), status: firstData ? "concluido" : (integrating ? facts.integration.connections > 0 : facts.hasAccount) ? "em_andamento" : "pendente", href: integrating ? "/configuracoes/integracao" : "/lancamentos", actionLabel: integrating ? translateServer(locale, "Conectar e sincronizar") : translateServer(locale, "Adicionar primeiro lançamento"), evidence: integrating ? facts.integration.status : "manual_or_imported_transaction" },
-    { id: "planning", title: translateServer(locale, "Categorias e orçamento"), status: facts.hasBudget ? "concluido" : "pendente", href: "/orcamento", actionLabel: translateServer(locale, "Revisar meu orçamento"), evidence: "budget_created_category_review_not_tracked" },
+    { id: "planning", title: translateServer(locale, "Categorias e orçamento"), status: (facts.hasBudget || Boolean(facts.hasGoal)) ? "concluido" : "pendente", href: "/orcamento", actionLabel: translateServer(locale, "Revisar meu orçamento"), evidence: "budget_or_goal_created" },
     { id: "notifications", title: translateServer(locale, "Notificações, Telegram e chat"), status: facts.notifications.decided ? "concluido" : facts.notifications.telegramLinked || facts.notifications.pushRegisteredOnAnyDevice ? "em_andamento" : "pendente", href: "/notificacoes", actionLabel: translateServer(locale, "Escolher meus avisos"), evidence: "saved_preferences_not_delivery" },
     { id: "summary", title: translateServer(locale, "Primeiro resumo"), status: facts.hasReadSummary ? "concluido" : facts.modeChosen ? "em_andamento" : "pendente", href: "/painel", actionLabel: translateServer(locale, "Ver meu primeiro resumo"), evidence: facts.hasReadSummary ? "read_summary_receipt" : "dashboard_visit_not_tracked" },
   ];

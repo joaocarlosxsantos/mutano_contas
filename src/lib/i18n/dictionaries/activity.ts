@@ -615,7 +615,12 @@ export const ptBR = {
   "Assinaturas monitoradas": "Assinaturas monitoradas",
   " recorrente(s) acompanhada(s) no mês": " recorrente(s) acompanhada(s) no mês",
   "Reserva de emergência acumulada": "Reserva de emergência acumulada",
-  "% da meta": "% da meta"
+  "% da meta": "% da meta",
+  "Mais opções": "Mais opções",
+  "Ocultar opções": "Ocultar opções",
+  "Categoria sugerida:": "Categoria sugerida:",
+  "Notas": "Notas",
+  "Opcional (ex.: detalhes da compra)": "Opcional (ex.: detalhes da compra)"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -1233,7 +1238,12 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Assinaturas monitoradas": "Monitored subscriptions",
   " recorrente(s) acompanhada(s) no mês": " recurring item(s) tracked this month",
   "Reserva de emergência acumulada": "Emergency reserve built",
-  "% da meta": "% of goal"
+  "% da meta": "% of goal",
+  "Mais opções": "More options",
+  "Ocultar opções": "Hide options",
+  "Categoria sugerida:": "Suggested category:",
+  "Notas": "Notes",
+  "Opcional (ex.: detalhes da compra)": "Optional (e.g. purchase details)"
 };
 
 export type ActivityKey = keyof typeof ptBR;

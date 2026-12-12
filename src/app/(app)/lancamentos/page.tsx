@@ -194,6 +194,7 @@ export default async function TransactionsPage({
     kind: c.kind as "INCOME" | "EXPENSE",
     nature: c.nature as "FIXED" | "VARIABLE",
     color: c.color,
+    keywords: c.keywords,
   }));
 
   const plainAccounts = accounts.filter((account) => account.financeMode === "manual").map((a) => ({ id: a.id, name: a.name }));
