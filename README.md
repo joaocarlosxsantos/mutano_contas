@@ -59,7 +59,7 @@ O aplicativo se molda ao estilo de controle do usuário:
 - **`manual`:** Gestão estritamente manual e via arquivos, sem abas de Open Finance.
 
 ### 11. Bot do Telegram Integrado
-- **Comandos Rápidos:** `/saldo`, `/cartao`, `/previsao`, `/hoje`, `/resumo`, `/relatorio`, `/avisos`, `/desfazer`, `/pausar` e `/ajuda`. O vínculo é gerado em Configurações; desconexão é feita no app.
+- **Comandos Rápidos:** `/saldo`, `/previsao`, `/hoje`, `/assinaturas`, `/resumo`, `/relatorio`, `/cartao`, `/avisos`, `/desfazer`, `/start <código>`, `/menu`, `/ajuda` e `/pausar`. O vínculo é gerado em Configurações; desconexão é feita no app. Consulte [docs/bot-telegram.md](docs/bot-telegram.md) para a lista completa e descrições.
 - **Alertas Proativos:** Notificações de faturas próximas de vencer (3d, 1d e hoje), contas a pagar vencendo, orçamentos atingindo 80%/100% e alerta preventivo de saldo negativo.
 - **Inteligência Artificial:** Respostas em linguagem natural para dúvidas financeiras com suporte a Google Gemini ou Claude (Anthropic).
 - **Sem Spam:** Janela de silêncio obrigatória (08h às 21h no horário de Brasília) e deduplicação atômica de envios.

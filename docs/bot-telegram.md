@@ -10,15 +10,17 @@ O **Mutano Contas** possui integração nativa com o Telegram via Webhook. O bot
 |---|---|
 | `/start <código>` | Conclui o vínculo pelo link temporário gerado em **Configurações > Telegram**. O código é aleatório, de uso único e expira em 10 minutos; use o botão **Gerar link do Telegram** e não compartilhe o link. |
 | `/saldo` | Lista o saldo de cada conta ativa (corrente, poupança, investimento) e o saldo total consolidado. |
-| `/cartao` | Exibe a fatura atual, limite disponível e as últimas 5 compras em cada cartão cadastrado (limite de até 5 cartões). |
 | `/previsao` | Projeta o saldo final do mês com base na taxa de queima diária (*burn rate*) atual versus receitas e despesas restantes. |
 | `/hoje` | Informa a cota recomendada de gastos para o dia de hoje, permitindo fechar o mês com saldo positivo. |
+| `/assinaturas` | Consulta assinaturas recorrentes e possíveis aumentos de preço. Também pode ser enviado como `assinaturas`, sem a barra. |
 | `/resumo` | Gera o resumo diário consolidado imediato: (1) saldo total de contas e movimentações de ontem, (2) faturas atuais de cartão e limite disponível, (3) 2 a 3 insights prioritários do dia. Reutiliza o mesmo motor da rotina matinal. |
+| `/relatorio` | Consulta o relatório financeiro do mês. |
+| `/cartao` | Exibe a fatura atual, limite disponível e as últimas 5 compras em cada cartão cadastrado (limite de até 5 cartões). |
+| `/avisos` | Consulta os avisos disponíveis. |
+| `/desfazer` | Tenta desfazer um lançamento recente quando disponível. |
+| `/menu` | Mostra o menu de comandos disponíveis. |
+| `/ajuda` | Mostra os comandos disponíveis e exemplos de interação. |
 | `/pausar` | Pausa temporariamente os alertas proativos agendados (o bot continuará respondendo a comandos manuais). |
-| `/avisos` | Consulta avisos disponíveis. |
-| `/desfazer` | Desfaz um lançamento recente quando disponível. |
-| `/relatorio` | Consulta o relatório financeiro. |
-| `/ajuda` | Exibe a lista completa de comandos e exemplos de interação. |
 
 ---
 
