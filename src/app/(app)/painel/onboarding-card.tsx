@@ -33,6 +33,7 @@ export function OnboardingCard({
   const steps = deriveCoreOnboardingSteps(journey, state, locale);
   const completed = steps.filter((step) => step.status === "concluido").length;
   const skipped = steps.filter((step) => step.status === "pulado").length;
+  if (state.tour.status === "dismissed" || (hasData && completed === steps.length && skipped === 0)) return null;
   const next = steps.find((step) => step.status === "pendente" || step.status === "em_andamento");
   const manualEntry = canUseCapability(profile, "manual-entry");
   const split = incomeCents > 0 ? fiftyThirtyTwenty(incomeCents) : null;

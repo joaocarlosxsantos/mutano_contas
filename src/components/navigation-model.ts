@@ -8,27 +8,23 @@ export type NavigationItem = { href: string; label: string; icon: LucideIcon };
 export type NavigationSection = { id: string; label: string; items: NavigationItem[] };
 
 const navigationSections: { id: string; label: DictionaryKey; items: (Omit<NavigationItem, "label"> & { label: DictionaryKey })[] }[] = [
-  { id: "overview", label: "Visão geral", items: [
+  { id: "overview", label: "Dia a dia", items: [
     { href: "/painel", label: "Painel", icon: LayoutDashboard },
-    { href: "/insights", label: "Insights", icon: BarChart3 },
-  ] },
-  { id: "activity", label: "Movimentações", items: [
     { href: "/lancamentos", label: "Lançamentos", icon: Receipt },
     { href: "/contas", label: "Contas", icon: Wallet },
-    { href: "/recorrentes", label: "Recorrentes", icon: Repeat },
-    { href: "/importar", label: "Importar", icon: FileUp },
-  ] },
-  { id: "planning", label: "Planejamento", items: [
     { href: "/contas-a-pagar", label: "Contas a pagar", icon: ReceiptText },
+  ] },
+  { id: "planning", label: "Planejamento & Análise", items: [
     { href: "/orcamento", label: "Orçamento", icon: PiggyBank },
     { href: "/metas", label: "Metas", icon: Target },
+    { href: "/recorrentes", label: "Recorrentes", icon: Repeat },
+    { href: "/insights", label: "Insights", icon: BarChart3 },
     { href: "/dividas", label: "Dívidas", icon: TrendingDown },
     { href: "/projecoes", label: "Projeções", icon: TrendingUp },
   ] },
-  { id: "integration", label: "Integração", items: [
+  { id: "integration", label: "Sistema", items: [
+    { href: "/importar", label: "Importar", icon: FileUp },
     { href: "/configuracoes/integracao", label: "Conexões", icon: Plug },
-  ] },
-  { id: "account", label: "Conta", items: [
     { href: "/configuracoes", label: "Configurações", icon: Settings },
   ] },
 ];
