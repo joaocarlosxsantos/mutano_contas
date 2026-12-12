@@ -113,10 +113,44 @@
   --radius-xl: 16px;
 
   --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.36, 0.64, 1);
   --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
   --dur-fast: 150ms;
   --dur-base: 220ms;
+  --dur-slow: 400ms;
   --dur-sheet: 320ms;
+}
+
+/* Shared, restrained motion utilities. */
+@keyframes panel-reveal {
+  from { opacity: 0; transform: translateY(8px); filter: blur(2px); }
+  to { opacity: 1; transform: translateY(0); filter: blur(0); }
+}
+
+.t-panel-reveal { animation: panel-reveal var(--dur-slow) var(--ease-out) both; }
+.t-stagger-1 { animation-delay: 40ms; }
+.t-stagger-2 { animation-delay: 80ms; }
+.t-stagger-3 { animation-delay: 120ms; }
+.t-stagger-4 { animation-delay: 160ms; }
+.t-stagger-5 { animation-delay: 200ms; }
+.t-card-hover {
+  transition: transform var(--dur-base) var(--ease-out), border-color var(--dur-base) var(--ease-out), box-shadow var(--dur-base) var(--ease-out);
+}
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .t-card-hover:hover { transform: translateY(-2px); border-color: var(--line-strong); box-shadow: var(--shadow-overlay); }
+}
+.t-modal { transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); }
+.t-dropdown { transform-origin: top right; animation: dropdown-reveal var(--dur-base) var(--ease-out) both; }
+@keyframes dropdown-reveal {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+.t-icon-swap { transition: transform var(--dur-fast) var(--ease-spring), opacity var(--dur-fast) ease-in-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  .t-panel-reveal { animation: none !important; }
+  .t-card-hover, .t-modal, .t-icon-swap { transition: none !important; }
+  .t-dropdown { animation: none !important; }
 }
 
 .dark {

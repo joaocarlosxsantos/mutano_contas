@@ -42,7 +42,7 @@ export function ExportMenu() {
       </button>
 
       {open ? (
-        <div className="absolute top-full right-0 z-20 mt-2 w-64 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-overlay)]">
+        <div data-origin="top-right" className="t-dropdown absolute top-full right-0 z-20 mt-2 w-64 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-1.5 shadow-[var(--shadow-overlay)]">
           <a
             href={csvHref}
             className="flex items-center gap-2.5 rounded-[var(--radius-xs)] px-2.5 py-2 text-[0.8125rem] hover:bg-[var(--surface-2)]"

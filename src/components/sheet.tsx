@@ -226,7 +226,7 @@ export function Sheet({
       }}
       className={cn(
         "fixed inset-0 z-50 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-transparent p-0 text-[var(--text)] outline-none focus:outline-none focus-visible:outline-none",
-        "backdrop:bg-black/60 backdrop:backdrop-blur-sm",
+        "backdrop:bg-black/60 backdrop:backdrop-blur-sm backdrop:transition-[background-color,backdrop-filter] backdrop:duration-[var(--dur-base)]",
         // Mobile: alinha na base (bottom sheet) com respiro para safe-area-inset-top
         "pt-[max(16px,env(safe-area-inset-top))] open:flex open:items-end open:justify-center",
         // Desktop: centraliza perfeitamente no centro da tela com respiro
