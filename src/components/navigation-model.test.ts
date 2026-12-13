@@ -33,15 +33,14 @@ describe("grouped navigation", () => {
   });
   it("keeps all destinations in hybrid and omits only profile-restricted routes", () => {
     const routes = (profile: "hibrido" | "manual" | "integracao_total") => getNavigationSections(profile, "desktop").flatMap((section) => section.items.map((item) => item.href));
-    expect(routes("hibrido").sort()).toEqual(["/painel", "/insights", "/lancamentos", "/contas", "/recorrentes", "/importar", "/contas-a-pagar", "/orcamento", "/metas", "/dividas", "/projecoes", "/configuracoes/integracao", "/configuracoes"].sort());
+    expect(routes("hibrido").sort()).toEqual(["/painel", "/insights", "/lancamentos", "/contas", "/recorrentes", "/importar", "/contas-a-pagar", "/orcamento", "/metas", "/dividas", "/projecoes", "/configuracoes"].sort());
     expect(getNavigationSections("manual", "desktop").map((section) => section.label)).toEqual(["Dia a dia", "Planejamento & Análise", "Sistema"]);
     expect(getNavigationSections("integracao_total", "more").map((section) => section.label)).toEqual(["Dia a dia", "Planejamento & Análise", "Sistema"]);
     expect(routes("integracao_total")).not.toContain("/importar");
     expect(routes("integracao_total")).toContain("/recorrentes");
   });
   it("marks only the most specific active destination", () => {
-    expect(isDestinationActive("/configuracoes/integracao", "/configuracoes")).toBe(false);
-    expect(isDestinationActive("/configuracoes/integracao", "/configuracoes/integracao")).toBe(true);
+    expect(isDestinationActive("/configuracoes/integracao", "/configuracoes")).toBe(true);
     expect(isDestinationActive("/usuario", "/usuario")).toBe(true);
     expect(isDestinationActive("/contas-a-pagar", "/contas")).toBe(false);
     expect(isDestinationActive("/contas/historico", "/contas")).toBe(true);
