@@ -1,4 +1,4 @@
-import { and, eq, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, categories, categoryRules, openFinanceConnections, openFinanceCredentials, openFinanceDeleted, openFinanceInvoices, transactions } from "@/db/schema";
 import { getProfileRestriction } from "@/server/usage-profile";
@@ -11,6 +11,7 @@ import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { anchorPluggyCivilDate, isBeforeCutoff } from "./cutoff";
 import { categorizeBatch, getCategorizerProvider, type CategorizationCategory } from "@/server/categorization";
 import { isExternalIdentityTombstoned } from "./deletion-policy";
+import { findMatchingIngestTransaction, type ExistingIngestRow } from "./reconcile-ingest";
 
 import { notificationDispatcher } from "@/server/notifications/dispatcher";
 import { describeSyncFailure, pluggyItemFailure, type SyncStage } from "./sync-failure";
@@ -160,8 +161,23 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
         const tombstonedExternalIds = new Set(tombstoneRows.map((row) => row.externalId));
         const existingRows = await tx.select({ externalId: transactions.externalId }).from(transactions).where(and(eq(transactions.userId, userId), eq(transactions.accountId, batch.local.id), eq(transactions.origin, "PLUGGY")));
         const existingExternalIds = new Set(existingRows.map((row) => row.externalId).filter((id): id is string => Boolean(id)));
+        const ingestRowsRaw = await tx
+          .select({
+            id: transactions.id,
+            kind: transactions.kind,
+            amountCents: transactions.amountCents,
+            date: transactions.date,
+            description: transactions.description,
+            categoryId: transactions.categoryId,
+            nature: transactions.nature,
+            isTransfer: transactions.isTransfer,
+            externalId: transactions.externalId,
+          })
+          .from(transactions)
+          .where(and(eq(transactions.userId, userId), eq(transactions.accountId, batch.local.id), like(transactions.externalId, "ingest:%")));
+        const availableIngestRows: ExistingIngestRow[] = ingestRowsRaw.filter((row) => row.externalId?.startsWith("ingest:"));
         await tx.update(accounts).set(batch.remote.type === "BANK" ? { bankBalanceCents: batch.snapshot, bankBalanceAt: batch.snapshotAt } : { bankBalanceCents: batch.snapshot, bankBalanceAt: batch.snapshotAt, creditLimitCents: amountToCents(batch.remote.creditData?.creditLimit), availableCreditCents: amountToCents(batch.remote.creditData?.availableCreditLimit), creditSnapshotAt: batch.snapshotAt }).where(and(eq(accounts.id, batch.local.id), eq(accounts.userId, userId), eq(accounts.financeMode, "integracao")));
-        const validRows: Array<{ row: typeof batch.transactions.transactions[number]; amountCents: number; kind: ReturnType<typeof transactionKind>; date: Date; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null }> = [];
+        const validRows: Array<{ row: typeof batch.transactions.transactions[number]; amountCents: number; kind: ReturnType<typeof transactionKind>; date: Date; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null; matchedIngest: ExistingIngestRow | null }> = [];
         for (const row of batch.transactions.transactions) {
           if (row.accountId !== batch.remote.id) { batch.summary.invalid++; continue; }
           if (isBeforeCutoff(row.date, cutoff)) { batch.summary.ignoredByDate++; continue; }
@@ -187,9 +203,17 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           const billId = row.billId ?? metadata?.billId;
           const invoiceRef = isCard ? (billId ? billMonth.get(billId) : row.billForecastDate?.slice(0, 7))
             ?? resolveTransactionInvoiceRef({ accountType: batch.local.type, closingDay: batch.local.closingDay, dueDay: batch.local.dueDay, date }) : null;
-          validRows.push({ row, amountCents: Math.abs(value), kind, date, invoiceRef, installmentNumber, installmentTotal });
+          const amountCents = Math.abs(value);
+          const matchedIngest = !wasExisting
+            ? findMatchingIngestTransaction({ kind, amountCents, date, description: row.description }, availableIngestRows)
+            : null;
+          if (matchedIngest) {
+            const idx = availableIngestRows.indexOf(matchedIngest);
+            if (idx !== -1) availableIngestRows.splice(idx, 1);
+          }
+          validRows.push({ row, amountCents, kind, date, invoiceRef, installmentNumber, installmentTotal, matchedIngest });
           existingExternalIds.add(row.id);
-          if (wasExisting) batch.summary.updated++;
+          if (wasExisting || matchedIngest) batch.summary.updated++;
           else batch.summary.inserted++;
         }
         const categorized = await categorizeBatch(validRows.map(({ row, kind }) => ({ description: row.description, kind, operationType: row.operationType, payeeMCC: row.creditCardMetadata?.payeeMCC })), { categories: categoryOptions, userRules, providerCache, ownAccountNames: ownAccountRows.map((account) => account.name), provider: getCategorizerProvider() });
@@ -197,25 +221,48 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
         for (const key of Object.keys(categorizationCounts) as (keyof typeof categorizationCounts)[]) categorizationCounts[key] += categorized.counts[key];
         for (const cacheUpdate of categorized.aiCacheUpdates) await tx.insert(categoryRules).values({ userId, normalizedPattern: cacheUpdate.normalizedKey, categoryId: cacheUpdate.categoryId, source: "AI", updatedAt: new Date() }).onConflictDoUpdate({ target: [categoryRules.userId, categoryRules.normalizedPattern], set: { categoryId: cacheUpdate.categoryId, source: "AI", updatedAt: new Date() } });
         if (validRows.length) {
-          const upsertRows = validRows.map((candidate, index) => {
+          const upsertRows: Array<{ id: string; userId: string; accountId: string; date: Date; description: string; amountCents: number; kind: ReturnType<typeof transactionKind>; nature: "FIXED" | "VARIABLE"; categoryId: string | null; isTransfer: boolean; origin: "PLUGGY"; externalId: string; externalStatus: string; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null }> = [];
+          for (let index = 0; index < validRows.length; index++) {
+            const candidate = validRows[index]!;
             const category = categorized.results[index]!;
-            return { id: createId(), userId, accountId: batch.local.id, date: candidate.date, description: candidate.row.description, amountCents: candidate.amountCents, kind: candidate.kind, nature: category.nature ?? "VARIABLE", categoryId: category.categoryId, isTransfer: category.isTransfer, origin: "PLUGGY" as const, externalId: candidate.row.id, externalStatus: candidate.row.status, invoiceRef: candidate.invoiceRef, installmentNumber: candidate.installmentNumber, installmentTotal: candidate.installmentTotal };
-          });
-          await tx.insert(transactions).values(upsertRows).onConflictDoUpdate({
-            target: [transactions.userId, transactions.accountId, transactions.externalId],
-            targetWhere: sql`${transactions.externalId} is not null`,
-            set: {
-              date: sql`excluded.date`, description: sql`excluded.description`,
-              amountCents: sql`excluded.amount_cents`, kind: sql`excluded.kind`,
-              categoryId: sql`CASE WHEN excluded.is_transfer THEN NULL ELSE COALESCE(${transactions.categoryId}, excluded.category_id) END`,
-              nature: sql`CASE WHEN excluded.is_transfer THEN excluded.nature WHEN ${transactions.categoryId} IS NULL THEN excluded.nature ELSE ${transactions.nature} END`,
-              isTransfer: sql`CASE WHEN excluded.is_transfer THEN true WHEN ${transactions.categoryId} IS NULL THEN excluded.is_transfer ELSE ${transactions.isTransfer} END`,
-              externalStatus: sql`excluded.external_status`, invoiceRef: sql`excluded.invoice_ref`,
-              installmentNumber: sql`COALESCE(excluded.installment_number, ${transactions.installmentNumber})`,
-              installmentTotal: sql`COALESCE(excluded.installment_total, ${transactions.installmentTotal})`,
-              updatedAt: new Date(),
-            },
-          });
+            if (candidate.matchedIngest) {
+              const match = candidate.matchedIngest;
+              await tx
+                .update(transactions)
+                .set({
+                  externalId: candidate.row.id,
+                  origin: "PLUGGY",
+                  externalStatus: candidate.row.status,
+                  invoiceRef: candidate.invoiceRef,
+                  installmentNumber: candidate.installmentNumber,
+                  installmentTotal: candidate.installmentTotal,
+                  categoryId: match.categoryId ?? (category.isTransfer ? null : category.categoryId),
+                  nature: match.categoryId ? match.nature : (category.nature ?? "VARIABLE"),
+                  isTransfer: match.categoryId ? match.isTransfer : category.isTransfer,
+                  updatedAt: new Date(),
+                })
+                .where(and(eq(transactions.id, match.id), eq(transactions.userId, userId)));
+            } else {
+              upsertRows.push({ id: createId(), userId, accountId: batch.local.id, date: candidate.date, description: candidate.row.description, amountCents: candidate.amountCents, kind: candidate.kind, nature: category.nature ?? "VARIABLE", categoryId: category.categoryId, isTransfer: category.isTransfer, origin: "PLUGGY" as const, externalId: candidate.row.id, externalStatus: candidate.row.status, invoiceRef: candidate.invoiceRef, installmentNumber: candidate.installmentNumber, installmentTotal: candidate.installmentTotal });
+            }
+          }
+          if (upsertRows.length) {
+            await tx.insert(transactions).values(upsertRows).onConflictDoUpdate({
+              target: [transactions.userId, transactions.accountId, transactions.externalId],
+              targetWhere: sql`${transactions.externalId} is not null`,
+              set: {
+                date: sql`excluded.date`, description: sql`excluded.description`,
+                amountCents: sql`excluded.amount_cents`, kind: sql`excluded.kind`,
+                categoryId: sql`CASE WHEN excluded.is_transfer THEN NULL ELSE COALESCE(${transactions.categoryId}, excluded.category_id) END`,
+                nature: sql`CASE WHEN excluded.is_transfer THEN excluded.nature WHEN ${transactions.categoryId} IS NULL THEN excluded.nature ELSE ${transactions.nature} END`,
+                isTransfer: sql`CASE WHEN excluded.is_transfer THEN true WHEN ${transactions.categoryId} IS NULL THEN excluded.is_transfer ELSE ${transactions.isTransfer} END`,
+                externalStatus: sql`excluded.external_status`, invoiceRef: sql`excluded.invoice_ref`,
+                installmentNumber: sql`COALESCE(excluded.installment_number, ${transactions.installmentNumber})`,
+                installmentTotal: sql`COALESCE(excluded.installment_total, ${transactions.installmentTotal})`,
+                updatedAt: new Date(),
+              },
+            });
+          }
         }
         if (batch.remote.type === "CREDIT") {
           for (const bill of batch.bills) {
