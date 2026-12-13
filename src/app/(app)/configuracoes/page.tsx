@@ -6,6 +6,7 @@ import { canUseCapability } from "@/lib/usage-profile";
 import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 import { requireUserId } from "@/lib/auth";
 import { getAccountsWithStats, getCategories, getUser } from "@/server/queries";
+import { getOpenFinanceSetup } from "@/server/actions/open-finance";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
 import { ProfileForm } from "./profile-form";
@@ -14,6 +15,8 @@ import { CategoriesPanel } from "./categories-panel";
 import { TelegramPanel } from "./telegram-panel";
 import { McpPanel } from "./mcp-panel";
 import { BackupButton } from "./backup-button";
+import { IntegrationPanel } from "./integracao/panel";
+import { resolveSettingsSection, SettingsSections, type SettingsSectionItem } from "./settings-sections";
 import Link from "next/link";
 import { Bell, ArrowRight } from "lucide-react";
 import { OnboardingSettingsActions } from "@/components/onboarding/settings-actions";
@@ -21,14 +24,170 @@ import { OnboardingSettingsActions } from "@/components/onboarding/settings-acti
 function localizedmetadata(locale: Locale) { return { title: translatePlanning(locale, "Configurações") }; }
 export async function generateMetadata() { return localizedmetadata(await getLocale()); }
 
-export default async function SettingsPage() {
+export default async function SettingsPage({
+  searchParams,
+}: {
+  searchParams?: Promise<{ secao?: string }>;
+}) {
   const locale = await getLocale().catch(() => "pt-BR" as const);
   const userId = await requireUserId();
+  const resolvedSearchParams = searchParams ? await searchParams : undefined;
+  const initialSection = resolveSettingsSection(resolvedSearchParams?.secao);
+
   const [user, accounts, categories] = await Promise.all([
     getUser(userId),
     getAccountsWithStats(userId),
     getCategories(userId),
   ]);
+
+  const canIntegrate = canUseCapability(user.usageProfile, "integration");
+  const openFinanceSetup = canIntegrate ? await getOpenFinanceSetup() : null;
+
+  const sections: SettingsSectionItem[] = [
+    {
+      id: "geral",
+      label: translatePlanning(locale, "Geral"),
+      content: (
+        <div className="space-y-4">
+          <OnboardingSettingsActions />
+
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <Card className="min-w-0">
+              <CardHeader title="Idioma / Language" subtitle={translatePlanning(locale, "Escolha o idioma do aplicativo.")} />
+              <LanguageToggle />
+            </Card>
+
+            <Card className="min-w-0">
+              <CardHeader
+                title={translatePlanning(locale, "Perfil financeiro")}
+                subtitle={translatePlanning(locale, "Renda e objetivos de economia.")}
+              />
+              <MobileDisclosure label={translatePlanning(locale, "Editar perfil financeiro")}>
+                <ProfileForm
+                  defaults={{
+                    name: user.name,
+                    income: user.monthlyIncomeCents,
+                    emergencyMonths: user.emergencyMonths,
+                    savingsTargetPct: user.savingsTargetPct,
+                  }}
+                />
+              </MobileDisclosure>
+            </Card>
+          </div>
+        </div>
+      ),
+    },
+    {
+      id: "conexoes",
+      label: translatePlanning(locale, "Conexões"),
+      content: (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          {openFinanceSetup && (
+            <Card className="min-w-0 lg:col-span-2">
+              <CardHeader
+                title="Open Finance"
+                subtitle={translatePlanning(locale, "Conecte o Pluggy e escolha a fonte de cada conta.")}
+              />
+              <div className="p-4 pt-0">
+                <IntegrationPanel initial={openFinanceSetup} userId={userId} />
+              </div>
+            </Card>
+          )}
+
+          <Card className="min-w-0">
+            <CardHeader title="Telegram" subtitle={translatePlanning(locale, "Vincule seu chat privado ao Mutano Contas.")} />
+            <TelegramPanel />
+          </Card>
+
+          <Card className="min-w-0">
+            <CardHeader
+              title={translatePlanning(locale, "MCP (Consulta externa)")}
+              subtitle={translatePlanning(locale, "Conecte assistentes externos via Streamable HTTP e token Bearer.")}
+            />
+            <McpPanel />
+          </Card>
+        </div>
+      ),
+    },
+    {
+      id: "contas",
+      label: translatePlanning(locale, "Contas & Categorias"),
+      content: (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Card className="min-w-0 lg:col-span-2">
+            <CardHeader
+              title={translatePlanning(locale, "Contas e cartões")}
+              subtitle={translatePlanning(locale, "Gerencie suas contas financeiras.")}
+            />
+            <AccountsPanel
+              accounts={accounts.map((a) => ({
+                id: a.id,
+                name: a.name,
+                type: a.type,
+                color: a.color,
+                institution: a.institution,
+                archived: a.archived,
+                transactionCount: a.transactionCount,
+                recurringCount: a.recurringCount,
+                closingDay: a.closingDay,
+                dueDay: a.dueDay,
+              }))}
+            />
+          </Card>
+
+          <Card className="min-w-0 lg:col-span-2">
+            <CardHeader
+              title={translatePlanning(locale, "Categorias")}
+              subtitle={translatePlanning(locale, "As palavras-chave são o que faz a importação adivinhar a categoria certa. Separe por vírgula.")}
+            />
+            <CategoriesPanel
+              categories={categories.map((c) => ({
+                id: c.id,
+                name: c.name,
+                kind: c.kind as "INCOME" | "EXPENSE",
+                nature: c.nature as "FIXED" | "VARIABLE",
+                color: c.color,
+                keywords: c.keywords,
+              }))}
+            />
+          </Card>
+        </div>
+      ),
+    },
+    {
+      id: "dados",
+      label: translatePlanning(locale, "Notificações & Dados"),
+      content: (
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Card className="min-w-0 border-[var(--acento)]/30">
+            <CardHeader
+              title={translatePlanning(locale, "Notificações")}
+              subtitle={translatePlanning(locale, "Caixa de avisos no app, Web Push nativo (PWA) e preferências por canal.")}
+            />
+            <div className="p-4 pt-0">
+              <Link
+                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 py-2 text-sm font-semibold text-[var(--on-acento)] transition hover:opacity-90"
+                href="/notificacoes"
+              >
+                <Bell className="size-4" />
+                {translatePlanning(locale, "Abrir notificações")} <ArrowRight className="size-4" />
+              </Link>
+            </div>
+          </Card>
+
+          <Card className="min-w-0">
+            <CardHeader
+              title={translatePlanning(locale, "Backup / Exportação")}
+              subtitle={translatePlanning(locale, "Exporte um backup completo do seu perfil financeiro em JSON.")}
+            />
+            <div className="p-4 pt-0">
+              <BackupButton />
+            </div>
+          </Card>
+        </div>
+      ),
+    },
+  ];
 
   return (
     <>
@@ -37,108 +196,12 @@ export default async function SettingsPage() {
         description={translatePlanning(locale, "Renda, contas e categorias.")}
       />
 
-      <OnboardingSettingsActions />
-
-      <Card className="mb-4">
-        <CardHeader title="Idioma / Language" subtitle={translatePlanning(locale, "Escolha o idioma do aplicativo.")} />
-        <LanguageToggle />
-      </Card>
-
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-        <Card className="min-w-0 border-[var(--acento)]/30 lg:col-span-2">
-          <CardHeader
-            title={translatePlanning(locale, "Notificações")}
-            subtitle={translatePlanning(locale, "Caixa de avisos no app, Web Push nativo (PWA) e preferências por canal.")}
-          />
-          <div className="p-4 pt-0">
-            <Link
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 py-2 text-sm font-semibold text-[var(--on-acento)] transition hover:opacity-90"
-              href="/notificacoes"
-            >
-              <Bell className="size-4" />
-              {translatePlanning(locale, "Abrir notificações")} <ArrowRight className="size-4" />
-            </Link>
-          </div>
-        </Card>
-
-        <Card className="min-w-0 lg:col-span-2 xl:col-span-1">
-          <CardHeader title="Telegram" subtitle={translatePlanning(locale, "Vincule seu chat privado ao Mutano Contas.")} />
-          <TelegramPanel />
-        </Card>
-        {canUseCapability(user.usageProfile, "integration") && (<Card className="min-w-0 lg:col-span-2 xl:col-span-1">
-          <CardHeader title="Open Finance" subtitle={translatePlanning(locale, "Conecte o Pluggy e escolha a fonte de cada conta.")} />
-          <div className="p-4 pt-0"><Link className="inline-flex min-h-11 items-center text-sm font-medium text-[var(--text-brand)] underline" href="/configuracoes/integracao">{translatePlanning(locale, "Configurar integração")}</Link></div>
-        </Card>)}
-        <Card className="min-w-0 lg:col-span-2">
-          <CardHeader
-            title={translatePlanning(locale, "MCP (Consulta externa)")}
-            subtitle={translatePlanning(locale, "Conecte assistentes externos via Streamable HTTP e token Bearer.")}
-          />
-          <McpPanel />
-        </Card>
-        <Card className="min-w-0">
-          <CardHeader
-            title={translatePlanning(locale, "Perfil financeiro")}
-            subtitle={translatePlanning(locale, "Renda e objetivos de economia.")}
-          />
-          <MobileDisclosure label={translatePlanning(locale, "Editar perfil financeiro")}><ProfileForm
-            defaults={{
-              name: user.name,
-              income: user.monthlyIncomeCents,
-              emergencyMonths: user.emergencyMonths,
-              savingsTargetPct: user.savingsTargetPct,
-            }}
-          /></MobileDisclosure>
-        </Card>
-
-        <Card className="min-w-0">
-          <CardHeader
-            title={translatePlanning(locale, "Contas e cartões")}
-            subtitle={translatePlanning(locale, "Gerencie suas contas financeiras.")}
-          />
-          <AccountsPanel
-            accounts={accounts.map((a) => ({
-              id: a.id,
-              name: a.name,
-              type: a.type,
-              color: a.color,
-              institution: a.institution,
-              archived: a.archived,
-              transactionCount: a.transactionCount,
-              recurringCount: a.recurringCount,
-              closingDay: a.closingDay,
-              dueDay: a.dueDay,
-            }))}
-          />
-        </Card>
-
-        <Card className="min-w-0 lg:col-span-2">
-          <CardHeader
-            title={translatePlanning(locale, "Categorias")}
-            subtitle={translatePlanning(locale, "As palavras-chave são o que faz a importação adivinhar a categoria certa. Separe por vírgula.")}
-          />
-          <CategoriesPanel
-            categories={categories.map((c) => ({
-              id: c.id,
-              name: c.name,
-              kind: c.kind as "INCOME" | "EXPENSE",
-              nature: c.nature as "FIXED" | "VARIABLE",
-              color: c.color,
-              keywords: c.keywords,
-            }))}
-          />
-        </Card>
-
-        <Card className="min-w-0 lg:col-span-2">
-          <CardHeader
-            title={translatePlanning(locale, "Dados")}
-            subtitle={translatePlanning(locale, "Exporte um backup completo do seu perfil financeiro em JSON.")}
-          />
-          <div className="p-4">
-            <BackupButton />
-          </div>
-        </Card>
-      </div>
+      <SettingsSections
+        key={initialSection}
+        sections={sections}
+        ariaLabel={translatePlanning(locale, "Seções de configurações")}
+        initialSection={initialSection}
+      />
     </>
   );
 }

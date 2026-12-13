@@ -54,7 +54,8 @@ describe("profile-aware shell", () => {
     expect(html).not.toContain('aria-label="Novo lançamento"');
     expect(html).not.toContain('href="/importar"');
     expect(html).toContain('href="/recorrentes"');
-    expect(html).toContain('href="/configuracoes/integracao"');
+    expect(html).toContain('href="/configuracoes"');
+    expect(html).not.toContain('href="/configuracoes/integracao"');
     expect(html).toContain('href="/usuario"');
   });
   it("renders manual entry but hides integration links in manual mode", () => {
@@ -65,6 +66,6 @@ describe("profile-aware shell", () => {
   });
   it("keeps both paths and planning in hybrid mode", () => {
     const html = markup("hibrido");
-    for (const route of ["/importar", "/configuracoes/integracao", "/metas", "/orcamento", "/contas-a-pagar", "/dividas"]) expect(html).toContain(`href="${route}"`);
+    for (const route of ["/importar", "/configuracoes", "/metas", "/orcamento", "/contas-a-pagar", "/dividas"]) expect(html).toContain(`href="${route}"`);
   });
 });

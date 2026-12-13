@@ -1,6 +1,6 @@
 import type { Locale } from "@/lib/i18n/config";
 import { getTranslator, type DictionaryKey } from "@/lib/i18n/dictionaries";
-import { BarChart3, FileUp, LayoutDashboard, PiggyBank, Plug, Receipt, ReceiptText, Repeat, Settings, Target, TrendingDown, TrendingUp, Wallet } from "lucide-react";
+import { BarChart3, FileUp, LayoutDashboard, PiggyBank, Receipt, ReceiptText, Repeat, Settings, Target, TrendingDown, TrendingUp, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { canVisitRoute, type UsageProfile } from "@/lib/usage-profile";
 
@@ -24,7 +24,6 @@ const navigationSections: { id: string; label: DictionaryKey; items: (Omit<Navig
   ] },
   { id: "integration", label: "Sistema", items: [
     { href: "/importar", label: "Importar", icon: FileUp },
-    { href: "/configuracoes/integracao", label: "Conexões", icon: Plug },
     { href: "/configuracoes", label: "Configurações", icon: Settings },
   ] },
 ];
