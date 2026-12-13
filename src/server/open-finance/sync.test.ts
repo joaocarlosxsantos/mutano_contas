@@ -159,4 +159,92 @@ describe("núcleo de sync comum ao botão, painel e Telegram", () => {
     expect(mocks.remote).not.toHaveBeenCalled();
     expect(vi.mocked(console.error)).not.toHaveBeenCalled();
   });
+
+  it("concilia lançamento ingest:% dentro de ±3 dias atualizando-o sem inserir duplicata", async () => {
+    mocks.remote.mockResolvedValue([{ id: "remote", type: "BANK", currencyCode: "BRL", balance: 10 }]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [
+        {
+          id: "pluggy_tx_1",
+          accountId: "remote",
+          date: "2026-11-11",
+          amount: 45.9,
+          type: "DEBIT",
+          description: "UBER *TRIP",
+          status: "POSTED",
+          currencyCode: "BRL",
+        },
+      ],
+      invalid: 0,
+    });
+
+    const txUpdates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const txInserts = vi.fn();
+    let selectCall = 0;
+
+    mocks.transaction.mockImplementation(async (callback) =>
+      callback({
+        select: () => {
+          let table: unknown;
+          const query = {
+            from: (t: unknown) => {
+              table = t;
+              return query;
+            },
+            where: () => query,
+            for: () => query,
+            limit: async () => (table === accounts ? [{ id: "local" }] : []),
+            then: (resolve: (rows: unknown[]) => unknown) => {
+              if (table === transactions) {
+                selectCall++;
+                // Primeira consulta em transactions é existingRows (PLUGGY), segunda é ingestRows (ingest:%)
+                const rows =
+                  selectCall % 2 === 1
+                    ? []
+                    : [
+                        {
+                          id: "tx_ingest_local",
+                          kind: "EXPENSE",
+                          amountCents: 4590,
+                          date: new Date("2026-11-10T12:00:00.000Z"),
+                          description: "Uber",
+                          categoryId: "cat_transporte",
+                          nature: "VARIABLE",
+                          isTransfer: false,
+                          externalId: "ingest:abc123",
+                        },
+                      ];
+                return Promise.resolve(rows).then(resolve);
+              }
+              return Promise.resolve([]).then(resolve);
+            },
+          };
+          return query;
+        },
+        update: (table: unknown) => ({
+          set: (values: Record<string, unknown>) => ({
+            where: async () => {
+              txUpdates.push({ table, values });
+            },
+          }),
+        }),
+        insert: txInserts,
+      }),
+    );
+
+    const result = await syncOpenFinanceForUser("owner", id, "manual");
+    expect(result).toMatchObject({
+      ok: true,
+      imported: 1,
+      accounts: [{ inserted: 0, updated: 1 }],
+    });
+    expect(txInserts).not.toHaveBeenCalled();
+    const txUpdate = txUpdates.find((u) => u.table === transactions);
+    expect(txUpdate?.values).toMatchObject({
+      externalId: "pluggy_tx_1",
+      origin: "PLUGGY",
+      externalStatus: "POSTED",
+      categoryId: "cat_transporte",
+    });
+  });
 });
