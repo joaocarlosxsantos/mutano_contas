@@ -36,6 +36,7 @@ describe("settings sections", () => {
     expect(html).toContain('aria-label="Seções de configurações"');
     expect(html).toContain('role="tab"');
     expect(html).toContain("min-h-11");
+    expect(html).toContain("cursor-pointer");
     expect(html).toContain("focus-visible:ring-2");
     expect(html).toContain('id="settings-tab-conexoes"');
     expect(html).toContain('aria-selected="true"');
