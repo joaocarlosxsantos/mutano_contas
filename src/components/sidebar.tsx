@@ -1,6 +1,5 @@
 "use client";
 
-import { LanguageToggle } from "@/components/language-toggle";
 import { useLocale } from "@/lib/i18n/context";
 import { useTranslation } from "@/lib/i18n/use-translation";
 
@@ -14,7 +13,6 @@ import { NavigationSections } from "@/components/navigation-sections";
 import { getNavigationSections } from "@/components/navigation-model";
 import { useUsageProfile } from "@/components/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
-import { ThemeToggle } from "@/components/theme-toggle";
 import { NotificationBell } from "@/components/notification-center";
 import { Logo } from "@/components/brand/logo";
 import { BottomNav, QuickEntry } from "@/components/bottom-nav";
@@ -39,7 +37,6 @@ export function Sidebar({ userName, accounts, categories }: {
       {brand}
       <div className="flex shrink-0 items-center gap-1.5">
         <NotificationBell mobileOnly />
-        <span className="flex items-center gap-1 lg:hidden"><LanguageToggle /><ThemeToggle /></span>
       </div>
     </header>
     <aside className="sticky top-0 hidden h-dvh w-[232px] shrink-0 flex-col border-r border-[var(--line)] bg-[var(--bg)] p-4 pt-[84px] lg:flex">
