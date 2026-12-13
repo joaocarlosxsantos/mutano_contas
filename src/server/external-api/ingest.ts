@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, gte, lte, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { accounts, categories, categoryRules, transactions } from "@/db/schema";
@@ -10,6 +10,10 @@ import { MAX_CENTS } from "@/lib/money";
 import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
 import { normalizeDescription } from "@/server/categorization/normalize";
 import { anchorPluggyCivilDate } from "@/server/open-finance/cutoff";
+import {
+  descriptionsCompatible,
+  INGEST_RECONCILE_WINDOW_MS,
+} from "@/server/open-finance/reconcile-ingest";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
@@ -156,6 +160,20 @@ function normalizeCardLabel(value: string): string {
     .trim();
 }
 
+function extractCardTokens(normalized: string): string[] {
+  return normalized
+    .split(" ")
+    .map((token) => token.trim())
+    .filter((token) => token.length >= 3);
+}
+
+function hasFullTokenMatch(labelNorm: string, targetNorm: string): boolean {
+  if (!labelNorm || !targetNorm) return false;
+  const labelTokens = new Set(extractCardTokens(labelNorm));
+  if (labelTokens.size === 0) return false;
+  return extractCardTokens(targetNorm).some((token) => labelTokens.has(token));
+}
+
 export interface IngestAccountCandidate {
   id: string;
   name: string;
@@ -189,10 +207,7 @@ export function selectIngestAccount(
       let matchScore = 0;
       if (nameNorm === target || (instNorm && instNorm === target)) {
         matchScore = 100 + isCardBonus;
-      } else if (
-        (nameNorm && (nameNorm.includes(target) || target.includes(nameNorm))) ||
-        (instNorm && (instNorm.includes(target) || target.includes(instNorm)))
-      ) {
+      } else if (hasFullTokenMatch(nameNorm, target) || hasFullTokenMatch(instNorm, target)) {
         matchScore = 50 + isCardBonus;
       }
 
@@ -255,6 +270,53 @@ export async function ingestExternalTransaction(
   }
 
   const { account } = selection;
+  const date = anchorPluggyCivilDate(dateStr);
+  const windowStart = new Date(date.getTime() - INGEST_RECONCILE_WINDOW_MS);
+  const windowEnd = new Date(date.getTime() + INGEST_RECONCILE_WINDOW_MS);
+
+  const recentPluggyRows = await db
+    .select({
+      id: transactions.id,
+      description: transactions.description,
+      date: transactions.date,
+      categoryId: transactions.categoryId,
+      isTransfer: transactions.isTransfer,
+    })
+    .from(transactions)
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        eq(transactions.accountId, account.id),
+        eq(transactions.origin, "PLUGGY"),
+        eq(transactions.kind, data.kind),
+        eq(transactions.amountCents, amountCents),
+        gte(transactions.date, windowStart),
+        lte(transactions.date, windowEnd),
+      ),
+    );
+
+  const existingPluggy = recentPluggyRows
+    .filter((row) => descriptionsCompatible(row.description, description))
+    .sort(
+      (a, b) =>
+        Math.abs(a.date.getTime() - date.getTime()) -
+        Math.abs(b.date.getTime() - date.getTime()),
+    )[0];
+
+  if (existingPluggy) {
+    return {
+      ok: true,
+      ignored: false,
+      duplicate: true,
+      transactionId: existingPluggy.id,
+      accountId: account.id,
+      accountName: account.name,
+      amountCents,
+      categoryId: existingPluggy.categoryId ?? null,
+      isTransfer: existingPluggy.isTransfer ?? false,
+    };
+  }
+
   const normalized = normalizeDescription(description);
   const idempotencyKey = crypto
     .createHash("sha256")
@@ -297,7 +359,6 @@ export async function ingestExternalTransaction(
     ownAccountNames,
   );
 
-  const date = anchorPluggyCivilDate(dateStr);
   const invoiceRef =
     account.type === "CREDIT_CARD"
       ? resolveTransactionInvoiceRef({

@@ -30,7 +30,7 @@ function significantTokens(normalizedKey: string): Set<string> {
   );
 }
 
-function descriptionsCompatible(candidateDesc: string, ingestDesc: string): boolean {
+export function descriptionsCompatible(candidateDesc: string, ingestDesc: string): boolean {
   const normA = normalizeDescription(candidateDesc).key;
   const normB = normalizeDescription(ingestDesc).key;
   if (!normA || !normB) return false;
