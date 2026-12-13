@@ -2,6 +2,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { getLocale } from "@/lib/i18n/server";
 import { LanguageToggle } from "@/components/language-toggle";
+import { ThemeToggle } from "@/components/theme-toggle";
 import { canUseCapability } from "@/lib/usage-profile";
 import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 import { requireUserId } from "@/lib/auth";
@@ -54,8 +55,26 @@ export default async function SettingsPage({
 
           <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
             <Card className="min-w-0">
-              <CardHeader title="Idioma / Language" subtitle={translatePlanning(locale, "Escolha o idioma do aplicativo.")} />
-              <LanguageToggle />
+              <CardHeader
+                title={translatePlanning(locale, "Idioma e tema")}
+                subtitle={translatePlanning(locale, "Escolha o idioma e a aparência do aplicativo.")}
+              />
+              <div className="divide-y divide-[var(--line)]">
+                <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--text)]">{translatePlanning(locale, "Idioma")}</p>
+                    <p className="text-xs leading-snug text-[var(--text-muted)]">{translatePlanning(locale, "Escolha o idioma do aplicativo.")}</p>
+                  </div>
+                  <LanguageToggle />
+                </div>
+                <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-medium text-[var(--text)]">{translatePlanning(locale, "Tema")}</p>
+                    <p className="text-xs leading-snug text-[var(--text-muted)]">{translatePlanning(locale, "Alterne entre claro e escuro.")}</p>
+                  </div>
+                  <ThemeToggle />
+                </div>
+              </div>
             </Card>
 
             <Card className="min-w-0">

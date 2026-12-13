@@ -68,4 +68,14 @@ describe("profile-aware shell", () => {
     const html = markup("hibrido");
     for (const route of ["/importar", "/configuracoes", "/metas", "/orcamento", "/contas-a-pagar", "/dividas"]) expect(html).toContain(`href="${route}"`);
   });
+  it("does not render language or theme toggles in Sidebar or UserMenuFooter", () => {
+    const sidebarHtml = markup("hibrido");
+    const footerHtml = renderToStaticMarkup(createElement(UserMenuFooter, { userName: "QA", pathname: "/usuario" }));
+
+    for (const html of [sidebarHtml, footerHtml]) {
+      expect(html).not.toContain('aria-label="Idioma"');
+      expect(html).not.toContain("Usar tema escuro");
+      expect(html).not.toContain("Usar tema claro");
+    }
+  });
 });

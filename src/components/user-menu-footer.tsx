@@ -3,8 +3,6 @@
 import { useTranslation } from "@/lib/i18n/use-translation";
 
 
-import { LanguageToggle } from "./language-toggle";
-import { ThemeToggle } from "./theme-toggle";
 import Link from "next/link";
 import { UserRound } from "lucide-react";
 import { LogoutButton } from "./logout-button";
@@ -19,7 +17,6 @@ export function UserMenuFooter({ userName, pathname, onNavigate }: { userName: s
       <span className="flex size-9 shrink-0 items-center justify-center rounded-full bg-[var(--surface-2)]"><UserRound aria-hidden="true" className="size-5" strokeWidth={1.5} /></span>
       <span className="min-w-0"><span className="block truncate text-sm font-medium">{userName}</span><span className="block text-xs text-[var(--text-muted)]">{t("Minha conta")}</span></span>
     </Link>
-    <div className="mt-3 flex items-center gap-2 px-3"><LanguageToggle /><ThemeToggle /></div>
     <LogoutButton />
   </div>;
 }

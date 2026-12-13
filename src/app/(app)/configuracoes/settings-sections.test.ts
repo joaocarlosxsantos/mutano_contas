@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { resolveSettingsSection, SETTINGS_SECTION_IDS } from "./settings-sections-model";
 import { SettingsSections } from "./settings-sections";
 
@@ -52,5 +53,25 @@ describe("settings sections", () => {
     expect(modelSource).not.toMatch(/["']use client["']/);
     expect(pageSource).toMatch(/import\s+\{[^}]*\bresolveSettingsSection\b[^}]*\}\s+from\s+["']\.\/settings-sections-model["']/);
     expect(pageSource).not.toMatch(/import\s+\{[^}]*\bresolveSettingsSection\b[^}]*\}\s+from\s+["']\.\/settings-sections["']/);
+  });
+
+  it("includes compact Idioma e tema card with LanguageToggle, ThemeToggle and i18n keys", () => {
+    const pageSource = readFileSync(join(__dirname, "page.tsx"), "utf8");
+
+    expect(pageSource).toContain("<LanguageToggle />");
+    expect(pageSource).toContain("<ThemeToggle />");
+    expect(pageSource).toContain('translatePlanning(locale, "Idioma e tema")');
+    expect(pageSource).not.toContain("Idioma / Language");
+
+    for (const key of [
+      "Idioma e tema",
+      "Escolha o idioma e a aparência do aplicativo.",
+      "Idioma",
+      "Tema",
+      "Alterne entre claro e escuro.",
+    ]) {
+      expect(translatePlanning("pt-BR", key)).toBe(key);
+      expect(translatePlanning("en", key)).not.toBe(key);
+    }
   });
 });
