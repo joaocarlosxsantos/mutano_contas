@@ -1,7 +1,10 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { resolveSettingsSection, SETTINGS_SECTION_IDS, SettingsSections } from "./settings-sections";
+import { resolveSettingsSection, SETTINGS_SECTION_IDS } from "./settings-sections-model";
+import { SettingsSections } from "./settings-sections";
 
 describe("settings sections", () => {
   it("resolves valid section ids and falls back to geral", () => {
@@ -40,5 +43,14 @@ describe("settings sections", () => {
     expect(html).not.toContain("Conteúdo Geral");
     expect(html).not.toContain("Conteúdo Contas");
     expect(html).not.toContain("Conteúdo Dados");
+  });
+
+  it("keeps settings-sections-model server-safe and imported directly by page.tsx", () => {
+    const modelSource = readFileSync(join(__dirname, "settings-sections-model.ts"), "utf8");
+    const pageSource = readFileSync(join(__dirname, "page.tsx"), "utf8");
+
+    expect(modelSource).not.toMatch(/["']use client["']/);
+    expect(pageSource).toMatch(/import\s+\{[^}]*\bresolveSettingsSection\b[^}]*\}\s+from\s+["']\.\/settings-sections-model["']/);
+    expect(pageSource).not.toMatch(/import\s+\{[^}]*\bresolveSettingsSection\b[^}]*\}\s+from\s+["']\.\/settings-sections["']/);
   });
 });

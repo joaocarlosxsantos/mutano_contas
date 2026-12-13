@@ -2,18 +2,15 @@
 
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
-
-export const SETTINGS_SECTION_IDS = ["geral", "conexoes", "contas", "dados"] as const;
-export type SettingsSectionId = (typeof SETTINGS_SECTION_IDS)[number];
+import {
+  resolveSettingsSection,
+  type SettingsSectionId,
+} from "./settings-sections-model";
 
 export interface SettingsSectionItem {
   id: SettingsSectionId;
   label: string;
   content: ReactNode;
-}
-
-export function resolveSettingsSection(value: string | null | undefined): SettingsSectionId {
-  return SETTINGS_SECTION_IDS.includes(value as SettingsSectionId) ? (value as SettingsSectionId) : "geral";
 }
 
 export function SettingsSections({
