@@ -862,7 +862,23 @@ export const ptBR = {
   "Conectado": "Conectado",
   "Aguarde...": "Aguarde...",
   "Carregando...": "Carregando...",
-  "Removendo…": "Removendo…"
+  "Removendo…": "Removendo…",
+  "Apple Pay (Atalho do iPhone)": "Apple Pay (Atalho do iPhone)",
+  "Registre compras do Apple Pay automaticamente sem duplicar com o Open Finance.": "Registre compras do Apple Pay automaticamente sem duplicar com o Open Finance.",
+  "O que faz": "O que faz",
+  "Envia automaticamente cada compra feita com Apple Pay no iPhone para o Mutano Contas assim que você aproxima o celular.": "Envia automaticamente cada compra feita com Apple Pay no iPhone para o Mutano Contas assim que você aproxima o celular.",
+  "Por que usar": "Por que usar",
+  "Mantém faturas e orçamento atualizados em tempo real sem esperar o banco, e concilia automaticamente quando o Open Finance (Pluggy) sincronizar depois.": "Mantém faturas e orçamento atualizados em tempo real sem esperar o banco, e concilia automaticamente quando o Open Finance (Pluggy) sincronizar depois.",
+  "Como configurar": "Como configurar",
+  "Gere um token Bearer no card MCP (Consulta externa) acima e copie o valor completo.": "Gere um token Bearer no card MCP (Consulta externa) acima e copie o valor completo.",
+  "Instale o atalho pronto no iPhone pelo botão abaixo e cole o token quando solicitado.": "Instale o atalho pronto no iPhone pelo botão abaixo e cole o token quando solicitado.",
+  "No app Atalhos, crie uma Automação de Transação (Carteira / Apple Pay) marcada como Executar Imediatamente.": "No app Atalhos, crie uma Automação de Transação (Carteira / Apple Pay) marcada como Executar Imediatamente.",
+  "Selecione um ou vários cartões de crédito no iPhone (deixe cartões de Vale-Alimentação desmarcados): o sistema vincula cada compra automaticamente pelo nome do cartão, banco ou últimos 4 dígitos.": "Selecione um ou vários cartões de crédito no iPhone (deixe cartões de Vale-Alimentação desmarcados): o sistema vincula cada compra automaticamente pelo nome do cartão, banco ou últimos 4 dígitos.",
+  "Adicionar Atalho no iPhone": "Adicionar Atalho no iPhone",
+  "Se você tiver 2 cartões do mesmo banco, coloque os últimos 4 dígitos no nome do cartão em Contas & Categorias (ex.: Itaú 4321) para evitar confusão.": "Se você tiver 2 cartões do mesmo banco, coloque os últimos 4 dígitos no nome do cartão em Contas & Categorias (ex.: Itaú 4321) para evitar confusão.",
+  "O link direto do atalho para iPhone ainda não está disponível neste ambiente. Enquanto isso, você pode configurar a automação manualmente no app Atalhos usando o token gerado no card acima.": "O link direto do atalho para iPhone ainda não está disponível neste ambiente. Enquanto isso, você pode configurar a automação manualmente no app Atalhos usando o token gerado no card acima.",
+  "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.": "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.",
+  "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).": "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda)."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -1727,7 +1743,23 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Conectado": "Connected",
   "Aguarde...": "Please wait...",
   "Carregando...": "Loading...",
-  "Removendo…": "Removing…"
+  "Removendo…": "Removing…",
+  "Apple Pay (Atalho do iPhone)": "Apple Pay (iPhone Shortcut)",
+  "Registre compras do Apple Pay automaticamente sem duplicar com o Open Finance.": "Automatically log Apple Pay purchases without duplicating Open Finance transactions.",
+  "O que faz": "What it does",
+  "Envia automaticamente cada compra feita com Apple Pay no iPhone para o Mutano Contas assim que você aproxima o celular.": "Automatically sends each Apple Pay purchase on your iPhone to Mutano Contas as soon as you tap to pay.",
+  "Por que usar": "Why use it",
+  "Mantém faturas e orçamento atualizados em tempo real sem esperar o banco, e concilia automaticamente quando o Open Finance (Pluggy) sincronizar depois.": "Keeps credit card bills and budgets updated in real time without waiting for your bank, and reconciles automatically when Open Finance (Pluggy) syncs later.",
+  "Como configurar": "How to set up",
+  "Gere um token Bearer no card MCP (Consulta externa) acima e copie o valor completo.": "Generate a Bearer token in the MCP (External Query) card above and copy the full value.",
+  "Instale o atalho pronto no iPhone pelo botão abaixo e cole o token quando solicitado.": "Install the ready-to-use shortcut on your iPhone using the button below and paste the token when prompted.",
+  "No app Atalhos, crie uma Automação de Transação (Carteira / Apple Pay) marcada como Executar Imediatamente.": "In the Shortcuts app, create a Transaction (Wallet / Apple Pay) Automation set to Run Immediately.",
+  "Selecione um ou vários cartões de crédito no iPhone (deixe cartões de Vale-Alimentação desmarcados): o sistema vincula cada compra automaticamente pelo nome do cartão, banco ou últimos 4 dígitos.": "Select one or multiple credit cards on your iPhone (leave meal/food voucher cards unchecked): the system automatically links each purchase by card name, bank, or last 4 digits.",
+  "Adicionar Atalho no iPhone": "Add Shortcut on iPhone",
+  "Se você tiver 2 cartões do mesmo banco, coloque os últimos 4 dígitos no nome do cartão em Contas & Categorias (ex.: Itaú 4321) para evitar confusão.": "If you have 2 cards from the same bank, add the last 4 digits to the card name in Accounts & Categories (e.g., Itaú 4321) to avoid confusion.",
+  "O link direto do atalho para iPhone ainda não está disponível neste ambiente. Enquanto isso, você pode configurar a automação manualmente no app Atalhos usando o token gerado no card acima.": "The direct iPhone shortcut link is not available in this environment yet. In the meantime, you can set up the automation manually in the Shortcuts app using the token generated in the card above.",
+  "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.": "Demo video showing how to create the Apple Pay Transaction automation in the iPhone Shortcuts app and select one or multiple cards.",
+  "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).": "Demo video · Apple Pay automation in the iPhone Shortcuts app (on-demand playback)."
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }

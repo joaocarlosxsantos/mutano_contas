@@ -15,6 +15,7 @@ import { AccountsPanel } from "./accounts-panel";
 import { CategoriesPanel } from "./categories-panel";
 import { TelegramPanel } from "./telegram-panel";
 import { McpPanel } from "./mcp-panel";
+import { ApplePayPanel } from "./apple-pay-panel";
 import { BackupButton } from "./backup-button";
 import { IntegrationPanel } from "./integracao/panel";
 import { resolveSettingsSection } from "./settings-sections-model";
@@ -125,6 +126,14 @@ export default async function SettingsPage({
               subtitle={translatePlanning(locale, "Conecte assistentes externos via Streamable HTTP e token Bearer.")}
             />
             <McpPanel />
+          </Card>
+
+          <Card className="min-w-0 lg:col-span-2">
+            <CardHeader
+              title={translatePlanning(locale, "Apple Pay (Atalho do iPhone)")}
+              subtitle={translatePlanning(locale, "Registre compras do Apple Pay automaticamente sem duplicar com o Open Finance.")}
+            />
+            <ApplePayPanel />
           </Card>
         </div>
       ),
