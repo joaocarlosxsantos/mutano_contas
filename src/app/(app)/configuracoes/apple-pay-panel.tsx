@@ -6,6 +6,9 @@ import { Button } from "@/components/ui/button";
 import { useLocale } from "@/lib/i18n/context";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 
+export const DEFAULT_APPLE_SHORTCUT_URL =
+  "https://www.icloud.com/shortcuts/6373299b62b84b5ebf7b282417281896";
+
 /** Valida que a URL do atalho iCloud usa HTTPS antes de expô-la como link clicável. */
 export function resolveAppleShortcutUrl(rawUrl: string | undefined): string | null {
   if (!rawUrl) return null;
@@ -20,7 +23,7 @@ export function resolveAppleShortcutUrl(rawUrl: string | undefined): string | nu
 }
 
 export function ApplePayPanel({
-  shortcutUrl = process.env.NEXT_PUBLIC_APPLE_SHORTCUT_URL,
+  shortcutUrl = process.env.NEXT_PUBLIC_APPLE_SHORTCUT_URL || DEFAULT_APPLE_SHORTCUT_URL,
 }: {
   shortcutUrl?: string;
 }) {
