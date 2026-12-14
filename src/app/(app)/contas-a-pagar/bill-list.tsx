@@ -135,7 +135,7 @@ export function BillList({
               </button>
 
               {!isGroupCollapsed ? (
-                <ul className="divide-y divide-[var(--border)] transition-all duration-300">
+                <ul className="divide-y divide-[var(--border)]">
                   {sortedItems.map((bill) => (
                     <BillItem
                       key={bill.id}

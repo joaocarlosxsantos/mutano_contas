@@ -10,7 +10,7 @@ export function MobileDisclosure({ label, children }: { label: string; children:
   const id = useId();
   return <div className="min-w-0">
     <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}
-      className="flex min-h-11 w-full min-w-0 items-center justify-between gap-3 rounded-xl border bg-[var(--surface-2)] px-3 py-2 text-left text-sm font-medium lg:hidden">
+      className="flex min-h-11 w-full min-w-0 cursor-pointer items-center justify-between gap-3 rounded-xl border bg-[var(--surface-2)] px-3 py-2 text-left text-sm font-medium focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] lg:hidden">
       <span className="min-w-0 break-words">{label}</span>
       <ChevronDown aria-hidden="true" className={cn("size-4 shrink-0 transition-transform motion-reduce:transition-none", open && "rotate-180")} />
     </button>

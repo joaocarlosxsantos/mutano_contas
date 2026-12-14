@@ -22,6 +22,7 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
 import { Sheet } from "@/components/sheet";
 import { Field, Select } from "@/components/ui/field";
+import { Hint } from "@/components/ui/hint";
 import { useLocale } from "@/lib/i18n/context";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
@@ -197,7 +198,7 @@ function Row({
   const [pending, start] = useTransition();
   const [splitOpen, setSplitOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
-  const [categoryError, setCategoryError] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
   const confirm = useConfirm();
   const options = categories.filter((c) => c.kind === tx.kind);
   const canSplit = tx.kind === "EXPENSE" && !tx.isTransfer;
@@ -223,12 +224,25 @@ function Row({
     ? tx.transferRoute
     : tx.accountName;
 
-  function chooseCategory(value: string) {
-    setCategoryError("");
+  function runRowAction(action: () => Promise<unknown>, fallbackMessage: string) {
+    setActionError(null);
     start(async () => {
-      try { await setTransactionCategory(tx.id, value || null); }
-      catch { setCategoryError(dict["Não foi possível alterar a categoria. Tente novamente."]); }
+      try {
+        const result = (await action()) as { error?: string } | void;
+        if (result?.error) {
+          setActionError(result.error);
+        }
+      } catch {
+        setActionError(fallbackMessage);
+      }
     });
+  }
+
+  function chooseCategory(value: string) {
+    runRowAction(
+      () => setTransactionCategory(tx.id, value || null),
+      dict["Não foi possível alterar a categoria. Tente novamente."],
+    );
   }
 
   const rowActions = <>
@@ -275,9 +289,10 @@ function Row({
           disabled={pending}
           onClick={() => {
             setCategoryOpen(false);
-            start(async () => {
-              await setTransactionTransfer(tx.id, !tx.isTransfer);
-            });
+            runRowAction(
+              () => setTransactionTransfer(tx.id, !tx.isTransfer),
+              dict["Não foi possível atualizar a transferência. Tente novamente."],
+            );
           }}
           className={["inline-flex items-center justify-center",["min-h-11 min-w-11", cn(
             "shrink-0 cursor-pointer rounded-[var(--radius-xs)] p-1.5 transition-colors hover:bg-[var(--surface-2)]",
@@ -305,9 +320,10 @@ function Row({
             tone: "danger",
           });
           if (!ok) return;
-          start(async () => {
-            await deleteTransaction(tx.id);
-          });
+          runRowAction(
+            () => deleteTransaction(tx.id),
+            dict["Não foi possível excluir o lançamento. Tente novamente."],
+          );
         }}
         className="inline-flex items-center justify-center min-h-11 min-w-11 shrink-0 cursor-pointer rounded-[var(--radius-xs)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
       >
@@ -325,7 +341,10 @@ function Row({
             tone: "danger",
           });
           if (!ok) return;
-          start(async () => { await deletePluggyTransaction({ transactionId: tx.id, confirmation: "EXCLUIR LANCAMENTO PLUGGY" }); });
+          runRowAction(
+            () => deletePluggyTransaction({ transactionId: tx.id, confirmation: "EXCLUIR LANCAMENTO PLUGGY" }),
+            dict["Não foi possível excluir o lançamento. Tente novamente."],
+          );
         }}
         className="inline-flex items-center justify-center min-h-11 min-w-11 shrink-0 cursor-pointer rounded-[var(--radius-xs)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
       >
@@ -392,7 +411,7 @@ function Row({
           ) : null}
           {tx.isCardPayment ? <span className="rounded bg-[var(--color-save-soft)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-brand)]" title={dict["Conta no cash; excluído do accrual"]}>{dict["pagamento de fatura"]}</span> : null}
           {tx.possibleCardPayment ? <span className="muted text-xs" title={dict["Mesmo valor e mês de uma compra no cartão; sugestão sem classificação automática"]}>{dict["possível pagamento de fatura"]}</span> : null}
-          {tx.origin && tx.origin !== "MANUAL" && !tx.isCard && tx.accountType !== "INVESTMENT" && tx.kind === "EXPENSE" ? <button type="button" disabled={pending} aria-pressed={Boolean(tx.isCardPayment)} onClick={() => start(async () => { await setTransactionCardPayment(tx.id, !tx.isCardPayment); })} className="min-h-11 min-w-11 cursor-pointer rounded border px-1.5 py-0.5 text-xs text-[var(--text-brand)] hover:bg-[var(--surface-2)]">{tx.isCardPayment ? dict["Desmarcar pagamento"] : dict["Marcar pagamento"]}</button> : null}
+          {tx.origin && tx.origin !== "MANUAL" && !tx.isCard && tx.accountType !== "INVESTMENT" && tx.kind === "EXPENSE" ? <button type="button" disabled={pending} aria-pressed={Boolean(tx.isCardPayment)} onClick={() => runRowAction(() => setTransactionCardPayment(tx.id, !tx.isCardPayment), dict["Não foi possível atualizar o pagamento de fatura. Tente novamente."])} className="min-h-11 min-w-11 cursor-pointer rounded border px-1.5 py-0.5 text-xs text-[var(--text-brand)] hover:bg-[var(--surface-2)]">{tx.isCardPayment ? dict["Desmarcar pagamento"] : dict["Marcar pagamento"]}</button> : null}
           {tx.installmentNumber && tx.installmentTotal ? (
             <span
               className="rounded-[var(--radius-xs)] bg-[var(--color-save-soft)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-brand)]"
@@ -452,7 +471,20 @@ function Row({
           initialSplits={tx.splits}
         />
       ) : null}
-      {categoryError && <p role="alert" className="w-full text-sm text-[var(--text-out)]">{categoryError}</p>}
+      {actionError ? (
+        <div role="alert" className="w-full pt-1">
+          <Hint tone="warn" className="flex items-center justify-between gap-2">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="ml-auto min-h-11 min-w-11 shrink-0 cursor-pointer text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+            >
+              {dict["Fechar"]}
+            </button>
+          </Hint>
+        </div>
+      ) : null}
       {categoryOpen && <Sheet title={dict["Detalhes do lançamento"]} onClose={() => setCategoryOpen(false)}>
         <p className="mb-3 break-words text-sm">{tx.description}</p>
         <p className={`tnum mb-4 text-display ${valueColorClass}`}>{valueSignal} {formatCents(tx.amountCents, locale)}</p>
@@ -462,7 +494,20 @@ function Row({
             <option value="">{dict["Sem categoria"]}</option>{options.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
           </Select>
         </Field> : <p className="text-sm text-[var(--text-muted)]">{dict["Transferência entre contas."]}</p>}
-        {categoryError && <p role="alert" className="mt-3 text-sm text-[var(--text-out)]">{categoryError}</p>}
+        {actionError ? (
+          <div role="alert" className="mt-3">
+            <Hint tone="warn" className="flex items-center justify-between gap-2">
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                className="ml-auto min-h-11 min-w-11 shrink-0 cursor-pointer text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+              >
+                {dict["Fechar"]}
+              </button>
+            </Hint>
+          </div>
+        ) : null}
         <div className="mt-4 flex flex-wrap gap-2">{rowActions}</div>
         <Button type="button" className="mt-4 min-h-11 w-full" onClick={() => setCategoryOpen(false)}>{dict["Concluir"]}</Button>
       </Sheet>}

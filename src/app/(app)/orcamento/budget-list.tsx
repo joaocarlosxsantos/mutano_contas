@@ -7,6 +7,7 @@ import { AlertTriangle, Check, Sparkles, TrendingUp } from "lucide-react";
 import { applyAllBudgetSuggestions, applyBudgetSuggestion, setBudget } from "@/server/actions/budgets";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
+import { Hint } from "@/components/ui/hint";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatCents, formatCentsPlain } from "@/lib/money";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
@@ -34,6 +35,7 @@ export function BudgetList({ rows, monthRef }: { rows: BudgetRow[]; monthRef: Mo
   const locale = useLocale();
   const confirm = useConfirm();
   const [applyingAll, startTransition] = useTransition();
+  const [actionError, setActionError] = useState<string | null>(null);
 
   if (!rows.length) {
     return (
@@ -66,14 +68,22 @@ export function BudgetList({ rows, monthRef }: { rows: BudgetRow[]; monthRef: Mo
 
     if (!ok) return;
 
+    setActionError(null);
     startTransition(async () => {
-      await applyAllBudgetSuggestions(
-        monthRef,
-        rowsWithSuggestion.map((r) => ({
-          categoryId: r.categoryId,
-          limitCents: r.suggestedLimitCents!,
-        })),
-      );
+      try {
+        const result = (await applyAllBudgetSuggestions(
+          monthRef,
+          rowsWithSuggestion.map((r) => ({
+            categoryId: r.categoryId,
+            limitCents: r.suggestedLimitCents!,
+          })),
+        )) as { error?: string } | void;
+        if (result?.error) {
+          setActionError(result.error);
+        }
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível aplicar as sugestões. Tente novamente."));
+      }
     });
   }
 
@@ -97,6 +107,21 @@ export function BudgetList({ rows, monthRef }: { rows: BudgetRow[]; monthRef: Mo
         </div>
       ) : null}
 
+      {actionError ? (
+        <div role="alert" className="px-4 py-2.5 sm:px-5">
+          <Hint tone="warn" className="flex items-center justify-between gap-2">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="ml-auto min-h-11 min-w-11 shrink-0 cursor-pointer text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+            >
+              {translatePlanning(locale, "Fechar")}
+            </button>
+          </Hint>
+        </div>
+      ) : null}
+
       <ul className="space-y-3 sm:space-y-0 sm:divide-y 2xl:grid 2xl:grid-cols-2 2xl:gap-x-6 2xl:divide-y-0 2xl:[&>li]:border-b">
         {rows.map((row) => (
           <Row key={row.categoryId} row={row} monthRef={monthRef} />
@@ -115,6 +140,7 @@ function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
   const [syncedWith, setSyncedWith] = useState(serverValue);
   const [pending, start] = useTransition();
   const [saved, setSaved] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   // O limite pode mudar por fora deste input (sugerir pelo histórico, copiar do
   // mês anterior, troca de mês). Quando isso acontece, o campo acompanha.
@@ -129,15 +155,24 @@ function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
   function save() {
     if (value.trim() === serverValue.trim()) return;
 
+    setActionError(null);
     start(async () => {
-      await setBudget({
-        categoryId: row.categoryId,
-        year: monthRef.year,
-        month: monthRef.month,
-        amount: value.trim() || "0",
-      });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1600);
+      try {
+        const result = (await setBudget({
+          categoryId: row.categoryId,
+          year: monthRef.year,
+          month: monthRef.month,
+          amount: value.trim() || "0",
+        })) as { error?: string } | void;
+        if (result?.error) {
+          setActionError(result.error);
+          return;
+        }
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1600);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível salvar o limite. Tente novamente."));
+      }
     });
   }
 
@@ -152,15 +187,24 @@ function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
       if (!ok) return;
     }
 
+    setActionError(null);
     start(async () => {
-      await applyBudgetSuggestion({
-        categoryId: row.categoryId,
-        year: monthRef.year,
-        month: monthRef.month,
-        limitCents: row.suggestedLimitCents!,
-      });
-      setSaved(true);
-      setTimeout(() => setSaved(false), 1600);
+      try {
+        const result = (await applyBudgetSuggestion({
+          categoryId: row.categoryId,
+          year: monthRef.year,
+          month: monthRef.month,
+          limitCents: row.suggestedLimitCents!,
+        })) as { error?: string } | void;
+        if (result?.error) {
+          setActionError(result.error);
+          return;
+        }
+        setSaved(true);
+        setTimeout(() => setSaved(false), 1600);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível aplicar a sugestão. Tente novamente."));
+      }
     });
   }
 
@@ -267,6 +311,21 @@ function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
       ) : row.spentCents > 0 ? (
         <p className="muted text-xs">
           {translatePlanning(locale, "Sem limite definido — este gasto não entra no acompanhamento do orçamento.")} </p>
+      ) : null}
+
+      {actionError ? (
+        <div role="alert" className="mt-2.5">
+          <Hint tone="warn" className="flex items-center justify-between gap-2">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="ml-auto min-h-11 min-w-11 shrink-0 cursor-pointer text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+            >
+              {translatePlanning(locale, "Fechar")}
+            </button>
+          </Hint>
+        </div>
       ) : null}
     </li>
   );

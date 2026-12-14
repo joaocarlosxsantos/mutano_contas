@@ -9,7 +9,9 @@ import { monthRefFromParam, monthLabel } from "@/lib/dates";
 import { formatCents, pct } from "@/lib/money";
 import { PageHeader } from "@/components/page-header";
 import { MonthSwitcher } from "@/components/month-switcher";
+import { Wallet } from "lucide-react";
 import { Card, CardHeader } from "@/components/ui/card";
+import { EmptyState } from "@/components/ui/empty";
 import { Hint } from "@/components/ui/hint";
 import { Progress } from "@/components/ui/progress";
 import { Money } from "@/components/ui/money";
@@ -52,39 +54,57 @@ export default async function BudgetPage({
 
       <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_340px]">
         <div className="min-w-0 space-y-4">
-          {!hasBudgets ? (
+          {overview.rows.length === 0 ? (
             <Card className="min-w-0">
-              <CardHeader
+              <EmptyState
+                icon={Wallet}
                 title={translatePlanning(locale, "Nenhum limite definido em {0}", monthLabel(ref, locale))}
-                subtitle={translatePlanning(locale, "Comece por um dos dois caminhos — depois é só ajustar o que não fizer sentido.")}
+                description={translatePlanning(locale, "Nenhuma categoria de gasto com movimento ou limite neste mês.")}
+                action={
+                  <BudgetStarters
+                    monthRef={ref}
+                    canCopyPrevious={overview.previousMonthHasBudgets}
+                  />
+                }
               />
-              <MobileDisclosure label={translatePlanning(locale, "Sugerir ou copiar limites")}><BudgetStarters
-                monthRef={ref}
-                canCopyPrevious={overview.previousMonthHasBudgets}
-              /></MobileDisclosure>
             </Card>
-          ) : null}
-
-          <Card className="min-w-0 p-0 max-sm:border-0 max-sm:bg-transparent max-sm:shadow-none">
-            <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
-              <div>
-                <h2 className="text-[0.9375rem] font-semibold tracking-tight">
-                  {translatePlanning(locale, "Limites de")} {monthLabel(ref, locale)}
-                </h2>
-                <p className="muted mt-0.5 text-[0.8125rem]">
-                  {translatePlanning(locale, "Clique no valor para editar. Zerar o campo remove o limite.")} </p>
-              </div>
-              {hasBudgets ? (
-                <BudgetStarters
-                  monthRef={ref}
-                  canCopyPrevious={overview.previousMonthHasBudgets}
-                  compact
-                />
+          ) : (
+            <>
+              {!hasBudgets ? (
+                <Card className="min-w-0">
+                  <CardHeader
+                    title={translatePlanning(locale, "Nenhum limite definido em {0}", monthLabel(ref, locale))}
+                    subtitle={translatePlanning(locale, "Comece por um dos dois caminhos — depois é só ajustar o que não fizer sentido.")}
+                  />
+                  <MobileDisclosure label={translatePlanning(locale, "Sugerir ou copiar limites")}><BudgetStarters
+                    monthRef={ref}
+                    canCopyPrevious={overview.previousMonthHasBudgets}
+                  /></MobileDisclosure>
+                </Card>
               ) : null}
-            </div>
 
-            <BudgetList rows={overview.rows} monthRef={ref} />
-          </Card>
+              <Card className="min-w-0 p-0 max-sm:border-0 max-sm:bg-transparent max-sm:shadow-none">
+                <div className="flex flex-wrap items-start justify-between gap-3 border-b px-5 py-4">
+                  <div>
+                    <h2 className="text-[0.9375rem] font-semibold tracking-tight">
+                      {translatePlanning(locale, "Limites de")} {monthLabel(ref, locale)}
+                    </h2>
+                    <p className="muted mt-0.5 text-[0.8125rem]">
+                      {translatePlanning(locale, "Clique no valor para editar. Zerar o campo remove o limite.")} </p>
+                  </div>
+                  {hasBudgets ? (
+                    <BudgetStarters
+                      monthRef={ref}
+                      canCopyPrevious={overview.previousMonthHasBudgets}
+                      compact
+                    />
+                  ) : null}
+                </div>
+
+                <BudgetList rows={overview.rows} monthRef={ref} />
+              </Card>
+            </>
+          )}
 
           {overview.uncategorizedSpentCents > 0 ? (
             <Hint tone="warn">

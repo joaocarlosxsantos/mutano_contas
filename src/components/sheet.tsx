@@ -245,10 +245,10 @@ export function Sheet({
           // Desktop: modal centralizado com cantos arredondados e respiro garantido
           "md:max-h-[min(88dvh,760px)] md:rounded-2xl md:pb-4 md:shadow-2xl",
           // Transição suave
-          "transition-[transform,opacity] duration-[320ms] ease-[var(--ease-out)] motion-reduce:transition-none md:duration-150",
+          "transition-[transform,opacity] duration-[var(--dur-sheet)] ease-[var(--ease-out)] motion-reduce:transition-none",
           visible
-            ? "translate-y-0 md:scale-100 md:opacity-100"
-            : "translate-y-full md:translate-y-0 md:scale-95 md:opacity-0"
+            ? "translate-y-0 md:duration-[var(--dur-base)] md:scale-100 md:opacity-100"
+            : "translate-y-full md:duration-[var(--dur-fast)] md:translate-y-0 md:scale-95 md:opacity-0"
         )}
       >
         {/* Handle de arrastar (somente mobile) e barra de cabeçalho */}
@@ -277,7 +277,7 @@ export function Sheet({
           />
 
           <div className="flex min-h-14 items-center justify-between gap-3 border-b border-[var(--line)] pb-3 pt-1">
-            <h2 id={titleId} className="text-heading font-semibold tracking-tight text-[var(--text)]">
+            <h2 id={titleId} className="text-heading min-w-0 flex-1 break-words font-semibold tracking-tight text-[var(--text)]">
               {title}
             </h2>
             <button

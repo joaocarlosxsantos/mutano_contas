@@ -1,11 +1,12 @@
 "use client";
 
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Pause, Play, Trash2 } from "lucide-react";
 import { deleteRecurringRule, toggleRecurringRule } from "@/server/actions/recurring";
 import { formatCents } from "@/lib/money";
 import { cn } from "@/lib/cn";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { Hint } from "@/components/ui/hint";
 import { useLocale } from "@/lib/i18n/context";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import type { MonthRef } from "@/lib/dates";
@@ -61,8 +62,23 @@ function Row({ rule, readOnly }: { rule: Rule; readOnly: boolean }) {
   const locale = useLocale();
   const dict = getActivityDict(locale);
   const [pending, start] = useTransition();
+  const [actionError, setActionError] = useState<string | null>(null);
   const confirm = useConfirm();
   const status = statusOf(rule, dict);
+
+  function runRuleAction(action: () => Promise<unknown>, fallbackMessage: string) {
+    setActionError(null);
+    start(async () => {
+      try {
+        const result = (await action()) as { error?: string } | void;
+        if (result?.error) {
+          setActionError(result.error);
+        }
+      } catch {
+        setActionError(fallbackMessage);
+      }
+    });
+  }
 
   return (
     <li className={cn("flex flex-wrap items-center gap-3 px-5 py-3.5", pending && "opacity-50")}>
@@ -102,7 +118,12 @@ function Row({ rule, readOnly }: { rule: Rule; readOnly: boolean }) {
             aria-label={rule.active ? `${dict["Pausar "]}${rule.description}` : `${dict["Retomar "]}${rule.description}`}
             title={rule.active ? dict["Pausar"] : dict["Retomar"]}
             disabled={pending}
-            onClick={() => start(async () => void (await toggleRecurringRule(rule.id, !rule.active)))}
+            onClick={() =>
+              runRuleAction(
+                () => toggleRecurringRule(rule.id, !rule.active),
+                dict["Não foi possível atualizar a recorrência. Tente novamente."],
+              )
+            }
             className="min-h-11 min-w-11 muted shrink-0 cursor-pointer rounded-lg p-2.5 hover:bg-[var(--surface-2)]"
           >
             {rule.active ? <Pause className="size-4" /> : <Play className="size-4" />}
@@ -120,13 +141,31 @@ function Row({ rule, readOnly }: { rule: Rule; readOnly: boolean }) {
                 tone: "danger",
               });
               if (!ok) return;
-              start(async () => void (await deleteRecurringRule(rule.id)));
+              runRuleAction(
+                () => deleteRecurringRule(rule.id),
+                dict["Não foi possível excluir a recorrência. Tente novamente."],
+              );
             }}
             className="inline-flex items-center justify-center min-h-11 min-w-11 muted shrink-0 cursor-pointer rounded-lg p-2.5 hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
           >
             <Trash2 className="size-4" />
           </button>
         </>
+      ) : null}
+
+      {actionError ? (
+        <div role="alert" className="w-full pt-1">
+          <Hint tone="warn" className="flex items-center justify-between gap-2">
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError(null)}
+              className="ml-auto min-h-11 min-w-11 shrink-0 cursor-pointer text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+            >
+              {dict["Fechar"]}
+            </button>
+          </Hint>
+        </div>
       ) : null}
     </li>
   );

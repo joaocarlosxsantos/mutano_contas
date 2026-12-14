@@ -64,8 +64,8 @@ export function SectionTour({ userId }: { userId: string }) {
         <aside className="mb-4 flex flex-col gap-3 rounded-2xl border border-[var(--line)] bg-[var(--surface)] p-4 sm:flex-row sm:items-center sm:justify-between [main:has([data-guided-onboarding='true'])_&]:hidden" aria-label={t("Conhecer o aplicativo")}>
           <div><h2 className="text-sm font-semibold text-[var(--text)]">{t("Conhecer o app")}</h2><p className="mt-1 text-xs text-[var(--text-muted)]">{t("Um tour curto mostra para que serve cada seção. Você pode pausar quando quiser.")}</p></div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={start} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 text-sm font-semibold text-[var(--on-acento)]"><Compass className="size-4" />{t("Começar tour")}</button>
-            <button type="button" onClick={dismiss} className="inline-flex min-h-11 items-center px-3 text-sm text-[var(--text-muted)]">{t("Agora não")}</button>
+            <button type="button" onClick={start} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-[var(--acento)] px-4 text-sm font-semibold text-[var(--on-acento)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"><Compass className="size-4" />{t("Começar tour")}</button>
+            <button type="button" onClick={dismiss} className="inline-flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-sm text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]">{t("Agora não")}</button>
           </div>
         </aside>
       ) : null}
@@ -81,10 +81,10 @@ export function SectionTour({ userId }: { userId: string }) {
             <p className="text-xs leading-relaxed text-[var(--text-muted)]">{t("No celular, use o menu Mais para encontrar as outras seções. O tour não altera seus dados e você pode pausar a qualquer momento.")}</p>
             <Link href={current.href} onClick={() => dispatch({ type: "tour-go", stopId: current.id })} className="inline-flex min-h-11 items-center gap-2 rounded-xl border border-[var(--line)] px-4 text-sm font-medium text-[var(--text)] hover:bg-[var(--surface-2)]">{t(COPY[current.id].action)}<ChevronRight className="size-4" /></Link>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)] pt-4">
-              <button type="button" onClick={() => move(currentIndex - 1)} disabled={currentIndex === 0} className="inline-flex min-h-11 items-center gap-1 rounded-lg px-3 text-sm text-[var(--text-muted)] disabled:opacity-50"><ChevronLeft className="size-4" />{t("Voltar")}</button>
+              <button type="button" onClick={() => move(currentIndex - 1)} disabled={currentIndex === 0} className="inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg px-3 text-sm text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50"><ChevronLeft className="size-4" />{t("Voltar")}</button>
               <div className="flex gap-2">
-                <button type="button" onClick={pause} className="inline-flex min-h-11 items-center gap-2 rounded-lg px-3 text-sm text-[var(--text-muted)]"><X className="size-4" />{t("Pausar")}</button>
-                <button type="button" onClick={() => move(currentIndex + 1)} className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 text-sm font-semibold text-[var(--on-acento)]">{currentIndex === stops.length - 1 ? <><Check className="size-4" />{t("Concluir")}</> : <>{t("Próxima seção")}<ChevronRight className="size-4" /></>}</button>
+                <button type="button" onClick={pause} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-lg px-3 text-sm text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"><X className="size-4" />{t("Pausar")}</button>
+                <button type="button" onClick={() => move(currentIndex + 1)} className="inline-flex min-h-11 cursor-pointer items-center gap-2 rounded-xl bg-[var(--acento)] px-4 text-sm font-semibold text-[var(--on-acento)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]">{currentIndex === stops.length - 1 ? <><Check className="size-4" />{t("Concluir")}</> : <>{t("Próxima seção")}<ChevronRight className="size-4" /></>}</button>
               </div>
             </div>
           </div>
