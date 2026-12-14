@@ -371,7 +371,7 @@ describe("selectIngestAccount", () => {
     expect(selectIngestAccount(candidates, { cardName: "Itaucard" })).toEqual({
       ignoredReason: "unmatched_card",
     });
-    expect(selectIngestAccount(candidates, { cardName: "C6 Vale" })).toEqual({
+    expect(selectIngestAccount(candidates, { cardName: "C9 Vale" })).toEqual({
       ignoredReason: "unmatched_card",
     });
 
@@ -477,6 +477,77 @@ describe("selectIngestAccount", () => {
     // Bônus CREDIT_CARD desempata quando há 1 cartão e 1 conta corrente com mesmo score base
     expect(selectIngestAccount([cards[0]!, cards[1]!], { cardName: "Nubank" })).toEqual({
       account: cards[1],
+      matchedBy: "exact",
+    });
+  });
+
+  it("aceita tokens curtos de bancos conhecidos (c6, xp) e prioriza CREDIT_CARD sobre CHECKING do mesmo banco", () => {
+    const mixedAccounts = [
+      {
+        id: "acc_nubank_checking",
+        name: "Nubank",
+        type: "CHECKING",
+        institution: "Nubank",
+        closingDay: null,
+        dueDay: null,
+      },
+      {
+        id: "acc_nubank_uv",
+        name: "Nubank Ultravioleta",
+        type: "CREDIT_CARD",
+        institution: null,
+        closingDay: 5,
+        dueDay: 12,
+      },
+      {
+        id: "acc_c6_carbon",
+        name: "C6 Carbon",
+        type: "CREDIT_CARD",
+        institution: null,
+        closingDay: 10,
+        dueDay: 17,
+      },
+      {
+        id: "acc_xp",
+        name: "XP Visa Infinite",
+        type: "CREDIT_CARD",
+        institution: null,
+        closingDay: 15,
+        dueDay: 22,
+      },
+      {
+        id: "acc_inter_checking",
+        name: "Banco Inter",
+        type: "CHECKING",
+        institution: "Inter",
+        closingDay: null,
+        dueDay: null,
+      },
+    ];
+
+    // C6 e XP casam mesmo com apenas 2 caracteres
+    expect(selectIngestAccount(mixedAccounts, { cardName: "C6" })).toEqual({
+      account: mixedAccounts[2],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(mixedAccounts, { cardName: "C6 Bank" })).toEqual({
+      account: mixedAccounts[2],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(mixedAccounts, { cardName: "XP" })).toEqual({
+      account: mixedAccounts[3],
+      matchedBy: "tokens",
+    });
+
+    // CREDIT_CARD 'Nubank Ultravioleta' vence CHECKING 'Nubank' mesmo quando CHECKING tem match exato
+    expect(selectIngestAccount(mixedAccounts, { cardName: "Nubank" })).toEqual({
+      account: mixedAccounts[1],
+      matchedBy: "tokens",
+    });
+
+    // CHECKING continua funcionando como fallback quando nenhum cartão casa
+    expect(selectIngestAccount(mixedAccounts, { cardName: "Inter" })).toEqual({
+      account: mixedAccounts[4],
       matchedBy: "exact",
     });
   });

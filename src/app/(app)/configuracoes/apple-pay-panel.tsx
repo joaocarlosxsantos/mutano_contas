@@ -84,6 +84,12 @@ export function ApplePayPanel({
               "Selecione um ou vários cartões de crédito no iPhone (deixe cartões de Vale-Alimentação desmarcados): o sistema vincula cada compra automaticamente pelo nome do cartão, banco ou últimos 4 dígitos.",
             )}
           </li>
+          <li>
+            {translatePlanning(
+              locale,
+              "Se você tiver 2 cartões do mesmo banco, coloque os últimos 4 dígitos no nome do cartão em Contas & Categorias (ex.: Itaú 4321) para evitar confusão.",
+            )}
+          </li>
         </ol>
       </div>
 
@@ -112,7 +118,7 @@ export function ApplePayPanel({
         <p role="note" className="text-xs leading-relaxed text-[var(--text-muted)]">
           {translatePlanning(
             locale,
-            "Link do atalho iCloud ainda não configurado neste ambiente (defina NEXT_PUBLIC_APPLE_SHORTCUT_URL com uma URL https:// válida) ou siga o passo a passo manual em docs/iphone-apple-pay-atalho.md usando o endpoint /api/external/ingest.",
+            "O link direto do atalho para iPhone ainda não está disponível neste ambiente. Enquanto isso, você pode configurar a automação manualmente no app Atalhos usando o token gerado no card acima.",
           )}
         </p>
       )}

@@ -173,11 +173,13 @@ function normalizeCardLabel(value: string): string {
     .trim();
 }
 
+const KNOWN_SHORT_BANK_TOKENS = new Set(["c6", "xp"]);
+
 function extractCardTokens(normalized: string): string[] {
   return normalized
     .split(" ")
     .map((token) => token.trim())
-    .filter((token) => token.length >= 3);
+    .filter((token) => token.length >= 3 || KNOWN_SHORT_BANK_TOKENS.has(token));
 }
 
 function extractLast4Candidates(value: string | undefined): string[] {
@@ -208,6 +210,66 @@ export interface IngestAccountCandidate {
   dueDay: number | null;
 }
 
+function pickBestAccountMatch(
+  candidates: readonly IngestAccountCandidate[],
+  target: string,
+  targetLast4s: readonly string[],
+  targetTokens: readonly string[],
+):
+  | { account: IngestAccountCandidate; matchedBy: IngestMatchedBy }
+  | { ignoredReason: "ambiguous_card" }
+  | null {
+  let best: { account: IngestAccountCandidate; score: number; matchedBy: IngestMatchedBy } | null = null;
+  let tied = false;
+
+  for (const acc of candidates) {
+    const accLast4s = extractLast4Candidates(acc.name);
+    const last4Matched =
+      targetLast4s.length > 0 && targetLast4s.some((digits) => accLast4s.includes(digits));
+
+    const nameNorm = normalizeCardLabel(acc.name);
+    const instNorm = acc.institution ? normalizeCardLabel(acc.institution) : "";
+    const isCardBonus = acc.type === "CREDIT_CARD" ? 10 : 0;
+
+    const exactMatched =
+      Boolean(target) && (nameNorm === target || (Boolean(instNorm) && instNorm === target));
+    const accountTokens = new Set([
+      ...extractCardTokens(nameNorm),
+      ...extractCardTokens(instNorm),
+    ]);
+    const tokenMatches = countMatchedTokens(accountTokens, targetTokens);
+
+    let baseScore = 0;
+    let matchedBy: IngestMatchedBy | null = null;
+
+    if (last4Matched) {
+      baseScore = 1000 + (exactMatched ? 200 : tokenMatches * 20);
+      matchedBy = "last4";
+    } else if (exactMatched) {
+      baseScore = 200;
+      matchedBy = "exact";
+    } else if (tokenMatches > 0) {
+      baseScore = tokenMatches * 20;
+      matchedBy = "tokens";
+    }
+
+    if (baseScore === 0 || !matchedBy) continue;
+
+    const totalScore = baseScore + isCardBonus;
+    if (!best || totalScore > best.score) {
+      best = { account: acc, score: totalScore, matchedBy };
+      tied = false;
+    } else if (totalScore === best.score) {
+      tied = true;
+    }
+  }
+
+  if (tied) {
+    return { ignoredReason: "ambiguous_card" };
+  }
+  return best ? { account: best.account, matchedBy: best.matchedBy } : null;
+}
+
 export function selectIngestAccount(
   userAccounts: readonly IngestAccountCandidate[],
   selector: { accountId?: string; cardName?: string; last4?: string },
@@ -226,55 +288,15 @@ export function selectIngestAccount(
 
   if (targetLast4s.length > 0 || target) {
     const targetTokens = extractCardTokens(target);
-    let best: { account: IngestAccountCandidate; score: number; matchedBy: IngestMatchedBy } | null = null;
-    let tied = false;
-
-    for (const acc of userAccounts) {
-      const accLast4s = extractLast4Candidates(acc.name);
-      const last4Matched =
-        targetLast4s.length > 0 && targetLast4s.some((digits) => accLast4s.includes(digits));
-
-      const nameNorm = normalizeCardLabel(acc.name);
-      const instNorm = acc.institution ? normalizeCardLabel(acc.institution) : "";
-      const isCardBonus = acc.type === "CREDIT_CARD" ? 10 : 0;
-
-      const exactMatched =
-        Boolean(target) && (nameNorm === target || (Boolean(instNorm) && instNorm === target));
-      const accountTokens = new Set([
-        ...extractCardTokens(nameNorm),
-        ...extractCardTokens(instNorm),
-      ]);
-      const tokenMatches = countMatchedTokens(accountTokens, targetTokens);
-
-      let baseScore = 0;
-      let matchedBy: IngestMatchedBy | null = null;
-
-      if (last4Matched) {
-        baseScore = 1000 + (exactMatched ? 200 : tokenMatches * 20);
-        matchedBy = "last4";
-      } else if (exactMatched) {
-        baseScore = 200;
-        matchedBy = "exact";
-      } else if (tokenMatches > 0) {
-        baseScore = tokenMatches * 20;
-        matchedBy = "tokens";
-      }
-
-      if (baseScore === 0 || !matchedBy) continue;
-
-      const totalScore = baseScore + isCardBonus;
-      if (!best || totalScore > best.score) {
-        best = { account: acc, score: totalScore, matchedBy };
-        tied = false;
-      } else if (totalScore === best.score) {
-        tied = true;
-      }
+    const creditCards = userAccounts.filter((acc) => acc.type === "CREDIT_CARD");
+    const creditCardMatch = pickBestAccountMatch(creditCards, target, targetLast4s, targetTokens);
+    if (creditCardMatch) {
+      return creditCardMatch;
     }
 
-    if (tied) {
-      return { ignoredReason: "ambiguous_card" };
-    }
-    return best ? { account: best.account, matchedBy: best.matchedBy } : { ignoredReason: "unmatched_card" };
+    const otherAccounts = userAccounts.filter((acc) => acc.type !== "CREDIT_CARD");
+    const fallbackMatch = pickBestAccountMatch(otherAccounts, target, targetLast4s, targetTokens);
+    return fallbackMatch ?? { ignoredReason: "unmatched_card" };
   }
 
   const creditCards = userAccounts.filter((acc) => acc.type === "CREDIT_CARD");

@@ -36,11 +36,13 @@ describe("ApplePayPanel", () => {
     expect(html).toContain('href="https://www.icloud.com/shortcuts/mutano-apple-pay"');
     expect(html).toContain("um ou vários cartões");
     expect(html).toContain("últimos 4 dígitos");
+    expect(html).toContain("Contas &amp; Categorias");
+    expect(html).toContain("Itaú 4321");
     expect(html).toContain('src="/onboarding/v-apple-pay.mp4"');
     expect(html).not.toContain("NEXT_PUBLIC_APPLE_SHORTCUT_URL");
   });
 
-  it("renderiza botão desabilitado e instrução clara quando NEXT_PUBLIC_APPLE_SHORTCUT_URL não está configurada", () => {
+  it("renderiza botão desabilitado e instrução amigável sem jargão técnico quando não há URL configurada", () => {
     const html = renderToStaticMarkup(
       createElement(ApplePayPanel, {
         shortcutUrl: "",
@@ -49,8 +51,10 @@ describe("ApplePayPanel", () => {
 
     expect(html).toContain("Adicionar Atalho no iPhone");
     expect(html).toContain("disabled");
-    expect(html).toContain("NEXT_PUBLIC_APPLE_SHORTCUT_URL");
-    expect(html).toContain("/api/external/ingest");
+    expect(html).toContain("app Atalhos");
+    expect(html).not.toContain("NEXT_PUBLIC_APPLE_SHORTCUT_URL");
+    expect(html).not.toContain("docs/iphone-apple-pay-atalho.md");
+    expect(html).not.toContain("/api/external/ingest");
   });
 
   it("está integrado na seção conexoes de configuracoes/page.tsx", () => {
