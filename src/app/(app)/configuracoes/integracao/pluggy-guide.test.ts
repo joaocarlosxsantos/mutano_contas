@@ -36,7 +36,7 @@ describe("PluggyCredentialsGuide", () => {
     expect(html).toContain("Client ID e Client Secret");
     expect(html).toContain('aria-valuemax="6"');
     expect(html).toContain("Meus próprios dados via Meu Pluggy");
-    expect(html).toContain("/onboarding/v1-caminho-pluggy.mp4");
+    expect(html).toContain("/onboarding/v1-caminho-pluggy.webm");
     expect(html).toContain('preload="metadata"');
     expect(html).toContain("<details");
     expect(html).toContain("Ver resumo e transcrição do vídeo");
@@ -48,12 +48,12 @@ describe("PluggyCredentialsGuide", () => {
       "utf8",
     );
     for (const videoPath of [
-      "/onboarding/v1-caminho-pluggy.mp4",
-      "/onboarding/v2-meu-pluggy.mp4",
-      "/onboarding/v3-aplicacao-chaves.mp4",
-      "/onboarding/v4-colar-validar.mp4",
-      "/onboarding/v5-widget-conectar.mp4",
-      "/onboarding/v6-sincronizar.mp4",
+      "/onboarding/v1-caminho-pluggy.webm",
+      "/onboarding/v2-meu-pluggy.webm",
+      "/onboarding/v3-aplicacao-chaves.webm",
+      "/onboarding/v4-colar-validar.webm",
+      "/onboarding/v5-widget-conectar.webm",
+      "/onboarding/v6-sincronizar.webm",
     ]) {
       expect(source).toContain(videoPath);
     }

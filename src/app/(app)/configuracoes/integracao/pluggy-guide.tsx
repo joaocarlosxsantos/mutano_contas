@@ -43,37 +43,37 @@ function localizedstepMedia(locale: Locale) {
 function localizedstepVideos(locale: Locale) {
   return [
     {
-      src: "/onboarding/v1-caminho-pluggy.mp4",
+      src: "/onboarding/v1-caminho-pluggy.webm",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando a escolha entre Meu Pluggy (uso pessoal) e aplicação já habilitada."),
       caption: translatePlanning(locale, "Vídeo 1 · Como escolher o melhor caminho para você (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 1: no Passo 1, escolha \"Meus próprios dados via Meu Pluggy\" se você vai conectar seus bancos pessoais. Só escolha a segunda opção se você já tiver uma aplicação liberada na Pluggy. Depois, clique em \"Próximo passo\"."),
     },
     {
-      src: "/onboarding/v2-meu-pluggy.mp4",
+      src: "/onboarding/v2-meu-pluggy.webm",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como acessar o Meu Pluggy e autorizar um banco com segurança."),
       caption: translatePlanning(locale, "Vídeo 2 · Como preparar seu acesso no Meu Pluggy (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 2: clique para abrir o Meu Pluggy em uma nova aba, entre na sua conta, escolha seu banco e conclua a autorização oficial no ambiente do próprio banco. Quando terminar, volte para esta página do Mutano Contas."),
     },
     {
-      src: "/onboarding/v3-aplicacao-chaves.mp4",
+      src: "/onboarding/v3-aplicacao-chaves.webm",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando onde copiar o Client ID e gerar o Client Secret no Dashboard Pluggy."),
       caption: translatePlanning(locale, "Vídeo 3 · Como pegar o Client ID e o Client Secret (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 3: no Dashboard Pluggy, abra Applications, clique na sua aplicação, copie o Client ID e gere o Client Secret. Guarde o Client Secret em um gerenciador de senhas porque ele só aparece na hora da geração."),
     },
     {
-      src: "/onboarding/v4-colar-validar.mp4",
+      src: "/onboarding/v4-colar-validar.webm",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como colar o Client ID e o Client Secret no Mutano Contas e validar."),
       caption: translatePlanning(locale, "Vídeo 4 · Como colar e validar suas chaves no Mutano Contas (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 4: role até o formulário de credenciais nesta página, cole o Client ID e o Client Secret sem espaços extras ou aspas e clique para salvar e validar."),
     },
     {
-      src: "/onboarding/v5-widget-conectar.mp4",
+      src: "/onboarding/v5-widget-conectar.webm",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como abrir a janela de autorização do banco pelo Mutano Contas."),
       caption: translatePlanning(locale, "Vídeo 5 · Como conectar pela janela de autorização do banco (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 5: clique no botão de conectar conta nesta página para abrir a janela de autorização do banco, escolha o conector MeuPluggy (ou seu banco) e conclua até aparecer \"Conexão autorizada\"."),
     },
     {
-      src: "/onboarding/v6-sincronizar.mp4",
+      src: "/onboarding/v6-sincronizar.webm",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como vincular contas do banco às contas do Mutano Contas e sincronizar."),
       caption: translatePlanning(locale, "Vídeo 6 · Como vincular contas e sincronizar seus dados (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 6: selecione a conexão criada, ligue cada conta bancária à conta correspondente no Mutano Contas, clique em \"Sincronizar agora\" e confira o status de cada conta."),
