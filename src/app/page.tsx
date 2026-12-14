@@ -7,8 +7,11 @@ import {
   ArrowRight,
   ChartPie,
   FileUp,
+  Landmark,
   LifeBuoy,
   BookOpen,
+  MessageCircle,
+  Smartphone,
   Target,
   TrendingUp,
 } from "lucide-react";
@@ -96,12 +99,22 @@ const features = [
             >
               {t("Testar demo interativa")}
             </a>
-            <Link
-              href="/login"
-              className="inline-flex min-h-11 items-center rounded-xl px-4 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--text)]"
-            >
-              {t("Já tenho conta")}</Link>
           </div>
+          <ul className="mt-6 flex flex-wrap items-center justify-center gap-2">
+            {[
+              { icon: Landmark, label: t("Open Finance automático") },
+              { icon: Smartphone, label: t("Apple Pay na hora") },
+              { icon: MessageCircle, label: t("Chat no Telegram") },
+            ].map(({ icon: Icon, label }) => (
+              <li
+                key={label}
+                className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-[var(--surface)] px-3 py-1 text-xs font-medium text-[var(--text-muted)]"
+              >
+                <Icon aria-hidden="true" className="size-3.5 text-[var(--acento)]" strokeWidth={1.75} />
+                {label}
+              </li>
+            ))}
+          </ul>
         </section>
 
         <section id="demo" aria-label={t("Testar demo interativa")} className="scroll-mt-6 pb-14">
