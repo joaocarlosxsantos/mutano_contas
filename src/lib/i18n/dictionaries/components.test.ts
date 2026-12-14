@@ -160,8 +160,11 @@ describe("localized shared UI", () => {
     const tour = renderToStaticMarkup(createElement(SectionTour, { userId: "u" }));
     expect(tour).toContain("Discover the app");
     expect(tour).toContain("Start tour");
-    const media = renderToStaticMarkup(createElement(OnboardingMediaSlot, { src: "/demo.mp4", alt: "Example", caption: "Demo", type: "video" }));
+    const media = renderToStaticMarkup(createElement(OnboardingMediaSlot, { src: "/demo.mp4", alt: "Example", caption: "Demo", type: "video", transcript: "Step summary" }));
     expect(media).toContain("Your browser cannot play this video.");
+    expect(media).toContain('preload="metadata"');
+    expect(media).toContain("View video summary and transcript");
+    expect(media).toContain("Step summary");
     expect(renderToStaticMarkup(createElement(OnboardingSettingsActions))).toContain("Resume first steps");
   });
 
