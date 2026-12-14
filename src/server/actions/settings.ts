@@ -251,24 +251,42 @@ export async function updateCategory(_prev: ActionState, formData: FormData): Pr
   return { ok: true };
 }
 
-export async function deleteCategory(id: string) {
+export async function deleteCategory(id: string): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
-  await db
-    .update(categories)
-    .set({ archived: true })
-    .where(and(eq(categories.id, id), eq(categories.userId, userId)));
-  revalidatePath("/configuracoes");
+  if (typeof id !== "string" || !id.trim()) {
+    return { error: translateServer(locale, "Categoria não encontrada.") };
+  }
+  try {
+    await db
+      .update(categories)
+      .set({ archived: true })
+      .where(and(eq(categories.id, id), eq(categories.userId, userId)));
+    revalidatePath("/configuracoes");
+    return { ok: true };
+  } catch {
+    return { error: translateServer(locale, "Não foi possível arquivar a categoria. Tente novamente.") };
+  }
 }
 
-export async function deleteAccount(id: string) {
+export async function deleteAccount(id: string): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
-  await db
-    .update(accounts)
-    .set({ archived: true })
-    .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
-  revalidatePath("/configuracoes");
-  revalidatePath("/contas");
-  revalidatePath("/importar");
+  if (typeof id !== "string" || !id.trim()) {
+    return { error: translateServer(locale, "Conta não encontrada.") };
+  }
+  try {
+    await db
+      .update(accounts)
+      .set({ archived: true })
+      .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
+    revalidatePath("/configuracoes");
+    revalidatePath("/contas");
+    revalidatePath("/importar");
+    return { ok: true };
+  } catch {
+    return { error: translateServer(locale, "Não foi possível arquivar a conta. Tente novamente.") };
+  }
 }
 
 export async function updateAccount(_prev: ActionState, formData: FormData): Promise<ActionState> {
@@ -317,15 +335,24 @@ export async function updateAccount(_prev: ActionState, formData: FormData): Pro
 }
 
 /** Reverte o arquivamento — a conta volta a aparecer em todo o sistema. */
-export async function restoreAccount(id: string) {
+export async function restoreAccount(id: string): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
-  await db
-    .update(accounts)
-    .set({ archived: false })
-    .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
-  revalidatePath("/configuracoes");
-  revalidatePath("/contas");
-  revalidatePath("/importar");
+  if (typeof id !== "string" || !id.trim()) {
+    return { error: translateServer(locale, "Conta não encontrada.") };
+  }
+  try {
+    await db
+      .update(accounts)
+      .set({ archived: false })
+      .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
+    revalidatePath("/configuracoes");
+    revalidatePath("/contas");
+    revalidatePath("/importar");
+    return { ok: true };
+  } catch {
+    return { error: translateServer(locale, "Não foi possível reativar a conta. Tente novamente.") };
+  }
 }
 
 /**
@@ -335,13 +362,22 @@ export async function restoreAccount(id: string) {
  * sempre os lançamentos, recorrências e lotes de importação daquela conta —
  * a UI precisa avisar isso antes de chamar.
  */
-export async function deleteAccountPermanently(id: string) {
+export async function deleteAccountPermanently(id: string): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
-  await db
-    .delete(accounts)
-    .where(and(eq(accounts.id, id), eq(accounts.userId, userId), eq(accounts.archived, true)));
-  revalidatePath("/configuracoes");
-  revalidatePath("/contas");
-  revalidatePath("/painel");
-  revalidatePath("/lancamentos");
+  if (typeof id !== "string" || !id.trim()) {
+    return { error: translateServer(locale, "Conta não encontrada.") };
+  }
+  try {
+    await db
+      .delete(accounts)
+      .where(and(eq(accounts.id, id), eq(accounts.userId, userId), eq(accounts.archived, true)));
+    revalidatePath("/configuracoes");
+    revalidatePath("/contas");
+    revalidatePath("/painel");
+    revalidatePath("/lancamentos");
+    return { ok: true };
+  } catch {
+    return { error: translateServer(locale, "Não foi possível excluir a conta. Tente novamente.") };
+  }
 }

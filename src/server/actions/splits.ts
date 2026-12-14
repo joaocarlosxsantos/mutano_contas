@@ -60,7 +60,7 @@ export async function setTransactionSplit(
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
 
-  if (!transactionId || typeof transactionId !== "string") {
+  if (!transactionId || typeof transactionId !== "string" || !transactionId.trim()) {
     return { error: translateServer(locale, "Lançamento inválido.") };
   }
 
@@ -69,46 +69,46 @@ export async function setTransactionSplit(
     return { error: translateServer(locale, parsed.error.issues[0]?.message ?? translateServer(locale, "Dados inválidos.")) };
   }
 
-  const [tx] = await db
-    .select({
-      id: transactions.id,
-      userId: transactions.userId,
-      amountCents: transactions.amountCents,
-      kind: transactions.kind,
-      isTransfer: transactions.isTransfer,
-    })
-    .from(transactions)
-    .where(and(eq(transactions.id, transactionId), eq(transactions.userId, userId)))
-    .limit(1);
-
-  if (!tx) {
-    return { error: translateServer(locale, "Lançamento não encontrado.") };
-  }
-
-  if (tx.isTransfer) {
-    return { error: translateServer(locale, "Não é possível dividir transferências entre contas.") };
-  }
-
-  if (tx.kind !== "EXPENSE") {
-    return { error: translateServer(locale, "Apenas despesas podem ser divididas.") };
-  }
-
-  if (tx.amountCents > MAX_CENTS) {
-    return { error: translateServer(locale, "Valor do lançamento excede o teto permitido (20 milhões).") };
-  }
-
-  const splitResult = computeSplit(
-    tx.amountCents,
-    parsed.data.mode,
-    parsed.data.others,
-    parsed.data.myIncluded,
-  );
-
-  if (!splitResult.ok) {
-    return { error: translateServer(locale, splitResult.error) };
-  }
-
   try {
+    const [tx] = await db
+      .select({
+        id: transactions.id,
+        userId: transactions.userId,
+        amountCents: transactions.amountCents,
+        kind: transactions.kind,
+        isTransfer: transactions.isTransfer,
+      })
+      .from(transactions)
+      .where(and(eq(transactions.id, transactionId), eq(transactions.userId, userId)))
+      .limit(1);
+
+    if (!tx) {
+      return { error: translateServer(locale, "Lançamento não encontrado.") };
+    }
+
+    if (tx.isTransfer) {
+      return { error: translateServer(locale, "Não é possível dividir transferências entre contas.") };
+    }
+
+    if (tx.kind !== "EXPENSE") {
+      return { error: translateServer(locale, "Apenas despesas podem ser divididas.") };
+    }
+
+    if (tx.amountCents > MAX_CENTS) {
+      return { error: translateServer(locale, "Valor do lançamento excede o teto permitido (20 milhões).") };
+    }
+
+    const splitResult = computeSplit(
+      tx.amountCents,
+      parsed.data.mode,
+      parsed.data.others,
+      parsed.data.myIncluded,
+    );
+
+    if (!splitResult.ok) {
+      return { error: translateServer(locale, splitResult.error) };
+    }
+
     await db.transaction(async (trx) => {
       // Remove qualquer divisão anterior deste lançamento
       await trx
@@ -142,7 +142,7 @@ export async function setTransactionSplit(
     if (isTableMissingError(err)) {
       return { error: translateServer(locale, "Divisao indisponivel: migration pendente") };
     }
-    throw err;
+    return { error: translateServer(locale, "Não foi possível salvar a divisão. Tente novamente.") };
   }
 }
 
@@ -153,21 +153,21 @@ export async function clearTransactionSplit(transactionId: string): Promise<Acti
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
 
-  if (!transactionId || typeof transactionId !== "string") {
+  if (!transactionId || typeof transactionId !== "string" || !transactionId.trim()) {
     return { error: translateServer(locale, "Lançamento inválido.") };
   }
 
-  const [tx] = await db
-    .select({ id: transactions.id })
-    .from(transactions)
-    .where(and(eq(transactions.id, transactionId), eq(transactions.userId, userId)))
-    .limit(1);
-
-  if (!tx) {
-    return { error: translateServer(locale, "Lançamento não encontrado.") };
-  }
-
   try {
+    const [tx] = await db
+      .select({ id: transactions.id })
+      .from(transactions)
+      .where(and(eq(transactions.id, transactionId), eq(transactions.userId, userId)))
+      .limit(1);
+
+    if (!tx) {
+      return { error: translateServer(locale, "Lançamento não encontrado.") };
+    }
+
     await db
       .delete(transactionSplits)
       .where(
@@ -185,6 +185,6 @@ export async function clearTransactionSplit(transactionId: string): Promise<Acti
     if (isTableMissingError(err)) {
       return { error: translateServer(locale, "Divisao indisponivel: migration pendente") };
     }
-    throw err;
+    return { error: translateServer(locale, "Não foi possível remover a divisão. Tente novamente.") };
   }
 }

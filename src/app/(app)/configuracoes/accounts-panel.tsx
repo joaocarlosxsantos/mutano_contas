@@ -48,6 +48,7 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
   const [open, setOpen] = useState(false);
   const [newType, setNewType] = useState("CHECKING");
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [, start] = useTransition();
   const ref = useRef<HTMLFormElement>(null);
   const confirm = useConfirm();
@@ -73,7 +74,27 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => void (await deleteAccount(a.id)));
+    setActionError(null);
+    start(async () => {
+      try {
+        const res = await deleteAccount(a.id);
+        if (res.error) setActionError(res.error);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível arquivar a conta. Tente novamente."));
+      }
+    });
+  }
+
+  function restore(a: Account) {
+    setActionError(null);
+    start(async () => {
+      try {
+        const res = await restoreAccount(a.id);
+        if (res.error) setActionError(res.error);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível reativar a conta. Tente novamente."));
+      }
+    });
   }
 
   async function removeForever(a: Account) {
@@ -92,11 +113,24 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => void (await deleteAccountPermanently(a.id)));
+    setActionError(null);
+    start(async () => {
+      try {
+        const res = await deleteAccountPermanently(a.id);
+        if (res.error) setActionError(res.error);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível excluir a conta. Tente novamente."));
+      }
+    });
   }
 
   return (
     <div className="space-y-5">
+      {actionError ? (
+        <p role="alert" className="rounded-lg border border-[var(--text-out)]/30 bg-[var(--color-money-out-soft)] px-3 py-2 text-[0.8125rem] text-[var(--text-out)]">
+          {actionError}
+        </p>
+      ) : null}
       <ul className="divide-y rounded-xl border">
         {active.map((a) => (
           <li key={a.id} className="px-4 py-2.5">
@@ -179,7 +213,7 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
                   <button
                     type="button"
                     aria-label={translatePlanning(locale, "Reativar {0}", a.name)}
-                    onClick={() => start(async () => void (await restoreAccount(a.id)))}
+                    onClick={() => restore(a)}
                     className="inline-flex items-center justify-center min-h-11 min-w-11 muted cursor-pointer rounded-lg p-2.5 hover:bg-[var(--color-money-in-soft)] hover:text-[var(--text-in)]"
                   >
                     <ArchiveRestore className="size-4" />
