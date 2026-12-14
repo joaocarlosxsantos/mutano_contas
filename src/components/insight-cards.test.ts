@@ -29,7 +29,7 @@ it("shows all three daily amounts and warns only below fourteen days", () => {
 it("shows annual charge totals and annualized price increases for both cadences", () => {
   const sub: DetectedSubscription = { name: "Mensal", normalizedName: "monthly", currentAmountCents: 1000, cadence: "monthly", hasPriceIncrease: true, priceIncreaseCents: 100, isRegistered: true, lastChargedOn: "2026-11-25", monthOccurrences: 3 };
   const html = renderToStaticMarkup(createElement(SubscriptionAnnualSummary, { subscriptions: [sub, { ...sub, name: "Anual", normalizedName: "annual", cadence: "annual", currentAmountCents: 20000, priceIncreaseCents: 2000 }] }));
-  for (const value of ["320,00/ano", "12,00/ano", "20,00/ano", 'href="/recorrentes"', "Revisar assinaturas"]) expect(html).toContain(value);
+  for (const value of ["320,00/ano", "12,00/ano", "20,00/ano", 'href="/recorrentes#assinaturas"', "Revisar assinaturas"]) expect(html).toContain(value);
   for (const profile of USAGE_PROFILES) expect(canVisitRoute(profile, "/recorrentes")).toBe(true);
   expect(renderToStaticMarkup(createElement(SubscriptionAnnualSummary, { subscriptions: [] }))).toBe("");
 });
