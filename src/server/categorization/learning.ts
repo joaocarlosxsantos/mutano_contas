@@ -1,4 +1,4 @@
-import { and, eq, isNotNull, sql } from "drizzle-orm";
+import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
 import { categories, categoryRules, transactions, type CategoryKind, type ExpenseNature } from "@/db/schema";
 import { normalizeDescription } from "./normalize";
@@ -109,6 +109,196 @@ export async function learnCategoryRule(
       },
     });
   return { ok: true, pattern: normalized.merchantKey };
+}
+
+export type LearnCategoryRuleItem = {
+  description: string;
+  categoryId: string;
+  source?: "USER" | "AI";
+};
+
+export async function learnCategoryRulesBatch(
+  dbClient: DbOrTx,
+  userId: string,
+  items: readonly LearnCategoryRuleItem[],
+): Promise<{ upserted: number }> {
+  if (!userId || items.length === 0) return { upserted: 0 };
+
+  type BatchRuleCandidate = {
+    normalizedPattern: string;
+    normalizedKeys: Set<string>;
+    categoryId: string;
+    source: "USER" | "AI";
+    count: number;
+  };
+
+  const deduped = new Map<string, BatchRuleCandidate>();
+  for (const item of items) {
+    if (!item.description || !item.categoryId) continue;
+    const normalized = normalizeDescription(item.description);
+    if (!normalized.merchantKey) continue;
+    const source = item.source ?? "USER";
+    const existing = deduped.get(normalized.merchantKey);
+    if (existing) {
+      existing.normalizedKeys.add(normalized.merchantKey);
+      if (normalized.key) existing.normalizedKeys.add(normalized.key);
+      if (existing.categoryId === item.categoryId) {
+        existing.count += 1;
+        if (source === "USER") existing.source = "USER";
+      } else {
+        existing.categoryId = item.categoryId;
+        existing.source = source;
+        existing.count = 1;
+      }
+    } else {
+      const keys = new Set<string>([normalized.merchantKey]);
+      if (normalized.key) keys.add(normalized.key);
+      deduped.set(normalized.merchantKey, {
+        normalizedPattern: normalized.merchantKey,
+        normalizedKeys: keys,
+        categoryId: item.categoryId,
+        source,
+        count: 1,
+      });
+    }
+  }
+  if (deduped.size === 0) return { upserted: 0 };
+
+  const BATCH_SIZE = 250;
+  const uniqueCategoryIds = [...new Set([...deduped.values()].map((c) => c.categoryId))];
+  const validCategoryIds = new Set<string>();
+  for (let i = 0; i < uniqueCategoryIds.length; i += BATCH_SIZE) {
+    const chunk = uniqueCategoryIds.slice(i, i + BATCH_SIZE);
+    const rows = await dbClient
+      .select({ id: categories.id })
+      .from(categories)
+      .where(and(eq(categories.userId, userId), inArray(categories.id, chunk)));
+    for (const row of rows) validCategoryIds.add(row.id);
+  }
+
+  const validCandidates = [...deduped.values()].filter((c) => validCategoryIds.has(c.categoryId));
+  if (validCandidates.length === 0) return { upserted: 0 };
+
+  const existingMap = new Map<string, { categoryId: string; matchCount: number }>();
+  const patterns = validCandidates.map((c) => c.normalizedPattern);
+  for (let i = 0; i < patterns.length; i += BATCH_SIZE) {
+    const chunk = patterns.slice(i, i + BATCH_SIZE);
+    const rows = await dbClient
+      .select({
+        normalizedPattern: categoryRules.normalizedPattern,
+        categoryId: categoryRules.categoryId,
+        matchCount: categoryRules.matchCount,
+      })
+      .from(categoryRules)
+      .where(and(eq(categoryRules.userId, userId), inArray(categoryRules.normalizedPattern, chunk)));
+    for (const row of rows) {
+      existingMap.set(row.normalizedPattern, { categoryId: row.categoryId, matchCount: row.matchCount });
+    }
+  }
+
+  const conflictCategoryIds = new Set<string>();
+  for (const candidate of validCandidates) {
+    const existing = existingMap.get(candidate.normalizedPattern);
+    if (existing && existing.categoryId !== candidate.categoryId && existing.matchCount >= 3) {
+      conflictCategoryIds.add(candidate.categoryId);
+    }
+  }
+
+  const recentByCategory = new Map<string, Array<{ merchantKey: string; key: string }>>();
+  if (conflictCategoryIds.size > 0) {
+    const cutoff = new Date(Date.now() - 90 * 86400000);
+    const catIds = [...conflictCategoryIds];
+    for (let i = 0; i < catIds.length; i += BATCH_SIZE) {
+      const chunk = catIds.slice(i, i + BATCH_SIZE);
+      const recentRows = await dbClient
+        .select({ categoryId: transactions.categoryId, description: transactions.description })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            inArray(transactions.categoryId, chunk),
+            eq(transactions.isTransfer, false),
+            sql`${transactions.date} >= ${cutoff}`,
+          ),
+        );
+      for (const row of recentRows) {
+        if (!row.categoryId) continue;
+        const keys = normalizeDescription(row.description);
+        const list = recentByCategory.get(row.categoryId) ?? [];
+        list.push({ merchantKey: keys.merchantKey, key: keys.key });
+        recentByCategory.set(row.categoryId, list);
+      }
+    }
+  }
+
+  const nowDate = new Date();
+  const normalUpserts: Array<typeof categoryRules.$inferInsert> = [];
+  const divergenceOverrides: Array<typeof categoryRules.$inferInsert> = [];
+
+  for (const candidate of validCandidates) {
+    const existing = existingMap.get(candidate.normalizedPattern);
+    if (existing && existing.categoryId !== candidate.categoryId && existing.matchCount >= 3) {
+      const recent = recentByCategory.get(candidate.categoryId) ?? [];
+      const confirmedCount = recent.filter(
+        (row) => candidate.normalizedKeys.has(row.merchantKey) || candidate.normalizedKeys.has(row.key),
+      ).length;
+      if (confirmedCount < 2) continue;
+      divergenceOverrides.push({
+        userId,
+        normalizedPattern: candidate.normalizedPattern,
+        categoryId: candidate.categoryId,
+        source: candidate.source,
+        matchCount: confirmedCount,
+        updatedAt: nowDate,
+      });
+    } else {
+      normalUpserts.push({
+        userId,
+        normalizedPattern: candidate.normalizedPattern,
+        categoryId: candidate.categoryId,
+        source: candidate.source,
+        matchCount: candidate.count,
+        updatedAt: nowDate,
+      });
+    }
+  }
+
+  let upserted = 0;
+  for (let i = 0; i < normalUpserts.length; i += BATCH_SIZE) {
+    const chunk = normalUpserts.slice(i, i + BATCH_SIZE);
+    await dbClient
+      .insert(categoryRules)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [categoryRules.userId, categoryRules.normalizedPattern],
+        set: {
+          categoryId: sql`excluded.category_id`,
+          source: sql`excluded.source`,
+          updatedAt: nowDate,
+          matchCount: sql`${categoryRules.matchCount} + excluded.match_count`,
+        },
+      });
+    upserted += chunk.length;
+  }
+
+  for (let i = 0; i < divergenceOverrides.length; i += BATCH_SIZE) {
+    const chunk = divergenceOverrides.slice(i, i + BATCH_SIZE);
+    await dbClient
+      .insert(categoryRules)
+      .values(chunk)
+      .onConflictDoUpdate({
+        target: [categoryRules.userId, categoryRules.normalizedPattern],
+        set: {
+          categoryId: sql`excluded.category_id`,
+          source: sql`excluded.source`,
+          updatedAt: nowDate,
+          matchCount: sql`excluded.match_count`,
+        },
+      });
+    upserted += chunk.length;
+  }
+
+  return { upserted };
 }
 
 export async function bootstrapUserRulesFromHistory(dbClient: DbOrTx, userId: string): Promise<number> {

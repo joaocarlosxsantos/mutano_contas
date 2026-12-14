@@ -2,7 +2,7 @@
 
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { budgets, categories } from "@/db/schema";
@@ -66,74 +66,83 @@ export async function setBudget(input: {
   amount: string;
 }): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const parsed = setBudgetSchema.safeParse(input);
-  if (!parsed.success) {
-    return { error: translateServer(locale, "Período inválido.") };
-  }
-  const { categoryId, year, month, amount } = parsed.data;
+    const parsed = setBudgetSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: translateServer(locale, "Período inválido.") };
+    }
+    const { categoryId, year, month, amount } = parsed.data;
 
-  const [category] = await db
-    .select({ id: categories.id, kind: categories.kind })
-    .from(categories)
-    .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-    .limit(1);
+    const [category] = await db
+      .select({ id: categories.id, kind: categories.kind })
+      .from(categories)
+      .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
+      .limit(1);
 
-  if (!category) return { error: translateServer(locale, "Categoria não encontrada.") };
-  if (category.kind !== "EXPENSE") {
-    return { error: translateServer(locale, "Só faz sentido definir limite para categorias de gasto.") };
-  }
+    if (!category) return { error: translateServer(locale, "Categoria não encontrada.") };
+    if (category.kind !== "EXPENSE") {
+      return { error: translateServer(locale, "Só faz sentido definir limite para categorias de gasto.") };
+    }
 
-  const limitCents = Math.abs(parseMoneyToCents(amount));
+    const limitCents = Math.abs(parseMoneyToCents(amount));
 
-  if (limitCents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
+    if (limitCents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
 
-  if (limitCents === 0) {
-    await removeBudget(categoryId, year, month);
+    if (limitCents === 0) {
+      return removeBudget(categoryId, year, month);
+    }
+
+    await db
+      .insert(budgets)
+      .values({
+        userId,
+        categoryId,
+        periodYear: year,
+        periodMonth: month,
+        limitCents,
+      })
+      .onConflictDoUpdate({
+        target: [budgets.userId, budgets.categoryId, budgets.periodYear, budgets.periodMonth],
+        set: { limitCents, updatedAt: new Date() },
+      });
+
+    refresh();
     return { ok: true };
+  } catch (err) {
+    console.error("setBudget error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
   }
-
-  await db
-    .insert(budgets)
-    .values({
-      userId,
-      categoryId,
-      periodYear: year,
-      periodMonth: month,
-      limitCents,
-    })
-    .onConflictDoUpdate({
-      target: [budgets.userId, budgets.categoryId, budgets.periodYear, budgets.periodMonth],
-      set: { limitCents, updatedAt: new Date() },
-    });
-
-  refresh();
-  return { ok: true };
 }
 
 export async function removeBudget(categoryId: string, year: number, month: number): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const parsed = removeBudgetSchema.safeParse({ categoryId, year, month });
-  if (!parsed.success) {
-    return { error: translateServer(locale, "Período inválido.") };
+    const parsed = removeBudgetSchema.safeParse({ categoryId, year, month });
+    if (!parsed.success) {
+      return { error: translateServer(locale, "Período inválido.") };
+    }
+
+    await db
+      .delete(budgets)
+      .where(
+        and(
+          eq(budgets.userId, userId),
+          eq(budgets.categoryId, parsed.data.categoryId),
+          eq(budgets.periodYear, parsed.data.year),
+          eq(budgets.periodMonth, parsed.data.month),
+        ),
+      );
+
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("removeBudget error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
   }
-
-  await db
-    .delete(budgets)
-    .where(
-      and(
-        eq(budgets.userId, userId),
-        eq(budgets.categoryId, parsed.data.categoryId),
-        eq(budgets.periodYear, parsed.data.year),
-        eq(budgets.periodMonth, parsed.data.month),
-      ),
-    );
-
-  refresh();
-  return { ok: true };
 }
 
 /**
@@ -142,44 +151,49 @@ export async function removeBudget(categoryId: string, year: number, month: numb
  */
 export async function copyPreviousMonth(ref: MonthRef): Promise<{ copied: number; error?: string }> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const parsed = monthRefSchema.safeParse(ref);
-  if (!parsed.success) {
-    return { copied: 0, error: translateServer(locale, "Período inválido.") };
+    const parsed = monthRefSchema.safeParse(ref);
+    if (!parsed.success) {
+      return { copied: 0, error: translateServer(locale, "Período inválido.") };
+    }
+    const validRef = parsed.data;
+    const previous = shiftMonth(validRef, -1);
+
+    const source = await db
+      .select({ categoryId: budgets.categoryId, limitCents: budgets.limitCents })
+      .from(budgets)
+      .where(
+        and(
+          eq(budgets.userId, userId),
+          eq(budgets.periodYear, previous.year),
+          eq(budgets.periodMonth, previous.month),
+        ),
+      );
+
+    if (!source.length) return { copied: 0, error: translateServer(locale, "O mês anterior não tem nenhum limite definido.") };
+
+    const inserted = await db
+      .insert(budgets)
+      .values(
+        source.map((b) => ({
+          userId,
+          categoryId: b.categoryId,
+          periodYear: validRef.year,
+          periodMonth: validRef.month,
+          limitCents: b.limitCents,
+        })),
+      )
+      .onConflictDoNothing()
+      .returning({ id: budgets.id });
+
+    refresh();
+    return { copied: inserted.length };
+  } catch (err) {
+    console.error("copyPreviousMonth error:", err);
+    return { copied: 0, error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
   }
-  const validRef = parsed.data;
-  const previous = shiftMonth(validRef, -1);
-
-  const source = await db
-    .select({ categoryId: budgets.categoryId, limitCents: budgets.limitCents })
-    .from(budgets)
-    .where(
-      and(
-        eq(budgets.userId, userId),
-        eq(budgets.periodYear, previous.year),
-        eq(budgets.periodMonth, previous.month),
-      ),
-    );
-
-  if (!source.length) return { copied: 0, error: translateServer(locale, "O mês anterior não tem nenhum limite definido.") };
-
-  const inserted = await db
-    .insert(budgets)
-    .values(
-      source.map((b) => ({
-        userId,
-        categoryId: b.categoryId,
-        periodYear: validRef.year,
-        periodMonth: validRef.month,
-        limitCents: b.limitCents,
-      })),
-    )
-    .onConflictDoNothing()
-    .returning({ id: budgets.id });
-
-  refresh();
-  return { copied: inserted.length };
 }
 
 /**
@@ -191,50 +205,55 @@ export async function suggestFromHistory(
   months = 3,
 ): Promise<{ applied: number; error?: string }> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const parsed = suggestFromHistorySchema.safeParse({ ref, months });
-  if (!parsed.success) {
-    return { applied: 0, error: translateServer(locale, "Período inválido.") };
-  }
-
-  const { getCategoryBreakdown } = await import("@/server/queries");
-
-  const refs = Array.from({ length: parsed.data.months }, (_, i) =>
-    shiftMonth(parsed.data.ref, -(i + 1)),
-  );
-  const breakdowns = await Promise.all(refs.map((r) => getCategoryBreakdown(userId, r)));
-
-  const totals = new Map<string, { sum: number; months: number }>();
-  for (const list of breakdowns) {
-    for (const slice of list) {
-      if (slice.id === "sem-categoria") continue;
-      const entry = totals.get(slice.id) ?? { sum: 0, months: 0 };
-      entry.sum += slice.totalCents;
-      entry.months += 1;
-      totals.set(slice.id, entry);
+    const parsed = suggestFromHistorySchema.safeParse({ ref, months });
+    if (!parsed.success) {
+      return { applied: 0, error: translateServer(locale, "Período inválido.") };
     }
+
+    const { getCategoryBreakdown } = await import("@/server/queries");
+
+    const refs = Array.from({ length: parsed.data.months }, (_, i) =>
+      shiftMonth(parsed.data.ref, -(i + 1)),
+    );
+    const breakdowns = await Promise.all(refs.map((r) => getCategoryBreakdown(userId, r)));
+
+    const totals = new Map<string, { sum: number; months: number }>();
+    for (const list of breakdowns) {
+      for (const slice of list) {
+        if (slice.id === "sem-categoria") continue;
+        const entry = totals.get(slice.id) ?? { sum: 0, months: 0 };
+        entry.sum += slice.totalCents;
+        entry.months += 1;
+        totals.set(slice.id, entry);
+      }
+    }
+
+    if (!totals.size) return { applied: 0 };
+
+    const values = [...totals.entries()].map(([categoryId, { sum, months: n }]) => ({
+      userId,
+      categoryId,
+      periodYear: ref.year,
+      periodMonth: ref.month,
+      // Arredonda para a dezena de reais mais próxima — limite quebrado não ajuda ninguém.
+      limitCents: Math.max(1000, Math.round(sum / n / 1000) * 1000),
+    }));
+
+    const inserted = await db
+      .insert(budgets)
+      .values(values)
+      .onConflictDoNothing()
+      .returning({ id: budgets.id });
+
+    refresh();
+    return { applied: inserted.length };
+  } catch (err) {
+    console.error("suggestFromHistory error:", err);
+    return { applied: 0, error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
   }
-
-  if (!totals.size) return { applied: 0 };
-
-  const values = [...totals.entries()].map(([categoryId, { sum, months: n }]) => ({
-    userId,
-    categoryId,
-    periodYear: ref.year,
-    periodMonth: ref.month,
-    // Arredonda para a dezena de reais mais próxima — limite quebrado não ajuda ninguém.
-    limitCents: Math.max(1000, Math.round(sum / n / 1000) * 1000),
-  }));
-
-  const inserted = await db
-    .insert(budgets)
-    .values(values)
-    .onConflictDoNothing()
-    .returning({ id: budgets.id });
-
-  refresh();
-  return { applied: inserted.length };
 }
 
 /**
@@ -247,44 +266,49 @@ export async function applyBudgetSuggestion(input: {
   limitCents: number;
 }): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const parsed = applyBudgetSuggestionSchema.safeParse(input);
-  if (!parsed.success) {
-    const hasLimitError = parsed.error.issues.some((issue) => issue.path[0] === "limitCents");
-    return {
-      error: translateServer(locale, hasLimitError ? "Valor sugerido inválido." : "Período inválido."),
-    };
+    const parsed = applyBudgetSuggestionSchema.safeParse(input);
+    if (!parsed.success) {
+      const hasLimitError = parsed.error.issues.some((issue) => issue.path[0] === "limitCents");
+      return {
+        error: translateServer(locale, hasLimitError ? "Valor sugerido inválido." : "Período inválido."),
+      };
+    }
+    const { categoryId, year, month, limitCents } = parsed.data;
+
+    const [category] = await db
+      .select({ id: categories.id, kind: categories.kind })
+      .from(categories)
+      .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
+      .limit(1);
+
+    if (!category) return { error: translateServer(locale, "Categoria não encontrada.") };
+    if (category.kind !== "EXPENSE") {
+      return { error: translateServer(locale, "Só faz sentido definir limite para categorias de gasto.") };
+    }
+
+    await db
+      .insert(budgets)
+      .values({
+        userId,
+        categoryId,
+        periodYear: year,
+        periodMonth: month,
+        limitCents,
+      })
+      .onConflictDoUpdate({
+        target: [budgets.userId, budgets.categoryId, budgets.periodYear, budgets.periodMonth],
+        set: { limitCents, updatedAt: new Date() },
+      });
+
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("applyBudgetSuggestion error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
   }
-  const { categoryId, year, month, limitCents } = parsed.data;
-
-  const [category] = await db
-    .select({ id: categories.id, kind: categories.kind })
-    .from(categories)
-    .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-    .limit(1);
-
-  if (!category) return { error: translateServer(locale, "Categoria não encontrada.") };
-  if (category.kind !== "EXPENSE") {
-    return { error: translateServer(locale, "Só faz sentido definir limite para categorias de gasto.") };
-  }
-
-  await db
-    .insert(budgets)
-    .values({
-      userId,
-      categoryId,
-      periodYear: year,
-      periodMonth: month,
-      limitCents,
-    })
-    .onConflictDoUpdate({
-      target: [budgets.userId, budgets.categoryId, budgets.periodYear, budgets.periodMonth],
-      set: { limitCents, updatedAt: new Date() },
-    });
-
-  refresh();
-  return { ok: true };
 }
 
 /**
@@ -295,55 +319,62 @@ export async function applyAllBudgetSuggestions(
   items: Array<{ categoryId: string; limitCents: number }>,
 ): Promise<{ applied: number; error?: string }> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const refParsed = monthRefSchema.safeParse(ref);
-  if (!refParsed.success) {
-    return { applied: 0, error: translateServer(locale, "Período inválido.") };
-  }
+    const refParsed = monthRefSchema.safeParse(ref);
+    if (!refParsed.success) {
+      return { applied: 0, error: translateServer(locale, "Período inválido.") };
+    }
 
-  const batchParsed = applyAllBudgetSuggestionsSchema.safeParse({ ref, items });
-  if (!batchParsed.success) {
-    return { applied: 0 };
-  }
-  const validItems = batchParsed.data.items;
+    const batchParsed = applyAllBudgetSuggestionsSchema.safeParse({ ref, items });
+    if (!batchParsed.success) {
+      return { applied: 0, error: translateServer(locale, "Dados inválidos.") };
+    }
+    const validItems = batchParsed.data.items;
 
-  // Garante que só categorias de despesa do próprio usuário sejam atualizadas
-  const categoryIds = [...new Set(validItems.map((i) => i.categoryId))];
-  const userCategories = await db
-    .select({ id: categories.id })
-    .from(categories)
-    .where(
-      and(
-        eq(categories.userId, userId),
-        eq(categories.kind, "EXPENSE"),
-        inArray(categories.id, categoryIds),
-      ),
-    );
+    // Garante que só categorias de despesa do próprio usuário sejam atualizadas
+    const categoryIds = [...new Set(validItems.map((i) => i.categoryId))];
+    const userCategories = await db
+      .select({ id: categories.id })
+      .from(categories)
+      .where(
+        and(
+          eq(categories.userId, userId),
+          eq(categories.kind, "EXPENSE"),
+          inArray(categories.id, categoryIds),
+        ),
+      );
 
-  const allowedIds = new Set(userCategories.map((c) => c.id));
-  const toUpsert = validItems.filter((i) => allowedIds.has(i.categoryId));
+    const allowedIds = new Set(userCategories.map((c) => c.id));
+    const toUpsert = validItems.filter((i) => allowedIds.has(i.categoryId));
 
-  if (toUpsert.length === 0) {
-    return { applied: 0 };
-  }
+    if (toUpsert.length === 0) {
+      return { applied: 0 };
+    }
 
-  for (const item of toUpsert) {
+    const dedupedUpsert = [...new Map(toUpsert.map((item) => [item.categoryId, item])).values()];
+    const now = new Date();
     await db
       .insert(budgets)
-      .values({
-        userId,
-        categoryId: item.categoryId,
-        periodYear: ref.year,
-        periodMonth: ref.month,
-        limitCents: item.limitCents,
-      })
+      .values(
+        dedupedUpsert.map((item) => ({
+          userId,
+          categoryId: item.categoryId,
+          periodYear: ref.year,
+          periodMonth: ref.month,
+          limitCents: item.limitCents,
+        })),
+      )
       .onConflictDoUpdate({
         target: [budgets.userId, budgets.categoryId, budgets.periodYear, budgets.periodMonth],
-        set: { limitCents: item.limitCents, updatedAt: new Date() },
+        set: { limitCents: sql`excluded.limit_cents`, updatedAt: now },
       });
-  }
 
-  refresh();
-  return { applied: toUpsert.length };
+    refresh();
+    return { applied: dedupedUpsert.length };
+  } catch (err) {
+    console.error("applyAllBudgetSuggestions error:", err);
+    return { applied: 0, error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
+  }
 }

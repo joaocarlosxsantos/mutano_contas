@@ -194,8 +194,20 @@ export async function getPluggyInvestmentSnapshot(apiKey: string, itemId: string
   const balance = brl.reduce((sum, row) => sum + (row.balance ?? 0), 0);
   const transactions: z.infer<typeof pluggyTransactionSchema>[] = [];
   let invalid = 0;
-  for (const inv of brl) {
-    const rows = await collect(`/investments/${encodeURIComponent(inv.id)}/transactions?${new URLSearchParams({ pageSize: "500", page: "1" })}`, apiKey, "page", signal);
+  const invRowsByIdx: unknown[][] = new Array(brl.length);
+  let nextInv = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(4, brl.length) }, async () => {
+      while (nextInv < brl.length) {
+        const idx = nextInv++;
+        const inv = brl[idx]!;
+        invRowsByIdx[idx] = await collect(`/investments/${encodeURIComponent(inv.id)}/transactions?${new URLSearchParams({ pageSize: "500", page: "1" })}`, apiKey, "page", signal);
+      }
+    }),
+  );
+  for (let idx = 0; idx < brl.length; idx++) {
+    const inv = brl[idx]!;
+    const rows = invRowsByIdx[idx] ?? [];
     for (const raw of rows) {
       const parsed = investmentTxSchema.safeParse(raw);
       const row = parsed.success ? parsed.data : null;

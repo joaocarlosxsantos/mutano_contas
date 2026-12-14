@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeDescription } from "./normalize";
-import { matchLearnedRule, matchLearnedRuleWithSimilarity, buildRulesLookupMap, learnCategoryRule } from "./learning";
+import { matchLearnedRule, matchLearnedRuleWithSimilarity, buildRulesLookupMap, learnCategoryRule, learnCategoryRulesBatch } from "./learning";
 
 describe("Categorization learning logic", () => {
   it("normalizes descriptions consistently for rule learning", () => {
@@ -99,5 +99,44 @@ describe("Categorization learning logic", () => {
     expect(update).toHaveBeenCalledWith(expect.objectContaining({
       set: expect.objectContaining({ categoryId: "cat_new", source: "USER", matchCount: 2 }),
     }));
+  });
+
+  it("learnCategoryRulesBatch deduplica por merchantKey, valida categorias e faz upsert em lote", async () => {
+    const insertedBatches: unknown[] = [];
+    let selectCall = 0;
+    const db = {
+      select: () => {
+        const current = ++selectCall;
+        const query = {
+          from() { return query; },
+          where: async () => {
+            if (current === 1) return [{ id: "cat_food" }, { id: "cat_transport" }];
+            if (current === 2) return [];
+            return [];
+          },
+        };
+        return query;
+      },
+      insert: () => ({
+        values: (rows: unknown) => {
+          insertedBatches.push(rows);
+          return { onConflictDoUpdate: vi.fn() };
+        },
+      }),
+    } as never;
+
+    const result = await learnCategoryRulesBatch(db, "user-1", [
+      { description: "IFOOD *RESTAURANTE A 10/12", categoryId: "cat_food" },
+      { description: "IFOOD *RESTAURANTE A 11/12", categoryId: "cat_food" },
+      { description: "UBER *TRIP 123", categoryId: "cat_transport" },
+      { description: "LOJA INEXISTENTE", categoryId: "cat_invalid" },
+    ]);
+
+    expect(result).toEqual({ upserted: 2 });
+    expect(insertedBatches).toHaveLength(1);
+    const batch = insertedBatches[0] as Array<{ normalizedPattern: string; categoryId: string; matchCount: number }>;
+    expect(batch).toHaveLength(2);
+    expect(batch.find((r) => r.categoryId === "cat_food")?.matchCount).toBe(2);
+    expect(batch.find((r) => r.categoryId === "cat_transport")?.matchCount).toBe(1);
   });
 });

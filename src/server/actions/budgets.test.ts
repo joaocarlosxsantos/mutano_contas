@@ -9,6 +9,9 @@ import {
 } from "./budgets";
 
 const selectLimitMock = vi.fn();
+const deleteWhereMock = vi.fn();
+const insertOnConflictUpdateMock = vi.fn();
+const selectWhereMock = vi.fn();
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -26,19 +29,23 @@ vi.mock("@/db", () => ({
   db: {
     select: () => ({
       from: () => ({
-        where: () => ({
-          limit: () => selectLimitMock(),
-        }),
+        where: (...args: unknown[]) => {
+          selectWhereMock(...args);
+          return {
+            limit: () => selectLimitMock(),
+            then: (resolve: (rows: unknown[]) => unknown) => Promise.resolve([{ id: "c1" }, { id: "c2" }]).then(resolve),
+          };
+        },
       }),
     }),
     insert: () => ({
       values: () => ({
-        onConflictDoUpdate: vi.fn(),
+        onConflictDoUpdate: insertOnConflictUpdateMock,
         onConflictDoNothing: () => ({ returning: async () => [] }),
       }),
     }),
     delete: () => ({
-      where: vi.fn(),
+      where: deleteWhereMock,
     }),
   },
 }));
@@ -46,6 +53,9 @@ vi.mock("@/db", () => ({
 describe("budgets server actions validation", () => {
   beforeEach(() => {
     selectLimitMock.mockReset();
+    deleteWhereMock.mockReset();
+    insertOnConflictUpdateMock.mockReset();
+    selectWhereMock.mockReset();
   });
 
   it("rejeita entradas inválidas em setBudget", async () => {
@@ -114,9 +124,35 @@ describe("budgets server actions validation", () => {
     expect(
       await applyAllBudgetSuggestions({ year: 2026, month: 13 }, [{ categoryId: "c1", limitCents: 1000 }]),
     ).toEqual({ applied: 0, error: "Período inválido." });
-    expect(await applyAllBudgetSuggestions({ year: 2026, month: 11 }, [])).toEqual({ applied: 0 });
+    expect(await applyAllBudgetSuggestions({ year: 2026, month: 11 }, [])).toEqual({
+      applied: 0,
+      error: "Dados inválidos.",
+    });
     expect(
       await applyAllBudgetSuggestions({ year: 2026, month: 11 }, [{ categoryId: "", limitCents: 1000 }]),
-    ).toEqual({ applied: 0 });
+    ).toEqual({ applied: 0, error: "Dados inválidos." });
+  });
+
+  it("propaga erro de removeBudget em setBudget quando valor é zero e DB falha", async () => {
+    selectLimitMock.mockResolvedValueOnce([{ id: "cat-1", kind: "EXPENSE" }]);
+    deleteWhereMock.mockRejectedValueOnce(new Error("db down"));
+
+    const res = await setBudget({ categoryId: "cat-1", year: 2026, month: 11, amount: "0" });
+    expect(res).toEqual({ error: "Não foi possível concluir. Tente novamente." });
+  });
+
+  it("applyAllBudgetSuggestions faz batch upsert em uma única escrita e trata erro de DB", async () => {
+    const res = await applyAllBudgetSuggestions({ year: 2026, month: 11 }, [
+      { categoryId: "c1", limitCents: 1000 },
+      { categoryId: "c2", limitCents: 2000 },
+    ]);
+    expect(res).toEqual({ applied: 2 });
+    expect(insertOnConflictUpdateMock).toHaveBeenCalledTimes(1);
+
+    insertOnConflictUpdateMock.mockRejectedValueOnce(new Error("timeout"));
+    const errRes = await applyAllBudgetSuggestions({ year: 2026, month: 11 }, [
+      { categoryId: "c1", limitCents: 1000 },
+    ]);
+    expect(errRes).toEqual({ applied: 0, error: "Não foi possível concluir. Tente novamente." });
   });
 });
