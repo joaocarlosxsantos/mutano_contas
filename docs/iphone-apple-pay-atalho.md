@@ -10,7 +10,7 @@ Este guia mostra como enviar automaticamente suas compras do **Apple Pay** no iP
 2. Vá em **`/configuracoes`** (aba **Conexões**) e abra a seção **MCP (Consulta externa)**.
 3. Gere um novo **Bearer token** (formato `mutano_v1...`) e copie o valor completo.
    - Guarde esse token apenas no app **Atalhos** do iPhone; nunca compartilhe ou grave em arquivos públicos.
-4. Você pode instalar o atalho pronto diretamente pelo link oficial [https://www.icloud.com/shortcuts/6373299b62b84b5ebf7b282417281896](https://www.icloud.com/shortcuts/6373299b62b84b5ebf7b282417281896) ou pelo botão **Adicionar Atalho no iPhone** no card **Apple Pay (Atalho do iPhone)** em `/configuracoes?secao=conexoes` (também configurável via `NEXT_PUBLIC_APPLE_SHORTCUT_URL`).
+4. Você pode instalar o atalho pronto diretamente pelo link oficial [https://www.icloud.com/shortcuts/295da05f2ad84f1b869f4618093fad69](https://www.icloud.com/shortcuts/295da05f2ad84f1b869f4618093fad69) ou pelo botão **Adicionar Atalho no iPhone** no card **Apple Pay (Atalho do iPhone)** em `/configuracoes?secao=conexoes` (também configurável via `NEXT_PUBLIC_APPLE_SHORTCUT_URL`).
 
 ---
 

@@ -62,7 +62,7 @@ describe("ApplePayPanel", () => {
 
     expect(html).toContain("Adicionar Atalho no iPhone");
     expect(html).toContain(
-      'href="https://www.icloud.com/shortcuts/6373299b62b84b5ebf7b282417281896"',
+      'href="https://www.icloud.com/shortcuts/295da05f2ad84f1b869f4618093fad69"',
     );
     expect(html).not.toContain("disabled");
   });
