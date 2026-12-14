@@ -285,8 +285,8 @@ export function PluggyCredentialsGuide() {
       <OnboardingMediaSlot key={video.src} type="video" src={video.src} alt={video.alt} caption={video.caption} transcript={video.transcript} />
 
       <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
-        <button type="button" disabled={step === 1} onClick={() => setStep((value) => Math.max(1, value - 1))} className="inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-medium text-[var(--text-muted)] disabled:opacity-50">{translatePlanning(locale, "Voltar")}</button>
-        <button type="button" onClick={() => setStep((value) => Math.min(6, value + 1))} disabled={step === 6 || (step === 1 && !path)} className="inline-flex min-h-11 items-center rounded-xl bg-[var(--acento)] px-4 text-xs font-semibold text-[var(--on-acento)] disabled:opacity-50">{step === 6 ? translatePlanning(locale, "Assistente concluído") : translatePlanning(locale, "Próximo passo")}</button>
+        <button type="button" disabled={step === 1} onClick={() => setStep((value) => Math.max(1, value - 1))} className="inline-flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-xs font-medium text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">{translatePlanning(locale, "Voltar")}</button>
+        <button type="button" onClick={() => setStep((value) => Math.min(6, value + 1))} disabled={step === 6 || (step === 1 && !path)} className="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[var(--acento)] px-4 text-xs font-semibold text-[var(--on-acento)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">{step === 6 ? translatePlanning(locale, "Assistente concluído") : translatePlanning(locale, "Próximo passo")}</button>
       </div>
     </section>
   );

@@ -19,6 +19,7 @@ describe("Sheet modal/drawer component", () => {
     expect(html).toContain("outline-none");
     expect(html).toContain('aria-modal="true"');
     expect(html).toContain("<h2");
+    expect(html).toContain("min-w-0 flex-1 break-words");
     expect(html).toContain("Novo lançamento</h2>");
     expect(html).toContain('aria-label="Fechar Novo lançamento"');
     expect(html).toContain("Conteúdo do formulário");

@@ -11,4 +11,6 @@ it("oferece contas integradas de investimento e reconhece o filtro accountId", (
   expect(html).toContain('aria-label="Filtrar por conta"');
   expect(html).toContain('<option value="investment" selected="">Carteira · Investimento</option>');
   expect(html).toContain("Limpar");
+  expect(html).toContain("basis-full");
+  expect(html).toContain("sm:inline-block");
 });

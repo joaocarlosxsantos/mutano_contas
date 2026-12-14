@@ -52,7 +52,18 @@ export function NotificationsFeed({ compact = false }: { compact?: boolean }) {
       <Button size="sm" variant="ghost" disabled={busy || !feed?.unreadCount} onClick={() => void update("read_all")} className="text-[var(--text-muted)] hover:text-[var(--text)]">{t("Marcar todas como lidas")}</Button>
     </div>
     {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-[var(--text-out)]"><span>{t(error)}</span><Button size="sm" variant="outline" onClick={() => void reload()}>{t("Tentar novamente")}</Button></div>}
-    {!feed && !error && <p role="status">{t("Carregando notificações…")}</p>}
+    {!feed && !error && (
+      <div role="status" aria-busy="true" className="space-y-3">
+        <span className="sr-only">{t("Carregando notificações…")}</span>
+        {[0, 1, 2, 3].map((item) => (
+          <div key={item} aria-hidden="true" className="space-y-2 rounded-xl border border-[var(--border)] p-3">
+            <div className="loading-bone h-3.5 w-2/5 rounded-md" />
+            <div className="loading-bone h-3 w-4/5 rounded-md" />
+            <div className="loading-bone h-2.5 w-1/4 rounded-md" />
+          </div>
+        ))}
+      </div>
+    )}
     {feed?.items.length===0 && <div className="space-y-2 text-sm text-[var(--text-muted)]"><p>{t(filter === "unread" ? "Nenhum aviso não lido." : filter === "critical" ? "Nenhum aviso crítico." : "Nenhum aviso por aqui.")}</p><Link href="/notificacoes#preferencias" className="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]">{t("Ver preferências de notificações")}</Link></div>}
     <ul className="divide-y divide-[var(--border)]">{feed?.items.slice(0,compact?10:20).map(item => <li key={item.id} className="flex items-start gap-2 py-3">
       <button disabled={busy} onClick={() => void update("read",item.id,item.actionUrl)} className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg px-1 text-left transition-colors hover:bg-[var(--surface-2)] active:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">
@@ -74,7 +85,7 @@ export function NotificationBell({ mobileOnly = false }: { mobileOnly?: boolean 
   useEffect(()=>{ let active=true; const refresh=()=>notificationRequest("/api/notifications").then((data:Feed)=>{if(active)setCount(data.unreadCount);}).catch(()=>{});
     void refresh();const timer=setInterval(()=>void refresh(),60000);window.addEventListener("notifications-changed",refresh);document.addEventListener("visibilitychange",refresh);
     return()=>{active=false;clearInterval(timer);window.removeEventListener("notifications-changed",refresh);document.removeEventListener("visibilitychange",refresh);};},[]);
-  return <><button type="button" onClick={()=>setOpen(true)} aria-label={count ? t("Notificações, {count} não lidas", { count }) : t("Notificações")} className={`relative flex size-11 items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] ${mobileOnly ? "lg:hidden" : "hidden lg:flex"}`}>
+  return <><button type="button" onClick={()=>setOpen(true)} aria-label={count ? t("Notificações, {count} não lidas", { count }) : t("Notificações")} className={`relative flex size-11 cursor-pointer items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] ${mobileOnly ? "lg:hidden" : "hidden lg:flex"}`}>
     <Bell aria-hidden="true" className="size-5"/>{count>0&&<span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-[var(--acento)] px-1 text-center text-xs text-[var(--on-acento)]">{count>9?"9+":count}</span>}
   </button>{open&&<Sheet title={t("Notificações")} onClose={()=>setOpen(false)}><NotificationsFeed compact/></Sheet>}</>;
 }

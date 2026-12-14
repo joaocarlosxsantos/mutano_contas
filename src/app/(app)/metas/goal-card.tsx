@@ -103,7 +103,7 @@ export function GoalCard({
             <button
               type="button"
               onClick={() => setError(null)}
-              className="min-h-11 min-w-11 ml-auto text-[0.75rem] font-medium hover:underline"
+              className="ml-auto min-h-11 min-w-11 cursor-pointer text-[0.75rem] font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
             >
               {translatePlanning(locale, "Fechar")} </button>
           </Hint>

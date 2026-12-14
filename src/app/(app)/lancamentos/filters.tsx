@@ -38,7 +38,7 @@ export function Filters({ categories, accounts }: { categories: PlainCategory[];
           e.preventDefault();
           update("q", q.trim());
         }}
-        className="relative min-w-44 flex-1"
+        className="relative min-w-0 basis-full sm:basis-44 sm:flex-1"
       >
         <Search className="muted pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
         <input aria-label={dict["Buscar descrição..."]}
@@ -65,7 +65,7 @@ export function Filters({ categories, accounts }: { categories: PlainCategory[];
         {dict["Variáveis"]}
       </Chip>
 
-      <span className="mx-0.5 h-4 w-px bg-[var(--border)]" aria-hidden />
+      <span className="mx-0.5 hidden h-4 w-px bg-[var(--border)] sm:inline-block" aria-hidden />
 
       <Chip active={acc === "OTHER"} onClick={() => update("acc", acc === "OTHER" ? "" : "OTHER")}>
         {dict["Sem cartão"]}

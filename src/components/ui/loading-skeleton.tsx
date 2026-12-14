@@ -92,7 +92,7 @@ function Composer() {
   </Panel>;
 }
 
-type LoadingLayout = "overview" | "dashboard" | "transactions" | "debts" | "goals";
+type LoadingLayout = "overview" | "dashboard" | "transactions" | "debts" | "goals" | "settings" | "list";
 
 /** Server-rendered placeholders: no timers or hydration needed for the loading UI. */
 export function LoadingSkeleton({ layout = "overview" }: { layout?: LoadingLayout }) {
@@ -118,6 +118,24 @@ export function LoadingSkeleton({ layout = "overview" }: { layout?: LoadingLayou
           <List rows={3} progress />
         </div>
         <Composer />
+      </div> : layout === "settings" ? <div className="min-w-0 space-y-4">
+        <div className="flex flex-wrap gap-2">
+          {[0, 1, 2, 3].map((item) => <Bone key={item} className="h-10 w-24 rounded-xl" />)}
+        </div>
+        <Panel>
+          <Bone className="h-4 w-44 max-w-full" />
+          <div className="grid gap-4 sm:grid-cols-2">
+            {[0, 1, 2, 3].map((item) => <div key={item} className="space-y-2">
+              <Bone className="w-24" />
+              <Bone className="h-11 w-full" />
+            </div>)}
+          </div>
+          <Bone className="h-11 w-36" />
+        </Panel>
+        <List rows={3} />
+      </div> : layout === "list" ? <div className="min-w-0 space-y-4">
+        <Panel><div className="flex flex-wrap gap-2"><Bone className="h-10 w-24 rounded-xl" /><Bone className="h-10 w-28 rounded-xl" /><Bone className="h-10 w-24 rounded-xl" /></div></Panel>
+        <List rows={5} />
       </div> : <>
         <Metrics hero />
         <div className="grid min-w-0 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
