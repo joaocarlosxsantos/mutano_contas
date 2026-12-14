@@ -38,7 +38,7 @@ describe("ApplePayPanel", () => {
     expect(html).toContain("últimos 4 dígitos");
     expect(html).toContain("Contas &amp; Categorias");
     expect(html).toContain("Itaú 4321");
-    expect(html).toContain('src="/onboarding/v-apple-pay.mp4"');
+    expect(html).toContain('src="/onboarding/v-apple-pay.webm"');
     expect(html).not.toContain("NEXT_PUBLIC_APPLE_SHORTCUT_URL");
   });
 
