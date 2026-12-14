@@ -7,8 +7,13 @@ import { recategorizeUserTransactions } from "@/server/categorization/recategori
 
 export async function recategorizeUncategorizedTransactions() {
   const userId = await requireUserId();
-  const result = await recategorizeUserTransactions(db, userId, { bootstrapHistory: true });
-  revalidatePath("/lancamentos");
-  revalidatePath("/painel");
-  return { ok: true, updated: result.updated, counts: result.byLayer };
+  try {
+    const result = await recategorizeUserTransactions(db, userId, { bootstrapHistory: true });
+    revalidatePath("/lancamentos");
+    revalidatePath("/painel");
+    return { ok: true as const, updated: result.updated, counts: result.byLayer };
+  } catch (error) {
+    console.error("[recategorizeUncategorizedTransactions]", error);
+    return { ok: false as const, error: "Falha ao categorizar." };
+  }
 }
