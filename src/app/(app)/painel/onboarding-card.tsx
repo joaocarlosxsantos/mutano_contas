@@ -1,11 +1,13 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { Check, Circle, PlusCircle, SkipForward, Target, Upload } from "lucide-react";
+import { Check, Circle, CreditCard, Landmark, MessageCircle, PlusCircle, SkipForward, Smartphone, Target, Upload } from "lucide-react";
 import { deriveCoreOnboardingSteps, type OnboardingJourney, type OnboardingStepId } from "@/lib/onboarding";
 import { cn } from "@/lib/cn";
 import { useOnboardingState } from "@/components/onboarding/use-onboarding-state";
 import { TOUR_REQUEST_EVENT } from "@/components/onboarding/section-tour";
+import { PWA_INSTALL_REQUEST_EVENT } from "@/components/pwa-install-banner";
 import { canUseCapability, type UsageProfile } from "@/lib/usage-profile";
 import { fiftyThirtyTwenty } from "@/lib/finance";
 import { formatCents } from "@/lib/money";
@@ -29,6 +31,7 @@ export function OnboardingCard({
 }) {
   const locale = useLocale();
   const dict = getActivityDict(locale);
+  const [pwaTipOpen, setPwaTipOpen] = useState(false);
   const { state, dispatch } = useOnboardingState(userId, profile);
   const steps = deriveCoreOnboardingSteps(journey, state, locale);
   const completed = steps.filter((step) => step.status === "concluido").length;
@@ -37,6 +40,13 @@ export function OnboardingCard({
   const next = steps.find((step) => step.status === "pendente" || step.status === "em_andamento");
   const manualEntry = canUseCapability(profile, "manual-entry");
   const split = incomeCents > 0 ? fiftyThirtyTwenty(incomeCents) : null;
+
+  function handlePwaClick() {
+    setPwaTipOpen((prev) => !prev);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new Event(PWA_INSTALL_REQUEST_EVENT));
+    }
+  }
 
   return (
     <aside
@@ -150,6 +160,112 @@ export function OnboardingCard({
           </div>
         </>
       ) : null}
+
+      <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
+          <p className="text-xs font-semibold text-[var(--text)]">{dict["O que você faz aqui"]}</p>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+            {dict["Centralize contas, cartões, gastos e metas em um só lugar, sem planilhas."]}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
+          <p className="text-xs font-semibold text-[var(--text)]">{dict["Como funciona"]}</p>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+            {dict["Registre um gasto à mão, importe um extrato ou conecte seu banco para entrar sozinho."]}
+          </p>
+        </div>
+        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
+          <p className="text-xs font-semibold text-[var(--text)]">{dict["Por que vale a pena"]}</p>
+          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+            {dict["Veja quanto pode gastar hoje, evite sustos na fatura e receba alertas antes do limite."]}
+          </p>
+        </div>
+      </div>
+
+      <section
+        aria-label={dict["Turbine seu controle automático"]}
+        className="mt-4 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3.5"
+      >
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h3 className="text-xs font-semibold text-[var(--text)]">{dict["Turbine seu controle automático"]}</h3>
+          <p className="text-[0.6875rem] text-[var(--text-muted)]">
+            {dict["Menos digitação manual e avisos na hora certa."]}
+          </p>
+        </div>
+
+        <div className="mt-2.5 grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <button
+            type="button"
+            onClick={handlePwaClick}
+            aria-expanded={pwaTipOpen}
+            className="flex min-h-11 cursor-pointer items-start gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 text-left transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+          >
+            <Smartphone className="mt-0.5 size-4 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold text-[var(--text)]">
+                {dict["Instalar app na Tela Inicial"]}
+              </span>
+              <span className="mt-0.5 block text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
+                {dict["Acesso rápido em 1 toque e alertas no celular."]}
+              </span>
+              <span className="mt-1 block text-[0.6875rem] leading-relaxed text-[var(--text-brand)]">
+                {dict["iPhone: Compartilhar → Tela de Início · Android: ⋮ → Instalar app"]}
+              </span>
+            </span>
+          </button>
+
+          <Link
+            href="/configuracoes?secao=conexoes#open-finance"
+            className="flex min-h-11 items-start gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+          >
+            <Landmark className="mt-0.5 size-4 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold text-[var(--text)]">
+                {dict["Conectar Open Finance"]}
+              </span>
+              <span className="mt-0.5 block text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
+                {dict["Puxa saldo e compras do seu banco automaticamente, sem digitar."]}
+              </span>
+            </span>
+          </Link>
+
+          <Link
+            href="/configuracoes?secao=conexoes#apple-pay"
+            className="flex min-h-11 items-start gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+          >
+            <CreditCard className="mt-0.5 size-4 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold text-[var(--text)]">
+                {dict["Atalho Apple Pay"]}
+              </span>
+              <span className="mt-0.5 block text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
+                {dict["Pagou com o iPhone? O gasto cai no app na hora, sem duplicar."]}
+              </span>
+            </span>
+          </Link>
+
+          <Link
+            href="/configuracoes?secao=conexoes#telegram"
+            className="flex min-h-11 items-start gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+          >
+            <MessageCircle className="mt-0.5 size-4 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-xs font-semibold text-[var(--text)]">
+                {dict["Chat no Telegram"]}
+              </span>
+              <span className="mt-0.5 block text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
+                {dict["Pergunte quanto pode gastar ou lance despesas direto pelo chat."]}
+              </span>
+            </span>
+          </Link>
+        </div>
+
+        {pwaTipOpen ? (
+          <p className="mt-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
+            {dict["Se o aviso de instalação não abrir sozinho: no iPhone (Safari), toque em Compartilhar e depois em Adicionar à Tela de Início; no Android (Chrome), toque no menu ⋮ e em Instalar app."]}
+          </p>
+        ) : null}
+      </section>
 
       <div
         className="mt-4 h-2 overflow-hidden rounded-full bg-[var(--surface-3)]"

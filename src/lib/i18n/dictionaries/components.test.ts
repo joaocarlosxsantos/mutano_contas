@@ -144,6 +144,7 @@ describe("localized shared UI", () => {
       const banner = renderToStaticMarkup(createElement(PwaInstallBanner));
       expect(banner).toContain('aria-label="Install app"');
       expect(banner).toContain("Install Mutano Contas");
+      expect(banner).toContain("1-tap access and mobile alerts.");
       expect(banner).toContain('aria-label="Share"');
       expect(banner).toContain("Add to Home Screen");
       expect(banner).toContain("data-pwa-install-banner");
