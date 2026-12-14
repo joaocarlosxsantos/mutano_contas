@@ -192,6 +192,7 @@ function Row({
   isFilteredByAccount?: boolean;
 }) {
   const locale = useLocale();
+  const router = useRouter();
   const dict = getActivityDict(locale);
   const profile = useUsageProfile();
   const manualEntry = canUseCapability(profile, "manual-entry");
@@ -231,7 +232,9 @@ function Row({
         const result = (await action()) as { error?: string } | void;
         if (result?.error) {
           setActionError(result.error);
+          return;
         }
+        router.refresh();
       } catch {
         setActionError(fallbackMessage);
       }

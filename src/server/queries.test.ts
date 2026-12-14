@@ -1,9 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 
-const { limitMock, selectCalls, ilikeCalls } = vi.hoisted(() => ({
+const { limitMock, selectCalls, ilikeCalls, whereCalls } = vi.hoisted(() => ({
   limitMock: vi.fn(),
   selectCalls: [] as unknown[],
   ilikeCalls: [] as Array<{ pattern: string }>,
+  whereCalls: [] as SQL[],
 }));
 
 vi.mock("drizzle-orm", async (importOriginal) => {
@@ -25,7 +28,10 @@ vi.mock("@/db", () => ({
         from: () => chain,
         leftJoin: () => chain,
         innerJoin: () => chain,
-        where: () => chain,
+        where: (cond: SQL) => {
+          whereCalls.push(cond);
+          return chain;
+        },
         groupBy: async () => [],
         orderBy: () => ({
           limit: (n: number) => {
@@ -94,5 +100,17 @@ describe("queries optimizations and safety", () => {
     expect(result[0]?.invoiceCents).toBe(15000);
     expect(result[1]?.invoiceCents).toBe(25000);
     expect(result[2]?.invoiceCents).toBe(35000);
+  });
+
+  it("getTransactions com uncategorized=true filtra categoryId IS NULL e isTransfer = false", async () => {
+    whereCalls.length = 0;
+
+    await getTransactions("user-1", { uncategorized: true });
+
+    expect(whereCalls.length).toBeGreaterThan(0);
+    const query = new PgDialect().sqlToQuery(whereCalls[whereCalls.length - 1]!);
+    expect(query.sql).toContain('"category_id" is null');
+    expect(query.sql).toContain('"is_transfer" =');
+    expect(query.params).toContain(false);
   });
 });

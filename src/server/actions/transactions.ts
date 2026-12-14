@@ -641,31 +641,40 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
 
-  const [ownedTransaction] = await db.select({ description: transactions.description })
-    .from(transactions).where(and(eq(transactions.id, id), eq(transactions.userId, userId))).limit(1);
-  if (!ownedTransaction) return { error: translateServer(locale, "NÃ£o encontrado.") };
+  try {
+    const [ownedTransaction] = await db.select({ description: transactions.description })
+      .from(transactions).where(and(eq(transactions.id, id), eq(transactions.userId, userId))).limit(1);
+    if (!ownedTransaction) return { error: translateServer(locale, "Não encontrado.") };
 
-  let nature: "FIXED" | "VARIABLE" | undefined;
-  if (categoryId) {
-    const [cat] = await db
-      .select({ id: categories.id, nature: categories.nature })
-      .from(categories)
-      .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
-      .limit(1);
-    if (!cat) return { error: translateServer(locale, "Categoria não encontrada.") };
-    nature = cat.nature;
+    let nature: "FIXED" | "VARIABLE" | undefined;
+    if (categoryId) {
+      const [cat] = await db
+        .select({ id: categories.id, nature: categories.nature })
+        .from(categories)
+        .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
+        .limit(1);
+      if (!cat) return { error: translateServer(locale, "Categoria não encontrada.") };
+      nature = cat.nature;
+    }
+
+    const result = await db
+      .update(transactions)
+      .set({
+        categoryId,
+        ...(categoryId ? { isTransfer: false } : {}),
+        ...(nature ? { nature } : {}),
+        updatedAt: new Date(),
+      })
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .returning({ id: transactions.id });
+
+    if (result.length === 0) return { error: translateServer(locale, "Não encontrado.") };
+    if (categoryId) {
+      await learnCategoryRule(db, { userId, description: ownedTransaction.description, categoryId, source: "USER" });
+    }
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    return { error: translateServer(locale, err instanceof Error ? err.message : "Erro ao atualizar categoria.") };
   }
-
-  const result = await db
-    .update(transactions)
-    .set({ categoryId, ...(nature ? { nature } : {}), updatedAt: new Date() })
-    .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
-    .returning({ id: transactions.id });
-
-  if (result.length === 0) return { error: translateServer(locale, "Não encontrado.") };
-  if (categoryId) {
-    await learnCategoryRule(db, { userId, description: ownedTransaction.description, categoryId, source: "USER" });
-  }
-  refresh();
-  return { ok: true };
 }
