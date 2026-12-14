@@ -57,6 +57,16 @@ describe("ApplePayPanel", () => {
     expect(html).not.toContain("/api/external/ingest");
   });
 
+  it("usa o link iCloud oficial como padrão quando shortcutUrl não é informado", () => {
+    const html = renderToStaticMarkup(createElement(ApplePayPanel));
+
+    expect(html).toContain("Adicionar Atalho no iPhone");
+    expect(html).toContain(
+      'href="https://www.icloud.com/shortcuts/6373299b62b84b5ebf7b282417281896"',
+    );
+    expect(html).not.toContain("disabled");
+  });
+
   it("está integrado na seção conexoes de configuracoes/page.tsx", () => {
     const pageSource = readFileSync(
       join(process.cwd(), "src/app/(app)/configuracoes/page.tsx"),
