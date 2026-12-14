@@ -1,0 +1,36 @@
+name: Relatório de bug
+description: Reporte um erro ou comportamento inesperado no Mutano Contas
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Obrigado por ajudar a melhorar o Mutano Contas!
+        **Privacidade:** não inclua dados pessoais (nome, e-mail, CPF), tokens, senhas ou valores/extratos financeiros.
+  - type: textarea
+    id: description
+    attributes:
+      label: O que aconteceu?
+      description: Descreva o problema de forma clara e objetiva.
+      placeholder: Ao tentar salvar uma categoria, a tela exibiu...
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Como reproduzir
+      description: Passo a passo para chegar ao erro.
+      placeholder: |
+        1. Acesse '...'
+        2. Clique em '...'
+        3. Observe o erro
+    validations:
+      required: false
+  - type: input
+    id: page
+    attributes:
+      label: Página ou rota (opcional)
+      placeholder: /configuracoes
+    validations:
+      required: false

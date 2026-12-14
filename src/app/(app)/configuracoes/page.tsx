@@ -17,6 +17,7 @@ import { TelegramPanel } from "./telegram-panel";
 import { McpPanel } from "./mcp-panel";
 import { ApplePayPanel } from "./apple-pay-panel";
 import { BackupButton } from "./backup-button";
+import { FeedbackPanel } from "@/components/feedback/feedback-panel";
 import { IntegrationPanel } from "./integracao/panel";
 import { resolveSettingsSection } from "./settings-sections-model";
 import { SettingsSections, type SettingsSectionItem } from "./settings-sections";
@@ -212,6 +213,18 @@ export default async function SettingsPage({
             <div className="p-4 pt-0">
               <BackupButton />
             </div>
+          </Card>
+
+          <Card id="feedback" tabIndex={-1} className="min-w-0 scroll-mt-6 focus:outline-none lg:col-span-2">
+            <CardHeader
+              title={locale === "en" ? "Feedback & Suggestions" : "Feedback e sugestões"}
+              subtitle={
+                locale === "en"
+                  ? "Send bug reports or improvement suggestions to the app team."
+                  : "Envie relatos de bugs ou sugestões de melhoria para a equipe do aplicativo."
+              }
+            />
+            <FeedbackPanel />
           </Card>
         </div>
       ),

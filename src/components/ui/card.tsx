@@ -5,13 +5,15 @@ export function Card({
   className,
   children,
   id,
+  tabIndex,
 }: {
   className?: string;
   children: ReactNode;
   id?: string;
+  tabIndex?: number;
 }) {
   return (
-    <div id={id} className={cn("card min-w-0 p-3 sm:p-4 md:p-5", className)}>
+    <div id={id} tabIndex={tabIndex} className={cn("card min-w-0 p-3 sm:p-4 md:p-5", className)}>
       {children}
     </div>
   );
