@@ -10,11 +10,13 @@ export function OnboardingMediaSlot({
   alt,
   caption,
   type = "image",
+  transcript,
 }: {
   src: string;
   alt: string;
   caption: string;
   type?: "image" | "video";
+  transcript?: string;
 }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
@@ -28,7 +30,7 @@ export function OnboardingMediaSlot({
           <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{alt}</p>
         </div>
       ) : type === "video" ? (
-        <video className="max-h-64 w-full bg-black" controls preload="none" aria-label={alt} onError={() => setFailed(true)}>
+        <video className="max-h-64 w-full bg-black" controls preload="metadata" aria-label={alt} onError={() => setFailed(true)}>
           <source src={src} onError={() => setFailed(true)} />
           {t("Seu navegador não consegue reproduzir este vídeo.")}{alt}
         </video>
@@ -37,6 +39,14 @@ export function OnboardingMediaSlot({
         <img src={src} alt={alt} className="max-h-64 w-full object-contain" onError={() => setFailed(true)} />
       )}
       <figcaption className="border-t border-[var(--line)] px-3 py-2 text-xs text-[var(--text-muted)]">{caption}</figcaption>
+      {transcript ? (
+        <details className="border-t border-[var(--line)] px-3 py-2 text-xs text-[var(--text-muted)]">
+          <summary className="cursor-pointer font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+            {t("Ver resumo e transcrição do vídeo")}
+          </summary>
+          <p className="mt-2 leading-relaxed">{transcript}</p>
+        </details>
+      ) : null}
     </figure>
   );
 }

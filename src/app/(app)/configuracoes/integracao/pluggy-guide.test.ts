@@ -3,11 +3,17 @@ import { resolve } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { PluggyCredentialsGuide, PLUGGY_DASHBOARD_URL, PLUGGY_SECURITY_NOTICE } from "./pluggy-guide";
+import {
+  MEU_PLUGGY_URL,
+  PluggyCredentialsGuide,
+  PLUGGY_DASHBOARD_URL,
+  PLUGGY_SECURITY_NOTICE,
+} from "./pluggy-guide";
 
 describe("PluggyCredentialsGuide", () => {
-  it("links to the official Dashboard in a separate, safe tab", () => {
+  it("links to the official Dashboard and Meu Pluggy in separate, safe tabs", () => {
     expect(PLUGGY_DASHBOARD_URL).toBe("https://dashboard.pluggy.ai");
+    expect(MEU_PLUGGY_URL).toBe("https://meu.pluggy.ai");
     const html = renderToStaticMarkup(createElement(PluggyCredentialsGuide));
     expect(html).toContain('href="https://dashboard.pluggy.ai"');
     expect(html).toContain('target="_blank"');
@@ -21,7 +27,7 @@ describe("PluggyCredentialsGuide", () => {
     expect(html).not.toContain("Client Secret aparece na geração");
   });
 
-  it("renders the six-step autodidactic guide with video slot on step 1", () => {
+  it("renders the six-step autodidactic guide with video slot, preload metadata, and transcript", () => {
     const html = renderToStaticMarkup(createElement(PluggyCredentialsGuide));
     expect(html).toContain("Assistente de configuração Pluggy");
     expect(html).toContain("O que fazer:");
@@ -31,9 +37,12 @@ describe("PluggyCredentialsGuide", () => {
     expect(html).toContain('aria-valuemax="6"');
     expect(html).toContain("Meus próprios dados via Meu Pluggy");
     expect(html).toContain("/onboarding/v1-caminho-pluggy.mp4");
+    expect(html).toContain('preload="metadata"');
+    expect(html).toContain("<details");
+    expect(html).toContain("Ver resumo e transcrição do vídeo");
   });
 
-  it("includes all six step videos and clear concept explanations in the guide source", () => {
+  it("includes all six step videos, layperson terms, and no internal placeholder notes", () => {
     const source = readFileSync(
       resolve(process.cwd(), "src/app/(app)/configuracoes/integracao/pluggy-guide.tsx"),
       "utf8",
@@ -49,7 +58,12 @@ describe("PluggyCredentialsGuide", () => {
       expect(source).toContain(videoPath);
     }
     expect(source).toContain("Meu Pluggy");
-    expect(source).toContain("Widget");
+    expect(source).toContain("janela de autorização do banco");
+    expect(source).toContain("Chaves não autorizadas");
+    expect(source).toContain("ambiente de teste");
     expect(source).toContain("Vincule as contas");
+    expect(source).not.toContain("responsável pelo produto");
+    expect(source).not.toContain("CLIENT_KEYS_UNAUTHORIZED");
+    expect(source).not.toContain("Sandbox");
   });
 });

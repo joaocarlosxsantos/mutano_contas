@@ -8,6 +8,7 @@ import { ExternalLink, ShieldAlert } from "lucide-react";
 import { OnboardingMediaSlot } from "@/components/onboarding/media-slot";
 
 export const PLUGGY_DASHBOARD_URL = "https://dashboard.pluggy.ai";
+export const MEU_PLUGGY_URL = "https://meu.pluggy.ai";
 function localizedPLUGGY_SECURITY_NOTICE(locale: Locale) {
   return translatePlanning(locale, "O Client Secret aparece na geração. Guarde-o em um gerenciador seguro e nunca o compartilhe.");
 }
@@ -30,12 +31,12 @@ function localizedpaths(locale: Locale) {
 
 function localizedstepMedia(locale: Locale) {
   return [
-    { src: "/onboarding/02-meu-pluggy.webp", alt: translatePlanning(locale, "Captura demonstrativa do Meu Pluggy com dados fictícios, destacando a conexão de um banco."), caption: translatePlanning(locale, "Captura 02 · Meu Pluggy. O espaço será preenchido pelo responsável pelo produto.") },
-    { src: "/onboarding/03-aplicacoes.webp", alt: translatePlanning(locale, "Captura demonstrativa do Dashboard Pluggy, com aplicação e Client ID fictícios."), caption: translatePlanning(locale, "Captura 03 · Aplicações. Ocultar dados pessoais antes de publicar.") },
-    { src: "/onboarding/04-secret.webp", alt: translatePlanning(locale, "Captura demonstrativa da geração de Client Secret, com o valor coberto por máscara permanente."), caption: translatePlanning(locale, "Captura 04 · Secret sempre mascarado, inclusive no arquivo final.") },
-    { src: "/onboarding/08-colar-validar.webp", alt: translatePlanning(locale, "Captura demonstrativa dos campos de credenciais Mutano com valores fictícios e secret mascarado."), caption: translatePlanning(locale, "Captura 08 · Validar credenciais no Mutano.") },
-    { src: "/onboarding/06-demo.webp", alt: translatePlanning(locale, "Captura demonstrativa da escolha do MeuPluggy no fluxo de conexão, sem dados reais."), caption: translatePlanning(locale, "Captura 06 · Escolha do conector no fluxo oficial.") },
-    { src: "/onboarding/09-sync.webp", alt: translatePlanning(locale, "Captura demonstrativa do estado de sincronização e seu resultado, sem dados financeiros reais."), caption: translatePlanning(locale, "Captura 09 · Resultado da sincronização, inclusive quando não há movimentações.") },
+    { src: "/onboarding/02-meu-pluggy.webp", alt: translatePlanning(locale, "Exemplo da tela inicial do Meu Pluggy mostrando a conexão de um banco."), caption: translatePlanning(locale, "Exemplo · Tela do Meu Pluggy para conectar seus bancos.") },
+    { src: "/onboarding/03-aplicacoes.webp", alt: translatePlanning(locale, "Exemplo do Dashboard Pluggy exibindo a lista de aplicações e o Client ID."), caption: translatePlanning(locale, "Exemplo · Onde encontrar suas aplicações no Dashboard Pluggy.") },
+    { src: "/onboarding/04-secret.webp", alt: translatePlanning(locale, "Exemplo da geração do Client Secret com o código protegido na tela."), caption: translatePlanning(locale, "Exemplo · Geração do Client Secret (mantenha esse código sempre em segredo).") },
+    { src: "/onboarding/08-colar-validar.webp", alt: translatePlanning(locale, "Exemplo dos campos de Client ID e Client Secret preenchidos no Mutano Contas."), caption: translatePlanning(locale, "Exemplo · Campos para colar e validar suas chaves no Mutano Contas.") },
+    { src: "/onboarding/06-demo.webp", alt: translatePlanning(locale, "Exemplo da janela de autorização do banco com a opção MeuPluggy selecionada."), caption: translatePlanning(locale, "Exemplo · Escolha do conector na janela de autorização do banco.") },
+    { src: "/onboarding/09-sync.webp", alt: translatePlanning(locale, "Exemplo do resultado da sincronização de contas no Mutano Contas."), caption: translatePlanning(locale, "Exemplo · Confirmação da sincronização das suas contas.") },
   ];
 }
 
@@ -44,32 +45,38 @@ function localizedstepVideos(locale: Locale) {
     {
       src: "/onboarding/v1-caminho-pluggy.mp4",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando a escolha entre Meu Pluggy (uso pessoal) e aplicação já habilitada."),
-      caption: translatePlanning(locale, "Vídeo V1 · Escolha do caminho (20–40s). Reprodução sob demanda."),
+      caption: translatePlanning(locale, "Vídeo 1 · Como escolher o melhor caminho para você (20–40s)."),
+      transcript: translatePlanning(locale, "Resumo do vídeo 1: no Passo 1, escolha \"Meus próprios dados via Meu Pluggy\" se você vai conectar seus bancos pessoais. Só escolha a segunda opção se você já tiver uma aplicação liberada na Pluggy. Depois, clique em \"Próximo passo\"."),
     },
     {
       src: "/onboarding/v2-meu-pluggy.mp4",
-      alt: translatePlanning(locale, "Vídeo demonstrativo com legendas e transcrição: preparar o acesso ao Meu Pluggy sem exibir autenticação bancária."),
-      caption: translatePlanning(locale, "Vídeo V2 · Meu Pluggy. Reprodução sob demanda; publicar com legendas e transcrição."),
+      alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como acessar o Meu Pluggy e autorizar um banco com segurança."),
+      caption: translatePlanning(locale, "Vídeo 2 · Como preparar seu acesso no Meu Pluggy (20–40s)."),
+      transcript: translatePlanning(locale, "Resumo do vídeo 2: clique para abrir o Meu Pluggy em uma nova aba, entre na sua conta, escolha seu banco e conclua a autorização oficial no ambiente do próprio banco. Quando terminar, volte para esta página do Mutano Contas."),
     },
     {
       src: "/onboarding/v3-aplicacao-chaves.mp4",
-      alt: translatePlanning(locale, "Vídeo demonstrativo mostrando onde encontrar o Client ID e gerar o Client Secret com o segredo mascarado."),
-      caption: translatePlanning(locale, "Vídeo V3 · Client ID e Client Secret (20–40s). Reprodução sob demanda."),
+      alt: translatePlanning(locale, "Vídeo demonstrativo mostrando onde copiar o Client ID e gerar o Client Secret no Dashboard Pluggy."),
+      caption: translatePlanning(locale, "Vídeo 3 · Como pegar o Client ID e o Client Secret (20–40s)."),
+      transcript: translatePlanning(locale, "Resumo do vídeo 3: no Dashboard Pluggy, abra Applications, clique na sua aplicação, copie o Client ID e gere o Client Secret. Guarde o Client Secret em um gerenciador de senhas porque ele só aparece na hora da geração."),
     },
     {
       src: "/onboarding/v4-colar-validar.mp4",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como colar o Client ID e o Client Secret no Mutano Contas e validar."),
-      caption: translatePlanning(locale, "Vídeo V4 · Colar e validar chaves (20–40s). Reprodução sob demanda."),
+      caption: translatePlanning(locale, "Vídeo 4 · Como colar e validar suas chaves no Mutano Contas (20–40s)."),
+      transcript: translatePlanning(locale, "Resumo do vídeo 4: role até o formulário de credenciais nesta página, cole o Client ID e o Client Secret sem espaços extras ou aspas e clique para salvar e validar."),
     },
     {
       src: "/onboarding/v5-widget-conectar.mp4",
-      alt: translatePlanning(locale, "Vídeo demonstrativo mostrando a abertura do Widget no Mutano Contas para autorizar a conexão com o banco."),
-      caption: translatePlanning(locale, "Vídeo V5 · Conectar pelo Widget (20–40s). Reprodução sob demanda."),
+      alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como abrir a janela de autorização do banco pelo Mutano Contas."),
+      caption: translatePlanning(locale, "Vídeo 5 · Como conectar pela janela de autorização do banco (20–40s)."),
+      transcript: translatePlanning(locale, "Resumo do vídeo 5: clique no botão de conectar conta nesta página para abrir a janela de autorização do banco, escolha o conector MeuPluggy (ou seu banco) e conclua até aparecer \"Conexão autorizada\"."),
     },
     {
       src: "/onboarding/v6-sincronizar.mp4",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como vincular contas do banco às contas do Mutano Contas e sincronizar."),
-      caption: translatePlanning(locale, "Vídeo V6 · Vincular contas e sincronizar (20–40s). Reprodução sob demanda."),
+      caption: translatePlanning(locale, "Vídeo 6 · Como vincular contas e sincronizar seus dados (20–40s)."),
+      transcript: translatePlanning(locale, "Resumo do vídeo 6: selecione a conexão criada, ligue cada conta bancária à conta correspondente no Mutano Contas, clique em \"Sincronizar agora\" e confira o status de cada conta."),
     },
   ];
 }
@@ -151,7 +158,7 @@ export function PluggyCredentialsGuide() {
             ))}
           </div>
           <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-[var(--text)]">
-            {translatePlanning(locale, "Atenção: contas novas em modo de teste (Sandbox) só funcionam com bancos fictícios. Para bancos reais, use o Meu Pluggy ou uma aplicação liberada para produção.")}
+            {translatePlanning(locale, "Atenção: contas novas em ambiente de teste só funcionam com bancos fictícios. Para bancos reais, use o Meu Pluggy ou uma aplicação liberada para uso real.")}
           </p>
         </div> : null}
 
@@ -168,15 +175,20 @@ export function PluggyCredentialsGuide() {
             }
             howToDo={
               selectedPath?.id === "personal" ? (
-                <ol className="list-decimal space-y-1 pl-5">
-                  <li>{translatePlanning(locale, "Abra o Meu Pluggy em uma nova aba do navegador.")}</li>
-                  <li>{translatePlanning(locale, "Escolha seu banco e faça a autorização oficial dentro do ambiente do próprio banco.")}</li>
-                  <li>{translatePlanning(locale, "Quando terminar, volte para esta página do Mutano Contas.")}</li>
-                </ol>
+                <div className="space-y-2">
+                  <ol className="list-decimal space-y-1 pl-5">
+                    <li>{translatePlanning(locale, "Abra o Meu Pluggy em uma nova aba usando o botão abaixo.")}</li>
+                    <li>{translatePlanning(locale, "Escolha seu banco e faça a autorização oficial dentro do ambiente do próprio banco.")}</li>
+                    <li>{translatePlanning(locale, "Quando terminar, volte para esta página do Mutano Contas.")}</li>
+                  </ol>
+                  <a href={MEU_PLUGGY_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-3 text-xs font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+                    {translatePlanning(locale, "Abrir Meu Pluggy")} <ExternalLink aria-hidden="true" className="size-3.5 text-[var(--text-brand)]" />
+                  </a>
+                </div>
               ) : selectedPath?.id === "existing_app" ? (
                 <ol className="list-decimal space-y-1 pl-5">
                   <li>{translatePlanning(locale, "Abra o Dashboard Pluggy e clique na aplicação que já está liberada.")}</li>
-                  <li>{translatePlanning(locale, "Confira se ela está em produção (bancos reais) ou teste (Sandbox).")}</li>
+                  <li>{translatePlanning(locale, "Confira se ela está liberada para bancos reais ou apenas em ambiente de teste.")}</li>
                   <li>{translatePlanning(locale, "Mantenha a aba aberta para copiar as chaves no próximo passo.")}</li>
                 </ol>
               ) : (
@@ -215,30 +227,30 @@ export function PluggyCredentialsGuide() {
             howToDo={
               <ol className="list-decimal space-y-1 pl-5">
                 <li>{translatePlanning(locale, "Role até os campos de Client ID e Client Secret nesta mesma página.")}</li>
-                <li>{translatePlanning(locale, "Cole somente os códigos, sem aspas, espaços extras ou textos como CLIENT_SECRET=.")}</li>
+                <li>{translatePlanning(locale, "Cole somente os códigos, sem aspas, espaços extras ou palavras antes do código.")}</li>
                 <li>{translatePlanning(locale, "Clique para salvar e validar. Por segurança, o Client Secret não aparece de novo depois de salvo.")}</li>
               </ol>
             }
             whyItMatters={translatePlanning(locale, "Validar as chaves confirma que o Mutano Contas conseguiu se autenticar na sua aplicação Pluggy antes de tentar puxar qualquer dado bancário.")}
           />
           <p className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 text-xs text-[var(--text)]">
-            {translatePlanning(locale, "Deu erro CLIENT_KEYS_UNAUTHORIZED? Confira se o Client ID e o Client Secret são da mesma aplicação e se não sobrou espaço ao colar.")}
+            {translatePlanning(locale, "Apareceu a mensagem \"Chaves não autorizadas\"? Confira se o Client ID e o Client Secret são da mesma aplicação e se não sobrou espaço ao colar.")}
           </p>
         </div> : null}
 
         {step === 5 ? <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "5. Conecte seus bancos pelo Widget do Mutano")}</h4>
+          <h4 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "5. Conecte seus bancos pela janela de autorização do banco")}</h4>
           <StepGuidance
             locale={locale}
-            whatToDo={translatePlanning(locale, "Use o botão de conectar banco aqui do Mutano Contas para abrir o Widget da Pluggy.")}
+            whatToDo={translatePlanning(locale, "Use o botão de conectar banco aqui do Mutano Contas para abrir a janela de autorização do banco.")}
             howToDo={
               <ol className="list-decimal space-y-1 pl-5">
-                <li>{translatePlanning(locale, "Clique no botão de conectar conta nesta página para abrir o Widget (janela segura da Pluggy).")}</li>
+                <li>{translatePlanning(locale, "Clique no botão de conectar conta nesta página para abrir a janela de autorização do banco.")}</li>
                 <li>{translatePlanning(locale, "Se você usa o caminho pessoal, escolha o conector MeuPluggy quando ele aparecer.")}</li>
-                <li>{translatePlanning(locale, "Conclua a autorização dentro do Widget até ver a confirmação de conexão autorizada.")}</li>
+                <li>{translatePlanning(locale, "Conclua a autorização dentro dessa janela até ver a confirmação de conexão autorizada.")}</li>
               </ol>
             }
-            whyItMatters={translatePlanning(locale, "O Widget é a ponte oficial entre a Pluggy e o Mutano Contas. Conexões feitas apenas no tutorial do Dashboard da Pluggy não vêm para cá automaticamente — é o Widget que cria o vínculo.")}
+            whyItMatters={translatePlanning(locale, "A janela de autorização do banco é a ponte oficial entre a Pluggy e o Mutano Contas. Conexões feitas apenas no tutorial do Dashboard da Pluggy não vêm para cá automaticamente — é essa janela que cria o vínculo.")}
           />
           <p className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 text-xs text-[var(--text)]">
             {translatePlanning(locale, "Ver \"Conexão autorizada\" significa que o banco liberou o acesso. No próximo passo você escolhe onde cada conta vai cair e sincroniza.")}
@@ -260,9 +272,9 @@ export function PluggyCredentialsGuide() {
             whyItMatters={translatePlanning(locale, "Vincular contas garante que compras no cartão, PIX e saldos entrem na conta correta do Mutano Contas sem misturar nada.")}
           />
           <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-[var(--text-muted)]">
-            <li><strong>{translatePlanning(locale, "Chaves recusadas:")}</strong> {translatePlanning(locale, "confira se o Client ID e o Client Secret são da mesma aplicação.")}</li>
+            <li><strong>{translatePlanning(locale, "Chaves não autorizadas:")}</strong> {translatePlanning(locale, "confira se o Client ID e o Client Secret são da mesma aplicação.")}</li>
             <li><strong>{translatePlanning(locale, "Autorização pendente no banco:")}</strong> {translatePlanning(locale, "conclua a confirmação no app ou site oficial do banco.")}</li>
-            <li><strong>{translatePlanning(locale, "Conexão expirada:")}</strong> {translatePlanning(locale, "abra o Widget novamente para renovar a autorização.")}</li>
+            <li><strong>{translatePlanning(locale, "Conexão expirada:")}</strong> {translatePlanning(locale, "abra a janela de autorização do banco novamente para renovar o acesso.")}</li>
             <li><strong>{translatePlanning(locale, "Instabilidade ou limite:")}</strong> {translatePlanning(locale, "aguarde alguns minutos antes de clicar em sincronizar de novo.")}</li>
           </ul>
           <p className="text-xs text-[var(--text-muted)]">{translatePlanning(locale, "Tudo pronto! Depois, revise suas categorias e orçamentos para organizar os lançamentos importados.")}</p>
@@ -270,7 +282,7 @@ export function PluggyCredentialsGuide() {
       </div>
 
       <OnboardingMediaSlot key={media.src} src={media.src} alt={media.alt} caption={media.caption} />
-      <OnboardingMediaSlot key={video.src} type="video" src={video.src} alt={video.alt} caption={video.caption} />
+      <OnboardingMediaSlot key={video.src} type="video" src={video.src} alt={video.alt} caption={video.caption} transcript={video.transcript} />
 
       <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
         <button type="button" disabled={step === 1} onClick={() => setStep((value) => Math.max(1, value - 1))} className="inline-flex min-h-11 items-center rounded-lg px-3 text-xs font-medium text-[var(--text-muted)] disabled:opacity-50">{translatePlanning(locale, "Voltar")}</button>
