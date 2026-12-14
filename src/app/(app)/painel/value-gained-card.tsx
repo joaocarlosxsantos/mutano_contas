@@ -1,13 +1,26 @@
 import Link from "next/link";
-import { AlertCircle, PiggyBank, Repeat, Sparkles, Target, TrendingDown, TrendingUp } from "lucide-react";
-import { Card } from "@/components/ui/card";
+import {
+  AlertCircle,
+  ArrowUpRight,
+  PiggyBank,
+  Repeat,
+  Sparkles,
+  Target,
+  TrendingDown,
+  TrendingUp,
+} from "lucide-react";
+import { Card, CardHeader } from "@/components/ui/card";
 import type { Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import { formatCents } from "@/lib/money";
 import type { PerceivedValueHighlight, PerceivedValueSummary } from "@/lib/perceived-value";
 import { cn } from "@/lib/cn";
 
-function highlightMeta(highlight: PerceivedValueHighlight, locale: Locale, dict: ReturnType<typeof getActivityDict>) {
+function highlightMeta(
+  highlight: PerceivedValueHighlight,
+  locale: Locale,
+  dict: ReturnType<typeof getActivityDict>,
+) {
   switch (highlight.kind) {
     case "expense-saved":
       return {
@@ -37,23 +50,36 @@ function highlightMeta(highlight: PerceivedValueHighlight, locale: Locale, dict:
         href: "/orcamento",
         icon: Target,
         title: `${count}${dict[" de "]}${total}`,
-        sub: count > 0 ? dict["Orçamentos no limite"] : dict["Revise os tetos para ajustar o mês"],
+        sub:
+          count > 0
+            ? dict["Categorias dentro do orçamento"]
+            : dict["Revise os tetos para ajustar o mês"],
       };
     }
-    case "price-hikes":
+    case "price-hikes": {
+      const count = highlight.count ?? 0;
       return {
         href: "/recorrentes",
         icon: AlertCircle,
-        title: `${highlight.count ?? 0} ${dict["Reajustes detectados"].toLowerCase()}`,
-        sub: `${highlight.count ?? 0}${dict[" assinatura(s) com variação de preço"]}`,
+        title: `${count} ${count === 1 ? dict["reajuste detectado"] : dict["reajustes detectados"]}`,
+        sub:
+          count === 1
+            ? dict["Assinatura com variação de preço"]
+            : dict["Assinaturas com variação de preço"],
       };
-    case "recurring-monitored":
+    }
+    case "recurring-monitored": {
+      const count = highlight.count ?? 0;
       return {
         href: "/recorrentes",
         icon: Repeat,
-        title: `${highlight.count ?? 0}`,
-        sub: `${dict["Assinaturas monitoradas"]} · ${highlight.count ?? 0}${dict[" recorrente(s) acompanhada(s) no mês"]}`,
+        title: `${count}`,
+        sub:
+          count === 1
+            ? dict["Assinatura monitorada no mês"]
+            : dict["Assinaturas monitoradas no mês"],
       };
+    }
     case "emergency-reserve":
       return {
         href: "/metas",
@@ -61,22 +87,28 @@ function highlightMeta(highlight: PerceivedValueHighlight, locale: Locale, dict:
         title: formatCents(highlight.amountCents ?? 0, locale),
         sub:
           typeof highlight.percent === "number"
-            ? `${dict["Reserva de emergência acumulada"]} · ${highlight.percent}${dict["% da meta"]}`
+            ? `${dict["Reserva de emergência"]} · ${highlight.percent}${dict["% da meta"]}`
             : dict["Reserva de emergência acumulada"],
       };
   }
 }
 
-const toneClasses: Record<PerceivedValueHighlight["tone"], string> = {
-  positive: "bg-[var(--in-soft)] text-[var(--text-in)]",
-  attention: "bg-[var(--warn-soft)] text-[var(--text-warn)]",
-  neutral: "bg-transparent text-[var(--text)]",
+const tileClasses: Record<PerceivedValueHighlight["tone"], string> = {
+  positive: "border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--in-soft)]/50",
+  attention: "border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--warn-soft)]/50",
+  neutral: "border-[var(--line)] bg-[var(--surface)] hover:bg-[var(--surface-2)]/70",
 };
 
-const iconToneClasses: Record<PerceivedValueHighlight["tone"], string> = {
+const iconBadgeClasses: Record<PerceivedValueHighlight["tone"], string> = {
+  positive: "bg-[var(--in-soft)] text-[var(--text-in)]",
+  attention: "bg-[var(--warn-soft)] text-[var(--text-warn)]",
+  neutral: "bg-[var(--surface-2)] text-[var(--text-muted)]",
+};
+
+const metricToneClasses: Record<PerceivedValueHighlight["tone"], string> = {
   positive: "text-[var(--text-in)]",
   attention: "text-[var(--text-warn)]",
-  neutral: "text-[var(--text-muted)]",
+  neutral: "text-[var(--text)]",
 };
 
 export function ValueGainedCard({
@@ -93,16 +125,22 @@ export function ValueGainedCard({
   const dict = getActivityDict(locale);
 
   return (
-    <section className={cn("mt-4 min-w-0", className)} aria-label={dict["Valor ganho com o Mutano Contas"]}>
-      <Card className="min-w-0 p-0 overflow-hidden">
-        <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] px-4 py-2.5 sm:px-5">
-          <span className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-muted)]">
-            <Sparkles className="size-3.5 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
-            <span>{dict["Valor ganho com o Mutano Contas"]}</span>
-          </span>
-        </div>
+    <section
+      className={cn("mt-4 min-w-0", className)}
+      aria-label={dict["Valor ganho com o Mutano Contas"]}
+    >
+      <Card className="min-w-0 border-[var(--acento)]/20">
+        <CardHeader
+          title={
+            <span className="inline-flex items-center gap-2">
+              <Sparkles className="size-4 shrink-0 text-[var(--acento)]" aria-hidden="true" />
+              <span>{dict["Valor ganho com o Mutano Contas"]}</span>
+            </span>
+          }
+          subtitle={dict["Ganhos reais calculados com seus dados do mês."]}
+        />
 
-        <div className="grid min-w-0 grid-cols-1 divide-y divide-[var(--border)] sm:grid-cols-2 sm:divide-y-0 sm:divide-x lg:grid-cols-4">
+        <div className="grid min-w-0 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           {summary.highlights.map((highlight) => {
             const meta = highlightMeta(highlight, locale, dict);
             const Icon = meta.icon;
@@ -111,21 +149,38 @@ export function ValueGainedCard({
                 key={highlight.id}
                 href={meta.href}
                 className={cn(
-                  "flex min-h-11 min-w-0 flex-col justify-between gap-1 px-4 py-3 transition-colors hover:bg-[var(--surface-2)]/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--acento)]",
-                  toneClasses[highlight.tone],
+                  "t-card-hover group flex min-h-11 min-w-0 flex-col justify-between gap-3 rounded-xl border p-3.5 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)] sm:p-4",
+                  tileClasses[highlight.tone],
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className="tnum min-w-0 break-words text-sm font-semibold leading-snug">
-                    {meta.title}
+                  <span
+                    className={cn(
+                      "inline-flex size-8 shrink-0 items-center justify-center rounded-lg",
+                      iconBadgeClasses[highlight.tone],
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden="true" />
                   </span>
-                  <Icon className={cn("size-4 shrink-0 mt-0.5", iconToneClasses[highlight.tone])} aria-hidden="true" />
+                  <ArrowUpRight
+                    className="size-3.5 shrink-0 text-[var(--text-subtle)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5"
+                    aria-hidden="true"
+                  />
                 </div>
-                <p className="tnum text-xs leading-snug text-[var(--text-muted)]">
-                  {highlight.kind === "budgets-on-track"
-                    ? `${meta.sub}${highlight.count ? dict[" categorias dentro da meta"] : ""}`
-                    : meta.sub}
-                </p>
+
+                <div className="min-w-0">
+                  <p
+                    className={cn(
+                      "tnum min-w-0 break-words text-base font-semibold leading-snug sm:text-lg",
+                      metricToneClasses[highlight.tone],
+                    )}
+                  >
+                    {meta.title}
+                  </p>
+                  <p className="tnum mt-1 min-w-0 break-words text-xs leading-snug text-[var(--text-muted)]">
+                    {meta.sub}
+                  </p>
+                </div>
               </Link>
             );
           })}

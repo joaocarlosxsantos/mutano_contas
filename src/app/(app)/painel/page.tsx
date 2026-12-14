@@ -306,6 +306,10 @@ export default async function DashboardPage({
           pendingBillsCount={pendingBillsCount}
         />
 
+        {hasData && perceivedValue?.hasHighlights ? (
+          <ValueGainedCard summary={perceivedValue} locale={locale} />
+        ) : null}
+
         {/* Gráficos principais imediatamente abaixo dos números */}
         {hasData ? (
         <section
@@ -355,10 +359,6 @@ export default async function DashboardPage({
         )}
         <ForecastCard locale={locale} forecast={forecast} monthName={monthLabel(ref, locale)} />
       </section>
-
-      {hasData && perceivedValue?.hasHighlights ? (
-        <ValueGainedCard summary={perceivedValue} locale={locale} />
-      ) : null}
 
       <section
         className={`t-panel-reveal t-stagger-4 mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 ${cardBreakdown.length > 0 ? "lg:grid-cols-12" : ""}`}
