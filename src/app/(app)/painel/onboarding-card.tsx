@@ -39,6 +39,7 @@ export function OnboardingCard({
   if (state.tour.status === "dismissed" || (hasData && completed === steps.length && skipped === 0)) return null;
   const next = steps.find((step) => step.status === "pendente" || step.status === "em_andamento");
   const manualEntry = canUseCapability(profile, "manual-entry");
+  const canIntegrate = canUseCapability(profile, "integration");
   const split = incomeCents > 0 ? fiftyThirtyTwenty(incomeCents) : null;
 
   function handlePwaClick() {
@@ -209,22 +210,24 @@ export function OnboardingCard({
                 {dict["Acesso rápido em 1 toque e alertas no celular."]}
               </span>
               <span className="mt-1 block text-[0.6875rem] leading-relaxed text-[var(--text-brand)]">
-                {dict["iPhone: Compartilhar → Tela de Início · Android: ⋮ → Instalar app"]}
+                {dict["iPhone: Compartilhar → Tela de Início · Android: ⋮ → Instalar app · PC: ícone na barra de endereço"]}
               </span>
             </span>
           </button>
 
           <Link
-            href="/configuracoes?secao=conexoes#open-finance"
+            href={canIntegrate ? "/configuracoes?secao=conexoes#open-finance" : "/configuracoes?secao=conexoes"}
             className="flex min-h-11 items-start gap-2.5 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 transition hover:border-[var(--line-strong)] hover:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
           >
             <Landmark className="mt-0.5 size-4 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
             <span className="min-w-0 flex-1">
               <span className="block text-xs font-semibold text-[var(--text)]">
-                {dict["Conectar Open Finance"]}
+                {canIntegrate ? dict["Conectar Open Finance"] : dict["Conexões e Open Finance"]}
               </span>
               <span className="mt-0.5 block text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
-                {dict["Puxa saldo e compras do seu banco automaticamente, sem digitar."]}
+                {canIntegrate
+                  ? dict["Puxa saldo e compras do seu banco automaticamente, sem digitar."]
+                  : dict["No modo manual o banco fica desligado. Abra Conexões para ativar quando quiser."]}
               </span>
             </span>
           </Link>
@@ -262,7 +265,7 @@ export function OnboardingCard({
 
         {pwaTipOpen ? (
           <p className="mt-2.5 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 py-2 text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
-            {dict["Se o aviso de instalação não abrir sozinho: no iPhone (Safari), toque em Compartilhar e depois em Adicionar à Tela de Início; no Android (Chrome), toque no menu ⋮ e em Instalar app."]}
+            {dict["Se o aviso de instalação não abrir sozinho: no iPhone (Safari), toque em Compartilhar e depois em Adicionar à Tela de Início; no Android (Chrome), toque no menu ⋮ e em Instalar app; no computador (Chrome/Edge), clique no ícone de instalar na barra de endereço."]}
           </p>
         ) : null}
       </section>
