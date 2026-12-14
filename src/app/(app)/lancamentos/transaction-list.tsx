@@ -4,6 +4,7 @@ import { useUsageProfile } from "@/components/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
 import { EditTransactionForm } from "./edit-transaction-form";
 import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { ArrowLeftRight, CreditCard, Plus, Repeat, Trash2, Users } from "lucide-react";
 import {
   deleteTransaction,
@@ -40,6 +41,7 @@ export function TransactionList({
   isFilteredByAccount?: boolean;
 }) {
   const locale = useLocale();
+  const router = useRouter();
   const dict = getActivityDict(locale);
   const profile = useUsageProfile();
   const manualEntry = canUseCapability(profile, "manual-entry");
@@ -56,10 +58,42 @@ export function TransactionList({
         </span>
         <div className="flex max-w-full flex-wrap items-center gap-2">
           {transactions.some((transaction) => !transaction.categoryId && !transaction.isTransfer) ? (
-            <Button type="button" variant="outline" size="sm" disabled={recategorizing} onClick={() => startRecategorizing(async () => {
-              const result = await recategorizeUncategorizedTransactions();
-              setCategorizationMessage("error" in result ? String(result.error ?? dict["Falha ao categorizar."]) : translateServer(locale, "{0} categorizados · {1} por seu histórico, {2} por regras", result.updated, result.counts.user, result.counts.rule + result.counts.dictionary));
-            })} className="min-h-11 min-w-11 text-xs">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={recategorizing}
+              onClick={() =>
+                startRecategorizing(async () => {
+                  try {
+                    const result = await recategorizeUncategorizedTransactions();
+                    if (!result || !result.ok) {
+                      setCategorizationMessage(dict["Falha ao categorizar."]);
+                      return;
+                    }
+                    if (result.updated === 0) {
+                      setCategorizationMessage(
+                        dict["Nenhum lançamento novo pôde ser categorizado automaticamente; escolha a categoria de 1 deles para o sistema aprender."],
+                      );
+                      return;
+                    }
+                    setCategorizationMessage(
+                      translateServer(
+                        locale,
+                        "{0} categorizados · {1} por seu histórico, {2} por regras",
+                        result.updated,
+                        result.counts.user,
+                        result.counts.rule + result.counts.dictionary,
+                      ),
+                    );
+                    router.refresh();
+                  } catch {
+                    setCategorizationMessage(dict["Falha ao categorizar."]);
+                  }
+                })
+              }
+              className="min-h-11 min-w-11 cursor-pointer text-xs"
+            >
               {recategorizing ? dict["Categorizando…"] : dict["Categorizar não categorizados"]}
             </Button>
           ) : null}

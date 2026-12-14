@@ -130,15 +130,30 @@ export async function bootstrapUserRulesFromHistory(dbClient: DbOrTx, userId: st
     else list.push({ categoryId: row.categoryId, kind: row.kind, count: 1, weight: recency * originWeight, nature: row.nature });
     aggregates.set(key, list);
   }
-  let bootstrapped = 0;
+  const nowDate = new Date();
+  const valuesToInsert: Array<typeof categoryRules.$inferInsert> = [];
   for (const [compound, votes] of aggregates) {
     const total = votes.reduce((sum, vote) => sum + vote.weight, 0);
     const winner = [...votes].sort((a, b) => b.weight - a.weight)[0]!;
     if (winner.weight / total < 0.6) continue;
     const pattern = compound.slice(0, compound.lastIndexOf("\u0000"));
-    const inserted = await dbClient.insert(categoryRules).values({ userId, normalizedPattern: pattern, categoryId: winner.categoryId, source: "USER", matchCount: winner.count, updatedAt: new Date() })
-      .onConflictDoNothing({ target: [categoryRules.userId, categoryRules.normalizedPattern] }).returning({ id: categoryRules.id });
-    if (inserted.length) bootstrapped++;
+    valuesToInsert.push({
+      userId,
+      normalizedPattern: pattern,
+      categoryId: winner.categoryId,
+      source: "USER",
+      matchCount: winner.count,
+      updatedAt: nowDate,
+    });
+  }
+  let bootstrapped = 0;
+  const BATCH_SIZE = 250;
+  for (let offset = 0; offset < valuesToInsert.length; offset += BATCH_SIZE) {
+    const chunk = valuesToInsert.slice(offset, offset + BATCH_SIZE);
+    const inserted = await dbClient.insert(categoryRules).values(chunk)
+      .onConflictDoNothing({ target: [categoryRules.userId, categoryRules.normalizedPattern] })
+      .returning({ id: categoryRules.id });
+    bootstrapped += inserted.length;
   }
   return bootstrapped;
 }

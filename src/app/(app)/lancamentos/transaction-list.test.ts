@@ -26,6 +26,7 @@ vi.mock("@/server/actions/edit-transaction", () => ({ editTransaction: vi.fn() }
 
 import { SplitDialog } from "./split-dialog";
 import { TransactionList } from "./transaction-list";
+import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import type { PlainTransaction } from "./types";
 
 const EXPENSE: PlainTransaction = {
@@ -107,5 +108,42 @@ describe("TransactionList & SplitDialog", () => {
       "utf8",
     );
     expect(source).not.toContain("onClickCapture");
+  });
+
+  it("renders recategorize button with cursor-pointer, handles zero updates and errors, and refreshes on update", () => {
+    state.locale = "pt-BR";
+    const listPt = renderToStaticMarkup(
+      createElement(TransactionList, {
+        transactions: [EXPENSE],
+        categories: [],
+        accounts: [],
+      }),
+    );
+    expect(listPt).toContain("Categorizar não categorizados");
+    expect(listPt).toContain("cursor-pointer");
+
+    state.locale = "en";
+    const listEn = renderToStaticMarkup(
+      createElement(TransactionList, {
+        transactions: [EXPENSE],
+        categories: [],
+        accounts: [],
+      }),
+    );
+    expect(listEn).toContain("Categorize uncategorized");
+
+    const ptDict = getActivityDict("pt-BR");
+    const enDict = getActivityDict("en");
+    const zeroKey = "Nenhum lançamento novo pôde ser categorizado automaticamente; escolha a categoria de 1 deles para o sistema aprender." as const;
+    expect(ptDict[zeroKey]).toBe(zeroKey);
+    expect(enDict[zeroKey]).toBe("No new transactions could be categorized automatically; choose a category for 1 of them so the system can learn.");
+
+    const source = readFileSync(
+      resolve(process.cwd(), "src/app/(app)/lancamentos/transaction-list.tsx"),
+      "utf8",
+    );
+    expect(source).toContain("router.refresh()");
+    expect(source).toContain("try {");
+    expect(source).toContain("catch {");
   });
 });
