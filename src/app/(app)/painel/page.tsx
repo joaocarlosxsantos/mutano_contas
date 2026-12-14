@@ -309,10 +309,10 @@ export default async function DashboardPage({
         {/* Gráficos principais imediatamente abaixo dos números */}
         {hasData ? (
         <section
-          className="t-panel-reveal t-stagger-2 mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 overflow-x-hidden lg:grid-cols-12"
+          className="t-panel-reveal t-stagger-2 mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 overflow-x-clip lg:grid-cols-12"
           aria-label={dict["Fluxo e categorias"]}
         >
-          <Card className="t-card-hover min-w-0 max-w-full overflow-x-hidden lg:col-span-7">
+          <Card className="t-card-hover min-w-0 max-w-full overflow-x-clip lg:col-span-7">
             <CardHeader
               title={dict["Entrou, saiu e sobrou nos últimos 6 meses"]}
               mobileTitle={dict["Fluxo dos últimos 6 meses"]}
@@ -321,7 +321,7 @@ export default async function DashboardPage({
             <MonthlyFlowChart data={series} />
           </Card>
 
-          <Card className="t-card-hover min-w-0 max-w-full overflow-x-hidden lg:col-span-5">
+          <Card className="t-card-hover min-w-0 max-w-full overflow-x-clip lg:col-span-5">
             <CardHeader
               title={`${dict["Para onde foi o dinheiro em "]}${monthLabel(ref, locale)}`}
               subtitle={dict["Ranking das categorias que mais pesaram no mês."]}
