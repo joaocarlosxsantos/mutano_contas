@@ -14,6 +14,7 @@ type InstallState =
   | "installed";   // já instalado (standalone) ou após instalação
 
 const LS_KEY = "mutano-pwa-banner-dismissed";
+export const PWA_INSTALL_REQUEST_EVENT = "mutano-pwa-install-request";
 
 /** Lê o timestamp de dismiss do localStorage com try/catch. */
 export function getDismissedAt(): number {
@@ -82,6 +83,24 @@ export function PwaInstallBanner() {
     };
   }, [state]);
 
+  useEffect(() => {
+    function onInstallRequest() {
+      if (deferredPromptRef.current) {
+        handleInstall();
+        return;
+      }
+      const isIOS =
+        /iPad|iPhone|iPod/.test(navigator.userAgent) &&
+        !(window as unknown as { MSStream?: unknown }).MSStream;
+      if (isIOS) setState("ios");
+    }
+
+    window.addEventListener(PWA_INSTALL_REQUEST_EVENT, onInstallRequest);
+    return () => {
+      window.removeEventListener(PWA_INSTALL_REQUEST_EVENT, onInstallRequest);
+    };
+  }, []);
+
   function handleInstall() {
     const prompt = deferredPromptRef.current;
     if (!prompt) return;
@@ -125,16 +144,17 @@ export function PwaInstallBanner() {
 
           {state === "ios" ? (
             <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+              {t("Acesso em 1 toque e alertas no celular.")}{" "}
               {t("Toque em")}{" "}
               <Share
                 className="inline size-3.5 align-text-bottom"
                 aria-label={t("Compartilhar")}
               />{" "}
-              {t("e depois em")}<strong>{t("Adicionar à Tela de Início")}</strong>.
+              {t("e depois em")} <strong>{t("Adicionar à Tela de Início")}</strong>.
             </p>
           ) : (
             <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-              {t("Acesse offline e tenha atalho na tela inicial.")}</p>
+              {t("Acesso em 1 toque pela tela inicial, alertas no celular e uso offline.")}</p>
           )}
         </div>
 

@@ -75,4 +75,11 @@ describe("settings sections", () => {
       expect(translatePlanning("en", key)).not.toBe(key);
     }
   });
+
+  it("includes anchor ids with scroll-mt-20 on Conexões cards", () => {
+    const pageSource = readFileSync(join(__dirname, "page.tsx"), "utf8");
+    for (const id of ["open-finance", "telegram", "mcp", "apple-pay"]) {
+      expect(pageSource).toMatch(new RegExp(`<Card[^>]*id="${id}"[^>]*scroll-mt-20`));
+    }
+  });
 });

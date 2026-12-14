@@ -105,7 +105,7 @@ export default async function SettingsPage({
       content: (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
           {openFinanceSetup && (
-            <Card className="min-w-0 lg:col-span-2">
+            <Card id="open-finance" className="min-w-0 scroll-mt-20 lg:col-span-2">
               <CardHeader
                 title="Open Finance"
                 subtitle={translatePlanning(locale, "Conecte o Pluggy e escolha a fonte de cada conta.")}
@@ -116,12 +116,12 @@ export default async function SettingsPage({
             </Card>
           )}
 
-          <Card className="min-w-0">
+          <Card id="telegram" className="min-w-0 scroll-mt-20">
             <CardHeader title="Telegram" subtitle={translatePlanning(locale, "Vincule seu chat privado ao Mutano Contas.")} />
             <TelegramPanel />
           </Card>
 
-          <Card className="min-w-0">
+          <Card id="mcp" className="min-w-0 scroll-mt-20">
             <CardHeader
               title={translatePlanning(locale, "MCP (Consulta externa)")}
               subtitle={translatePlanning(locale, "Conecte assistentes externos via Streamable HTTP e token Bearer.")}
@@ -129,7 +129,7 @@ export default async function SettingsPage({
             <McpPanel />
           </Card>
 
-          <Card className="min-w-0 lg:col-span-2">
+          <Card id="apple-pay" className="min-w-0 scroll-mt-20 lg:col-span-2">
             <CardHeader
               title={translatePlanning(locale, "Apple Pay (Atalho do iPhone)")}
               subtitle={translatePlanning(locale, "Registre compras do Apple Pay automaticamente sem duplicar com o Open Finance.")}
