@@ -133,6 +133,7 @@ describe("ingestExternalTransaction", () => {
       transactionId: "tx_1",
       accountId: "acc_itau",
       accountName: "Itaú Black",
+      matchedBy: "exact",
       amountCents: 4590,
       categoryId: "cat_transporte",
       isTransfer: false,
@@ -208,6 +209,7 @@ describe("ingestExternalTransaction", () => {
       duplicate: true,
       accountId: "acc_itau",
       accountName: "Itaú Black",
+      matchedBy: "exact",
       amountCents: 4590,
       categoryId: "cat_transporte",
       isTransfer: false,
@@ -239,6 +241,7 @@ describe("ingestExternalTransaction", () => {
       transactionId: "tx_pluggy_1",
       accountId: "acc_itau",
       accountName: "Itaú Black",
+      matchedBy: "exact",
       amountCents: 4590,
       categoryId: "cat_transporte",
       isTransfer: false,
@@ -271,6 +274,52 @@ describe("ingestExternalTransaction", () => {
       transactionId: "tx_1",
     });
     expect(mocks.insert).toHaveBeenCalledTimes(1);
+  });
+
+  it("aceita last4 e cardLast4 (4 dígitos) e rejeita valores fora do padrão", async () => {
+    const resLast4 = await ingestExternalTransaction("user_1", {
+      amount: "20,00",
+      merchant: "Uber",
+      cardName: "Itau",
+      last4: "1234",
+      date: "2026-12-08",
+    });
+    expect(resLast4).toMatchObject({
+      ok: true,
+      ignored: false,
+      accountId: "acc_itau",
+      matchedBy: "exact",
+    });
+
+    const resCardLast4 = await ingestExternalTransaction("user_1", {
+      amount: "20,00",
+      merchant: "Uber",
+      cardName: "Nubank",
+      cardLast4: "5678",
+      date: "2026-12-08",
+    });
+    expect(resCardLast4).toMatchObject({
+      ok: true,
+      ignored: false,
+      accountId: "acc_nubank",
+      matchedBy: "exact",
+    });
+
+    await expect(
+      ingestExternalTransaction("user_1", {
+        amount: "10,00",
+        merchant: "Padaria",
+        last4: "12a4",
+      }),
+    ).rejects.toBeInstanceOf(IngestValidationError);
+
+    await expect(
+      ingestExternalTransaction("user_1", {
+        amount: "10,00",
+        merchant: "Padaria",
+        cardLast4: "123",
+      }),
+    ).rejects.toBeInstanceOf(IngestValidationError);
   });
 
   it("rejeita campos extras (.strict) e data inválida de calendário", async () => {
@@ -328,9 +377,107 @@ describe("selectIngestAccount", () => {
 
     expect(selectIngestAccount(candidates, { cardName: "C6" })).toEqual({
       account: candidates[1],
+      matchedBy: "exact",
     });
     expect(selectIngestAccount(candidates, { cardName: "Cartão Itaú (1234)" })).toEqual({
       account: candidates[0],
+      matchedBy: "tokens",
+    });
+  });
+
+  it("faz match preciso por last4/cardName e retorna matchedBy adequado", () => {
+    const multiCards = [
+      {
+        id: "acc_itau_black",
+        name: "Itaú Black 1234",
+        type: "CREDIT_CARD",
+        institution: "Itaú",
+        closingDay: 10,
+        dueDay: 17,
+      },
+      {
+        id: "acc_itau_plat",
+        name: "Itaú Platinum 5678",
+        type: "CREDIT_CARD",
+        institution: "Itaú",
+        closingDay: 10,
+        dueDay: 17,
+      },
+      {
+        id: "acc_checking",
+        name: "Conta Itaú 9999",
+        type: "CHECKING",
+        institution: "Itaú",
+        closingDay: null,
+        dueDay: null,
+      },
+    ];
+
+    expect(selectIngestAccount(multiCards, { accountId: "acc_itau_plat" })).toEqual({
+      account: multiCards[1],
+      matchedBy: "accountId",
+    });
+    expect(selectIngestAccount(multiCards, { last4: "5678" })).toEqual({
+      account: multiCards[1],
+      matchedBy: "last4",
+    });
+    expect(selectIngestAccount(multiCards, { cardName: "Itaú •••• 1234" })).toEqual({
+      account: multiCards[0],
+      matchedBy: "last4",
+    });
+    expect(selectIngestAccount(multiCards, { cardName: "Itau Platinum" })).toEqual({
+      account: multiCards[1],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount([multiCards[0]!], {})).toEqual({
+      account: multiCards[0],
+      matchedBy: "single_card",
+    });
+  });
+
+  it("pontua tokens pela quantidade casada + bônus CREDIT_CARD e retorna ambiguous_card em empate", () => {
+    const cards = [
+      {
+        id: "acc_corrente",
+        name: "Nubank Conta",
+        type: "CHECKING",
+        institution: "Nubank",
+        closingDay: null,
+        dueDay: null,
+      },
+      {
+        id: "acc_nubank_uv",
+        name: "Nubank Ultravioleta",
+        type: "CREDIT_CARD",
+        institution: "Nubank",
+        closingDay: 5,
+        dueDay: 12,
+      },
+      {
+        id: "acc_nubank_gold",
+        name: "Nubank Gold",
+        type: "CREDIT_CARD",
+        institution: "Nubank",
+        closingDay: 5,
+        dueDay: 12,
+      },
+    ];
+
+    // Empate no mesmo score (exact na instituição Nubank + bônus CREDIT_CARD nos dois cartões)
+    expect(selectIngestAccount(cards, { cardName: "Nubank" })).toEqual({
+      ignoredReason: "ambiguous_card",
+    });
+
+    // Mais tokens casados desempata a favor do cartão correspondente
+    expect(selectIngestAccount(cards, { cardName: "Cartão Nubank Ultravioleta" })).toEqual({
+      account: cards[1],
+      matchedBy: "tokens",
+    });
+
+    // Bônus CREDIT_CARD desempata quando há 1 cartão e 1 conta corrente com mesmo score base
+    expect(selectIngestAccount([cards[0]!, cards[1]!], { cardName: "Nubank" })).toEqual({
+      account: cards[1],
+      matchedBy: "exact",
     });
   });
 });
