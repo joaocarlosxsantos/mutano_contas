@@ -29,7 +29,7 @@ export function OnboardingMediaSlot({
         </div>
       ) : type === "video" ? (
         <video className="max-h-64 w-full bg-black" controls preload="none" aria-label={alt} onError={() => setFailed(true)}>
-          <source src={src} />
+          <source src={src} onError={() => setFailed(true)} />
           {t("Seu navegador não consegue reproduzir este vídeo.")}{alt}
         </video>
       ) : (
