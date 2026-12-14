@@ -29,7 +29,7 @@
   --color-brand-400: var(--text-muted);
   --color-brand-500: var(--text-muted);
   --color-brand-600: var(--acento);
-  --color-brand-700: var(--acento);
+  --color-brand-700: color-mix(in srgb, var(--acento) 85%, black);
   --color-brand-800: var(--text);
   --color-brand-900: var(--text);
 
@@ -535,4 +535,16 @@ input[type="range"].demo-range::-moz-range-thumb {
   border-radius: var(--slider-thumb-radius);
   background: var(--slider-thumb-color);
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+}
+
+@layer base {
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  [role='button'][aria-disabled='true'] {
+    cursor: not-allowed;
+  }
 }

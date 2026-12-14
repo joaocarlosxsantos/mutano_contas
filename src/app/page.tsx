@@ -140,7 +140,7 @@ const features = [
             {t("Cadastre suas dívidas como metas de quitação, veja quanto de juros você paga por mês e descubra quanto precisa direcionar para sair no prazo que der para você.")}</p>
           <Link
             href="/cadastro"
-            className="inline-flex min-h-11 items-center inline-flex h-11 items-center gap-2 rounded-xl bg-brand-600 px-6 text-sm font-medium text-[var(--on-acento)] transition-colors hover:bg-brand-700"
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-brand-600 px-6 text-sm font-medium text-[var(--on-acento)] transition-colors hover:bg-brand-700"
           >
             {t("Criar minha conta")}<ArrowRight className="size-4" />
           </Link>
