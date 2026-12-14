@@ -9,7 +9,7 @@ import { requireUserId } from "@/lib/auth";
 import { getProfileRestriction } from "@/server/usage-profile";
 import { parseStatement } from "@/lib/parsers";
 import { fingerprint } from "@/lib/categorize";
-import { loadUserRulesMap, learnCategoryRule } from "@/server/categorization/learning";
+import { loadUserRulesMap, learnCategoryRulesBatch } from "@/server/categorization/learning";
 import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
 import { resolveImportDate } from "@/lib/import-dates";
 import { isInvoicePaymentLine } from "@/lib/import-filters";
@@ -95,28 +95,29 @@ function invoicePeriodRange(ref: MonthRef): { start: string; end: string } {
  */
 export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
-  const restriction = await getProfileRestriction(userId, "manual-entry");
-  if (restriction) return { error: translateServer(locale, restriction) };
-  const parsedInput = previewImportInputSchema.safeParse(rawInput);
-  if (!parsedInput.success) return { error: translateServer(locale, "Arquivo ou dados de importação inválidos. Confira o tamanho, nome e campos do arquivo.") };
-  const input = parsedInput.data;
+  try {
+    const userId = await requireUserId();
+    const restriction = await getProfileRestriction(userId, "manual-entry");
+    if (restriction) return { error: translateServer(locale, restriction) };
+    const parsedInput = previewImportInputSchema.safeParse(rawInput);
+    if (!parsedInput.success) return { error: translateServer(locale, "Arquivo ou dados de importação inválidos. Confira o tamanho, nome e campos do arquivo.") };
+    const input = parsedInput.data;
 
-  const [account] = await db
-    .select({ id: accounts.id, type: accounts.type, financeMode: accounts.financeMode, closingDay: accounts.closingDay, dueDay: accounts.dueDay })
-    .from(accounts)
-    .where(and(eq(accounts.id, input.accountId), eq(accounts.userId, userId)))
-    .limit(1);
-  if (!account) return { error: translateServer(locale, "Escolha uma conta válida para receber os lançamentos.") };
-  if (account.financeMode === "integracao") return { error: translateServer(locale, "Esta conta está integrada. Troque para modo manual em Configurações → Integração antes de importar.") };
+    const [account] = await db
+      .select({ id: accounts.id, type: accounts.type, financeMode: accounts.financeMode, closingDay: accounts.closingDay, dueDay: accounts.dueDay })
+      .from(accounts)
+      .where(and(eq(accounts.id, input.accountId), eq(accounts.userId, userId)))
+      .limit(1);
+    if (!account) return { error: translateServer(locale, "Escolha uma conta válida para receber os lançamentos.") };
+    if (account.financeMode === "integracao") return { error: translateServer(locale, "Esta conta está integrada. Troque para modo manual em Configurações → Integração antes de importar.") };
 
-  const isCard = account.type === "CREDIT_CARD";
-  const invoiceRef = isCard && input.invoiceMonth ? monthRefFromParam(input.invoiceMonth) : undefined;
-  if (isCard && !invoiceRef) {
-    return { error: translateServer(locale, "Escolha o mês de referência da fatura antes de importar.") };
-  }
+    const isCard = account.type === "CREDIT_CARD";
+    const invoiceRef = isCard && input.invoiceMonth ? monthRefFromParam(input.invoiceMonth) : undefined;
+    if (isCard && !invoiceRef) {
+      return { error: translateServer(locale, "Escolha o mês de referência da fatura antes de importar.") };
+    }
 
-  const parsed = parseStatement(input.fileName, input.content, { invertSign: input.invertSign });
+    const parsed = parseStatement(input.fileName, input.content, { invertSign: input.invertSign });
   if (!parsed.rows.length) {
     return {
       error: translateServer(locale, parsed.warnings[0] ?? "Não encontramos lançamentos nesse arquivo."),
@@ -301,22 +302,27 @@ export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
     }
   }
 
-  return {
-    fileName: input.fileName,
-    accountId: input.accountId,
-    rows,
-    warnings,
-    detectedColumns: parsed.detectedColumns,
-    duplicates,
-    period: period ?? undefined,
-    existingInPeriod,
-    suggestInvertSign,
-  };
+    return {
+      fileName: input.fileName,
+      accountId: input.accountId,
+      rows,
+      warnings,
+      detectedColumns: parsed.detectedColumns,
+      duplicates,
+      period: period ?? undefined,
+      existingInPeriod,
+      suggestInvertSign,
+    };
+  } catch (err) {
+    console.error("previewImport error:", err);
+    return { error: translateServer(locale, "Não foi possível ler o arquivo de importação. Tente novamente.") };
+  }
 }
 
 export async function commitImport(rawInput: unknown): Promise<{ error?: string; saved?: number; replaced?: number }> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
   const restriction = await getProfileRestriction(userId, "manual-entry");
   if (restriction) return { error: translateServer(locale, restriction) };
   const parsedInput = commitImportInputSchema.safeParse(rawInput);
@@ -470,25 +476,25 @@ export async function commitImport(rawInput: unknown): Promise<{ error?: string;
 
     await tx.update(importBatches).set({ savedRows: inserted.length }).where(eq(importBatches.id, batch.id));
 
-    // Grava regras aprendidas para os lançamentos confirmados com categoria
-    for (const r of rows) {
-      if (r.categoryId) {
-        await learnCategoryRule(tx, {
-          userId,
-          description: r.description,
-          categoryId: r.categoryId,
-          source: "USER",
-        });
-      }
+    // Grava regras aprendidas em lote para os lançamentos confirmados com categoria
+    const rulesToLearn = rows
+      .filter((r): r is typeof r & { categoryId: string } => Boolean(r.categoryId))
+      .map((r) => ({ description: r.description, categoryId: r.categoryId, source: "USER" as const }));
+    if (rulesToLearn.length > 0) {
+      await learnCategoryRulesBatch(tx, userId, rulesToLearn);
     }
 
     return { saved: inserted.length, replaced };
   });
 
-  revalidatePath("/lancamentos");
-  revalidatePath("/painel");
-  revalidatePath("/importar");
-  return result;
+    revalidatePath("/lancamentos");
+    revalidatePath("/painel");
+    revalidatePath("/importar");
+    return result;
+  } catch (err) {
+    console.error("commitImport error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir a importação. Tente novamente.") };
+  }
 }
 
 /**
@@ -498,24 +504,29 @@ export async function commitImport(rawInput: unknown): Promise<{ error?: string;
  */
 export async function deleteImportBatch(batchId: string): Promise<{ error?: string; deleted?: number }> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const [batch] = await db
-    .select({ id: importBatches.id })
-    .from(importBatches)
-    .where(and(eq(importBatches.id, batchId), eq(importBatches.userId, userId)))
-    .limit(1);
-  if (!batch) return { error: translateServer(locale, "Importação não encontrada.") };
+    const [batch] = await db
+      .select({ id: importBatches.id })
+      .from(importBatches)
+      .where(and(eq(importBatches.id, batchId), eq(importBatches.userId, userId)))
+      .limit(1);
+    if (!batch) return { error: translateServer(locale, "Importação não encontrada.") };
 
-  const deleted = await db
-    .delete(transactions)
-    .where(and(eq(transactions.userId, userId), eq(transactions.importBatchId, batchId)))
-    .returning({ id: transactions.id });
+    const deleted = await db
+      .delete(transactions)
+      .where(and(eq(transactions.userId, userId), eq(transactions.importBatchId, batchId)))
+      .returning({ id: transactions.id });
 
-  await db.delete(importBatches).where(and(eq(importBatches.id, batchId), eq(importBatches.userId, userId)));
+    await db.delete(importBatches).where(and(eq(importBatches.id, batchId), eq(importBatches.userId, userId)));
 
-  revalidatePath("/lancamentos");
-  revalidatePath("/painel");
-  revalidatePath("/importar");
-  return { deleted: deleted.length };
+    revalidatePath("/lancamentos");
+    revalidatePath("/painel");
+    revalidatePath("/importar");
+    return { deleted: deleted.length };
+  } catch (err) {
+    console.error("deleteImportBatch error:", err);
+    return { error: translateServer(locale, "Não foi possível desfazer a importação. Tente novamente.") };
+  }
 }

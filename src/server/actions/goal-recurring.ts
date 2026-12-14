@@ -36,70 +36,89 @@ export async function createGoalRecurringRule(
   formData: FormData,
 ): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const parsed = localizedruleSchema(locale).safeParse({
-    goalId: formData.get("goalId"),
-    amount: formData.get("amount"),
-    dayOfMonth: formData.get("dayOfMonth"),
-    note: formData.get("note") || undefined,
-    startMonth: formData.get("startMonth"),
-    endMonth: formData.get("endMonth") || undefined,
-  });
-  if (!parsed.success) return { error: translateServer(locale, parsed.error.issues[0]?.message ?? translateServer(locale, "Confira os campos.")) };
+    const parsed = localizedruleSchema(locale).safeParse({
+      goalId: formData.get("goalId"),
+      amount: formData.get("amount"),
+      dayOfMonth: formData.get("dayOfMonth"),
+      note: formData.get("note") || undefined,
+      startMonth: formData.get("startMonth"),
+      endMonth: formData.get("endMonth") || undefined,
+    });
+    if (!parsed.success) return { error: translateServer(locale, parsed.error.issues[0]?.message ?? translateServer(locale, "Confira os campos.")) };
 
-  const d = parsed.data;
-  const amountCents = Math.abs(parseMoneyToCents(d.amount));
-  if (amountCents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
-  if (amountCents <= 0) return { error: translateServer(locale, "O valor precisa ser maior que zero.") };
+    const d = parsed.data;
+    const amountCents = Math.abs(parseMoneyToCents(d.amount));
+    if (amountCents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
+    if (amountCents <= 0) return { error: translateServer(locale, "O valor precisa ser maior que zero.") };
 
-  const [goal] = await db
-    .select({ id: goals.id })
-    .from(goals)
-    .where(and(eq(goals.id, d.goalId), eq(goals.userId, userId)))
-    .limit(1);
-  if (!goal) return { error: translateServer(locale, "Meta não encontrada.") };
+    const [goal] = await db
+      .select({ id: goals.id })
+      .from(goals)
+      .where(and(eq(goals.id, d.goalId), eq(goals.userId, userId)))
+      .limit(1);
+    if (!goal) return { error: translateServer(locale, "Meta não encontrada.") };
 
-  const [startYear, startMonth] = d.startMonth.split("-").map(Number);
-  const end = d.endMonth && /^\d{4}-\d{2}$/.test(d.endMonth) ? d.endMonth.split("-").map(Number) : null;
+    const [startYear, startMonth] = d.startMonth.split("-").map(Number);
+    const end = d.endMonth && /^\d{4}-\d{2}$/.test(d.endMonth) ? d.endMonth.split("-").map(Number) : null;
 
-  if (end && end[0] * 12 + end[1] < startYear * 12 + startMonth) {
-    return { error: translateServer(locale, "O mês final não pode ser anterior ao inicial.") };
+    if (end && end[0] * 12 + end[1] < startYear * 12 + startMonth) {
+      return { error: translateServer(locale, "O mês final não pode ser anterior ao inicial.") };
+    }
+
+    await db.insert(goalRecurringRules).values({
+      userId,
+      goalId: d.goalId,
+      amountCents,
+      dayOfMonth: d.dayOfMonth,
+      note: d.note || null,
+      startYear,
+      startMonth,
+      endYear: end ? end[0] : null,
+      endMonth: end ? end[1] : null,
+    });
+
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("createGoalRecurringRule error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
   }
-
-  await db.insert(goalRecurringRules).values({
-    userId,
-    goalId: d.goalId,
-    amountCents,
-    dayOfMonth: d.dayOfMonth,
-    note: d.note || null,
-    startYear,
-    startMonth,
-    endYear: end ? end[0] : null,
-    endMonth: end ? end[1] : null,
-  });
-
-  refresh();
-  return { ok: true };
 }
 
-export async function toggleGoalRecurringRule(id: string, active: boolean) {
-  const userId = await requireUserId();
-  await db
-    .update(goalRecurringRules)
-    .set({ active, updatedAt: new Date() })
-    .where(and(eq(goalRecurringRules.id, id), eq(goalRecurringRules.userId, userId)));
-  refresh();
+export async function toggleGoalRecurringRule(id: string, active: boolean): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
+  try {
+    const userId = await requireUserId();
+    await db
+      .update(goalRecurringRules)
+      .set({ active, updatedAt: new Date() })
+      .where(and(eq(goalRecurringRules.id, id), eq(goalRecurringRules.userId, userId)));
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("toggleGoalRecurringRule error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
+  }
 }
 
 /** Apaga a regra. Os aportes já gerados continuam na meta — apagar histórico
  * junto tiraria dinheiro que a pessoa já contava como guardado. */
-export async function deleteGoalRecurringRule(id: string) {
-  const userId = await requireUserId();
-  await db
-    .delete(goalRecurringRules)
-    .where(and(eq(goalRecurringRules.id, id), eq(goalRecurringRules.userId, userId)));
-  refresh();
+export async function deleteGoalRecurringRule(id: string): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
+  try {
+    const userId = await requireUserId();
+    await db
+      .delete(goalRecurringRules)
+      .where(and(eq(goalRecurringRules.id, id), eq(goalRecurringRules.userId, userId)));
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("deleteGoalRecurringRule error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
+  }
 }
 
 /** Gera os aportes de todas as regras vigentes que ainda não caíram no mês. */
@@ -108,41 +127,58 @@ export async function generateGoalRecurring(
   ruleId?: string,
 ): Promise<{ created: number; error?: string }> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
-  const { getGoalRecurringStatus } = await import("@/server/queries");
+  try {
+    const userId = await requireUserId();
+    const { getGoalRecurringStatus } = await import("@/server/queries");
 
-  const status = await getGoalRecurringStatus(userId, ref);
-  const target = ruleId ? status.pending.filter((r) => r.id === ruleId) : status.pending;
+    const status = await getGoalRecurringStatus(userId, ref);
+    const target = ruleId ? status.pending.filter((r) => r.id === ruleId) : status.pending;
 
-  if (!target.length) return { created: 0, error: translateServer(locale, "Nada pendente para gerar neste mês.") };
+    if (!target.length) return { created: 0, error: translateServer(locale, "Nada pendente para gerar neste mês.") };
 
-  let created = 0;
-  await db.transaction(async (tx) => {
-    for (const rule of target) {
+    let created = 0;
+    await db.transaction(async (tx) => {
       const inserted = await tx
         .insert(goalContributions)
-        .values({
-          goalId: rule.goalId,
-          deltaCents: rule.amountCents,
-          date: dateForMonth(ref, rule.dayOfMonth),
-          note: rule.note ?? translateServer(locale, "Aporte automático"),
-          recurringRuleId: rule.id,
-        })
+        .values(
+          target.map((rule) => ({
+            goalId: rule.goalId,
+            deltaCents: rule.amountCents,
+            date: dateForMonth(ref, rule.dayOfMonth),
+            note: rule.note ?? translateServer(locale, "Aporte automático"),
+            recurringRuleId: rule.id,
+          })),
+        )
         // Uma geração por regra por dia (índice único) — clicar duas vezes
         // não duplica o aporte.
         .onConflictDoNothing()
-        .returning({ id: goalContributions.id });
+        .returning({ goalId: goalContributions.goalId, deltaCents: goalContributions.deltaCents });
 
-      if (!inserted.length) continue;
-      created++;
+      created = inserted.length;
+      if (!inserted.length) return;
 
-      await tx
-        .update(goals)
-        .set({ savedCents: sql`${goals.savedCents} + ${rule.amountCents}`, updatedAt: new Date() })
-        .where(and(eq(goals.id, rule.goalId), eq(goals.userId, userId)));
-    }
-  });
+      const deltaByGoal = new Map<string, number>();
+      for (let i = 0; i < inserted.length; i++) {
+        const row = inserted[i]!;
+        const fallback = inserted.length === target.length ? target[i] : undefined;
+        const goalId = row.goalId ?? fallback?.goalId;
+        const deltaCents = typeof row.deltaCents === "number" ? row.deltaCents : fallback?.amountCents;
+        if (!goalId || typeof deltaCents !== "number") continue;
+        deltaByGoal.set(goalId, (deltaByGoal.get(goalId) ?? 0) + deltaCents);
+      }
+      const now = new Date();
+      for (const [goalId, delta] of deltaByGoal) {
+        await tx
+          .update(goals)
+          .set({ savedCents: sql`${goals.savedCents} + ${delta}`, updatedAt: now })
+          .where(and(eq(goals.id, goalId), eq(goals.userId, userId)));
+      }
+    });
 
-  refresh();
-  return { created };
+    refresh();
+    return { created };
+  } catch (err) {
+    console.error("generateGoalRecurring error:", err);
+    return { created: 0, error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
+  }
 }

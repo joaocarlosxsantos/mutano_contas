@@ -19,6 +19,26 @@ import { describeSyncFailure, pluggyItemFailure, type SyncStage } from "./sync-f
 export const SYNC_STALE_LOCK_MS = 20 * 60_000;
 export const SYNC_COOLDOWN_MS = 60 * 1000;
 const AUTO_SYNC_COOLDOWN_MS = 5 * 60 * 1000;
+const PLUGGY_FETCH_CONCURRENCY = 4;
+const DB_BATCH_SIZE = 250;
+
+async function mapWithConcurrency<T, R>(
+  items: readonly T[],
+  concurrency: number,
+  worker: (item: T) => Promise<R>,
+): Promise<R[]> {
+  if (items.length === 0) return [];
+  const results = new Array<R>(items.length);
+  let nextIndex = 0;
+  const runners = Array.from({ length: Math.min(concurrency, items.length) }, async () => {
+    while (nextIndex < items.length) {
+      const current = nextIndex++;
+      results[current] = await worker(items[current]!);
+    }
+  });
+  await Promise.all(runners);
+  return results;
+}
 export const safeError = (error: unknown) => error instanceof PluggyHttpError
   ? pluggyErrorForUser(error)
   : "Não foi possível concluir. Confira a conexão e tente novamente.";
@@ -116,38 +136,41 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
     }
     if (item.status !== "UPDATED" || item.executionStatus !== "SUCCESS") throw pluggyItemFailure(item.status, item.executionStatus);
     stage = "accounts";
-    const remoteAccounts = await getPluggyAccounts(apiKey, itemId, signal);
     const invId = investmentRemoteId(connection.id);
-    const investment = linked.some((row) => row.type === "INVESTMENT" && row.externalAccountId === invId)
-      ? await getPluggyInvestmentSnapshot(apiKey, itemId, invId, signal) : null;
+    const hasInvestment = linked.some((row) => row.type === "INVESTMENT" && row.externalAccountId === invId);
+    const [remoteAccounts, investment] = await Promise.all([
+      getPluggyAccounts(apiKey, itemId, signal),
+      hasInvestment ? getPluggyInvestmentSnapshot(apiKey, itemId, invId, signal) : Promise.resolve(null),
+    ]);
     // Conta virtual "BANK": reaproveita o fluxo de saldo + lançamentos.
     if (investment) remoteAccounts.push({ id: invId, itemId, type: "BANK", name: "Investimentos", currencyCode: "BRL", balance: investment.balance });
     const cutoff = connection.importFromDate.toISOString().slice(0, 10);
-    const prepared: Array<{ local: typeof linked[number]; remote: typeof remoteAccounts[number]; summary: Summary; snapshot: number | null; snapshotAt: Date; bills: Awaited<ReturnType<typeof getPluggyBills>>; transactions: Awaited<ReturnType<typeof getPluggyTransactions>> }> = [];
-    for (const local of linked) {
+    stage = "transactions";
+    const fetched = await mapWithConcurrency(linked, PLUGGY_FETCH_CONCURRENCY, async (local) => {
       signal?.throwIfAborted();
       const summary = summariesByAccountId.get(local.id)!;
       const remote = remoteAccounts.find((item) => item.id === local.externalAccountId);
       if (!remote || !isCompatiblePluggyAccount(local.type, remote.type) || (local.type === "INVESTMENT") !== (remote.id === invId)) {
         summary.status = "ERROR";
         summary.error = "Conta externa não encontrada ou incompatível com o tipo da conta local.";
-        continue;
+        return null;
       }
       if (remote.currencyCode !== "BRL") {
         summary.status = "ERROR";
         summary.error = "Moeda da conta não suportada.";
-        continue;
+        return null;
       }
       const snapshot = amountToCents(remote.balance);
       const snapshotAt = remote.updatedAt ? new Date(remote.updatedAt) : new Date();
-      stage = "bills";
-      const bills = remote.type === "CREDIT" ? await getPluggyBills(apiKey, remote.id, signal) : [];
-      stage = "transactions";
-      const remoteTx = investment && remote.id === invId ? investment.transactions : await getPluggyTransactions(apiKey, remote.id, cutoff, signal);
+      const [bills, remoteTx] = await Promise.all([
+        remote.type === "CREDIT" ? getPluggyBills(apiKey, remote.id, signal) : Promise.resolve([]),
+        investment && remote.id === invId ? Promise.resolve(investment.transactions) : getPluggyTransactions(apiKey, remote.id, cutoff, signal),
+      ]);
       summary.read = remoteTx.transactions.length + remoteTx.invalid;
       summary.invalid += remoteTx.invalid;
-      prepared.push({ local, remote, summary, snapshot, snapshotAt, bills, transactions: remoteTx });
-    }
+      return { local, remote, summary, snapshot, snapshotAt, bills, transactions: remoteTx };
+    });
+    const prepared = fetched.filter((entry): entry is NonNullable<typeof entry> => entry !== null);
     signal?.throwIfAborted();
     stage = "persist";
     await db.transaction(async (tx) => {
@@ -219,7 +242,31 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
         const categorized = await categorizeBatch(validRows.map(({ row, kind }) => ({ description: row.description, kind, operationType: row.operationType, payeeMCC: row.creditCardMetadata?.payeeMCC })), { categories: categoryOptions, userRules, providerCache, ownAccountNames: ownAccountRows.map((account) => account.name), provider: getCategorizerProvider() });
         signal?.throwIfAborted();
         for (const key of Object.keys(categorizationCounts) as (keyof typeof categorizationCounts)[]) categorizationCounts[key] += categorized.counts[key];
-        for (const cacheUpdate of categorized.aiCacheUpdates) await tx.insert(categoryRules).values({ userId, normalizedPattern: cacheUpdate.normalizedKey, categoryId: cacheUpdate.categoryId, source: "AI", updatedAt: new Date() }).onConflictDoUpdate({ target: [categoryRules.userId, categoryRules.normalizedPattern], set: { categoryId: cacheUpdate.categoryId, source: "AI", updatedAt: new Date() } });
+        if (categorized.aiCacheUpdates.length > 0) {
+          const aiDeduped = new Map<string, typeof categorized.aiCacheUpdates[number]>();
+          for (const item of categorized.aiCacheUpdates) aiDeduped.set(item.normalizedKey, item);
+          const aiNow = new Date();
+          const aiValues = [...aiDeduped.values()].map((cacheUpdate) => ({
+            userId,
+            normalizedPattern: cacheUpdate.normalizedKey,
+            categoryId: cacheUpdate.categoryId,
+            source: "AI" as const,
+            updatedAt: aiNow,
+          }));
+          for (let i = 0; i < aiValues.length; i += DB_BATCH_SIZE) {
+            await tx
+              .insert(categoryRules)
+              .values(aiValues.slice(i, i + DB_BATCH_SIZE))
+              .onConflictDoUpdate({
+                target: [categoryRules.userId, categoryRules.normalizedPattern],
+                set: {
+                  categoryId: sql`excluded.category_id`,
+                  source: "AI",
+                  updatedAt: sql`excluded.updated_at`,
+                },
+              });
+          }
+        }
         if (validRows.length) {
           const upsertRows: Array<{ id: string; userId: string; accountId: string; date: Date; description: string; amountCents: number; kind: ReturnType<typeof transactionKind>; nature: "FIXED" | "VARIABLE"; categoryId: string | null; isTransfer: boolean; origin: "PLUGGY"; externalId: string; externalStatus: string; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null }> = [];
           for (let index = 0; index < validRows.length; index++) {
@@ -264,15 +311,43 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
             });
           }
         }
-        if (batch.remote.type === "CREDIT") {
+        if (batch.remote.type === "CREDIT" && batch.bills.length > 0) {
+          const nowSynced = new Date();
+          const invoiceDeduped = new Map<string, typeof openFinanceInvoices.$inferInsert>();
           for (const bill of batch.bills) {
             signal?.throwIfAborted();
+            if (bill.totalAmountCurrencyCode !== "BRL") continue;
             const cents = amountToCents(bill.totalAmount);
             const minimum = amountToCents(bill.minimumPaymentAmount);
-            if (bill.totalAmountCurrencyCode !== "BRL") continue;
             const dueDate = new Date(bill.dueDate);
             const invoiceRef = dueDate.toISOString().slice(0, 7);
-            await tx.insert(openFinanceInvoices).values({ id: createId(), userId, accountId: batch.local.id, externalId: bill.id, invoiceRef, dueDate, totalAmountCents: cents, minimumPaymentCents: minimum, syncedAt: new Date() }).onConflictDoUpdate({ target: [openFinanceInvoices.userId, openFinanceInvoices.accountId, openFinanceInvoices.externalId], set: { invoiceRef, dueDate, totalAmountCents: cents, minimumPaymentCents: minimum, syncedAt: new Date() } });
+            invoiceDeduped.set(bill.id, {
+              id: createId(),
+              userId,
+              accountId: batch.local.id,
+              externalId: bill.id,
+              invoiceRef,
+              dueDate,
+              totalAmountCents: cents,
+              minimumPaymentCents: minimum,
+              syncedAt: nowSynced,
+            });
+          }
+          const invoiceValues = [...invoiceDeduped.values()];
+          for (let i = 0; i < invoiceValues.length; i += DB_BATCH_SIZE) {
+            await tx
+              .insert(openFinanceInvoices)
+              .values(invoiceValues.slice(i, i + DB_BATCH_SIZE))
+              .onConflictDoUpdate({
+                target: [openFinanceInvoices.userId, openFinanceInvoices.accountId, openFinanceInvoices.externalId],
+                set: {
+                  invoiceRef: sql`excluded.invoice_ref`,
+                  dueDate: sql`excluded.due_date`,
+                  totalAmountCents: sql`excluded.total_amount_cents`,
+                  minimumPaymentCents: sql`excluded.minimum_payment_cents`,
+                  syncedAt: sql`excluded.synced_at`,
+                },
+              });
           }
         }
         signal?.throwIfAborted();

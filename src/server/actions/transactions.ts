@@ -289,55 +289,63 @@ export async function updateTransaction(id: string, formData: FormData): Promise
   return { ok: true };
 }
 
-export async function deleteTransaction(id: string) {
+export async function deleteTransaction(id: string): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
+  try {
+    const userId = await requireUserId();
 
-  const [tx] = await db
-    .select({ id: transactions.id, transferGroupId: transactions.transferGroupId, origin: transactions.origin })
-    .from(transactions)
-    .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
-    .limit(1);
+    const [tx] = await db
+      .select({ id: transactions.id, transferGroupId: transactions.transferGroupId, origin: transactions.origin })
+      .from(transactions)
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .limit(1);
 
-  if (!tx) return;
-  if (tx.origin === "PLUGGY") return;
+    if (!tx) return { error: translateServer(locale, "Lançamento não encontrado.") };
+    if (tx.origin === "PLUGGY") {
+      return { error: translateServer(locale, "Lançamentos sincronizados pelo Open Finance não podem ser excluídos manualmente.") };
+    }
 
-  if (tx.transferGroupId) {
-    // Apaga o grupo inteiro (2 DELETE em db.transaction, exige 2 linhas)
-    await db.transaction(async (txDb) => {
-      const legs = await txDb
-        .select({ id: transactions.id })
-        .from(transactions)
-        .where(
-          and(
-            eq(transactions.transferGroupId, tx.transferGroupId!),
-            eq(transactions.userId, userId),
-          ),
-        );
+    if (tx.transferGroupId) {
+      // Apaga o grupo inteiro (2 DELETE em db.transaction, exige 2 linhas)
+      await db.transaction(async (txDb) => {
+        const legs = await txDb
+          .select({ id: transactions.id })
+          .from(transactions)
+          .where(
+            and(
+              eq(transactions.transferGroupId, tx.transferGroupId!),
+              eq(transactions.userId, userId),
+            ),
+          );
 
-      // 2 pernas normalmente; 1 quando a outra conta foi excluída (perna órfã, ON DELETE CASCADE)
-      if (legs.length < 1 || legs.length > 2) {
-        throw new Error(translateServer(locale, "Transferência inválida para exclusão."));
-      }
+        // 2 pernas normalmente; 1 quando a outra conta foi excluída (perna órfã, ON DELETE CASCADE)
+        if (legs.length < 1 || legs.length > 2) {
+          throw new Error(translateServer(locale, "Transferência inválida para exclusão."));
+        }
 
-      let deletedRows = 0;
-      for (const leg of legs) {
-        const deleted = await txDb
-          .delete(transactions)
-          .where(and(eq(transactions.id, leg.id), eq(transactions.userId, userId)))
-          .returning({ id: transactions.id });
-        deletedRows += deleted.length;
-      }
+        let deletedRows = 0;
+        for (const leg of legs) {
+          const deleted = await txDb
+            .delete(transactions)
+            .where(and(eq(transactions.id, leg.id), eq(transactions.userId, userId)))
+            .returning({ id: transactions.id });
+          deletedRows += deleted.length;
+        }
 
-      if (deletedRows !== legs.length) {
-        throw new Error(translateServer(locale, "Esperado exclusão de {0} linhas, mas foram excluídas {1}.", legs.length, deletedRows));
-      }
-    });
-  } else {
-    await db.delete(transactions).where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
+        if (deletedRows !== legs.length) {
+          throw new Error(translateServer(locale, "Esperado exclusão de {0} linhas, mas foram excluídas {1}.", legs.length, deletedRows));
+        }
+      });
+    } else {
+      await db.delete(transactions).where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
+    }
+
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("deleteTransaction error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
   }
-
-  refresh();
 }
 
 /**
