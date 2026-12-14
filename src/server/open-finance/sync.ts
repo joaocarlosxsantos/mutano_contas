@@ -300,9 +300,9 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
               set: {
                 date: sql`excluded.date`, description: sql`excluded.description`,
                 amountCents: sql`excluded.amount_cents`, kind: sql`excluded.kind`,
-                categoryId: sql`CASE WHEN excluded.is_transfer THEN NULL ELSE COALESCE(${transactions.categoryId}, excluded.category_id) END`,
-                nature: sql`CASE WHEN excluded.is_transfer THEN excluded.nature WHEN ${transactions.categoryId} IS NULL THEN excluded.nature ELSE ${transactions.nature} END`,
-                isTransfer: sql`CASE WHEN excluded.is_transfer THEN true WHEN ${transactions.categoryId} IS NULL THEN excluded.is_transfer ELSE ${transactions.isTransfer} END`,
+                categoryId: sql`CASE WHEN ${transactions.categoryId} IS NOT NULL THEN ${transactions.categoryId} WHEN excluded.is_transfer THEN NULL ELSE excluded.category_id END`,
+                nature: sql`CASE WHEN ${transactions.categoryId} IS NULL THEN excluded.nature ELSE ${transactions.nature} END`,
+                isTransfer: sql`CASE WHEN ${transactions.categoryId} IS NOT NULL THEN ${transactions.isTransfer} WHEN excluded.is_transfer THEN true ELSE excluded.is_transfer END`,
                 externalStatus: sql`excluded.external_status`, invoiceRef: sql`excluded.invoice_ref`,
                 installmentNumber: sql`COALESCE(excluded.installment_number, ${transactions.installmentNumber})`,
                 installmentTotal: sql`COALESCE(excluded.installment_total, ${transactions.installmentTotal})`,

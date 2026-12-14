@@ -658,7 +658,7 @@ export async function getTransactions(userId: string, filters: TransactionFilter
     const dateFilter = and(gte(txTable.date, start), lt(txTable.date, end))!;
     conditions.push(byInvoice ? transactionsInInvoice(monthRefToParam(filters.ref), dateFilter) : dateFilter);
   }
-  if (filters.uncategorized) conditions.push(isNull(txTable.categoryId));
+  if (filters.uncategorized) conditions.push(and(isNull(txTable.categoryId), eq(txTable.isTransfer, false))!);
   else if (filters.categoryId) conditions.push(eq(txTable.categoryId, filters.categoryId));
   if (filters.accountId) conditions.push(eq(txTable.accountId, filters.accountId));
   if (filters.accountKind === "CARD") conditions.push(eq(accountsTable.type, "CREDIT_CARD"));

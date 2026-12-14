@@ -198,7 +198,7 @@ export default async function TransactionsPage({
   }));
 
   const plainAccounts = accounts.filter((account) => account.financeMode === "manual").map((a) => ({ id: a.id, name: a.name }));
-  const uncategorized = plain.filter((t) => !t.categoryId).length;
+  const uncategorized = plain.filter((t) => !t.categoryId && !t.isTransfer).length;
 
   const cash = plain.filter((t) => !t.isTransfer && !t.isCard);
   const card = plain.filter((t) => !t.isTransfer && t.isCard);

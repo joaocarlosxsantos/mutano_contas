@@ -247,4 +247,45 @@ describe("núcleo de sync comum ao botão, painel e Telegram", () => {
       categoryId: "cat_transporte",
     });
   });
+
+  it("onConflictDoUpdate preserva categoryId e isTransfer existentes mesmo quando excluded.is_transfer for true", async () => {
+    mocks.remote.mockResolvedValue([{ id: "remote", type: "BANK", currencyCode: "BRL", balance: 10 }]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [{ id: "pluggy_tx_2", accountId: "remote", date: "2026-11-10", amount: 50, type: "DEBIT", description: "PIX", currencyCode: "BRL" }],
+      invalid: 0,
+    });
+
+    const onConflictArgs: Array<{ set: Record<string, SQL> }> = [];
+    mocks.transaction.mockImplementation(async (callback) =>
+      callback({
+        select: mocks.select,
+        update: () => ({ set: () => ({ where: async () => {} }) }),
+        insert: () => ({
+          values: () => ({
+            onConflictDoUpdate: async (arg: { set: Record<string, SQL> }) => {
+              onConflictArgs.push(arg);
+            },
+          }),
+        }),
+      }),
+    );
+
+    await syncOpenFinanceForUser("owner", id, "manual");
+
+    expect(onConflictArgs).toHaveLength(1);
+    const dialect = new PgDialect();
+    const categorySql = dialect.sqlToQuery(onConflictArgs[0]!.set.categoryId!).sql;
+    const isTransferSql = dialect.sqlToQuery(onConflictArgs[0]!.set.isTransfer!).sql;
+    const natureSql = dialect.sqlToQuery(onConflictArgs[0]!.set.nature!).sql;
+
+    expect(categorySql).toBe(
+      'CASE WHEN "transactions"."category_id" IS NOT NULL THEN "transactions"."category_id" WHEN excluded.is_transfer THEN NULL ELSE excluded.category_id END',
+    );
+    expect(isTransferSql).toBe(
+      'CASE WHEN "transactions"."category_id" IS NOT NULL THEN "transactions"."is_transfer" WHEN excluded.is_transfer THEN true ELSE excluded.is_transfer END',
+    );
+    expect(natureSql).toBe(
+      'CASE WHEN "transactions"."category_id" IS NULL THEN excluded.nature ELSE "transactions"."nature" END',
+    );
+  });
 });
