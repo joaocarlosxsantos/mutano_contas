@@ -23,7 +23,12 @@ export function UserMenuFooter({ userName, pathname, onNavigate }: { userName: s
     <Link
       href="/configuracoes?secao=dados#feedback"
       replace={Boolean(onNavigate)}
-      onClick={onNavigate}
+      onClick={() => {
+        onNavigate?.();
+        if (pathname === "/configuracoes" && typeof window !== "undefined") {
+          setTimeout(() => window.dispatchEvent(new HashChangeEvent("hashchange")), 0);
+        }
+      }}
       className="mt-1 flex min-h-9 min-w-0 items-center gap-2.5 rounded-xl px-3 py-1.5 text-xs text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-2)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
     >
       <MessageSquarePlus aria-hidden="true" className="size-3.5 shrink-0" strokeWidth={1.75} />

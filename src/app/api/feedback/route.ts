@@ -14,9 +14,9 @@ const privateHeaders = {
 const FIFTEEN_MINUTES_MS = 15 * 60 * 1000;
 const MAX_FEEDBACK_PER_WINDOW = 5;
 
-function errorResponse(error: string, status: number, extraHeaders?: Record<string, string>) {
+function errorResponse(code: string, error: string, status: number, extraHeaders?: Record<string, string>) {
   return Response.json(
-    { error },
+    { code, error },
     { status, headers: { ...privateHeaders, ...extraHeaders } },
   );
 }
@@ -26,21 +26,22 @@ export async function POST(request: Request) {
   try {
     userId = await requireUserId();
   } catch {
-    return errorResponse("Não autorizado.", 401);
+    return errorResponse("unauthorized", "Não autorizado.", 401);
   }
   if (!userId) {
-    return errorResponse("Não autorizado.", 401);
+    return errorResponse("unauthorized", "Não autorizado.", 401);
   }
 
   const origin = request.headers.get("origin");
   const requestOrigin = new URL(request.url).origin;
   if (origin !== requestOrigin || request.headers.get("sec-fetch-site") === "cross-site") {
-    return errorResponse("Origem inválida.", 403);
+    return errorResponse("invalid_origin", "Origem inválida.", 403);
   }
 
   const limit = checkRateLimit(`feedback:${userId}`, MAX_FEEDBACK_PER_WINDOW, Date.now(), FIFTEEN_MINUTES_MS);
   if (!limit.allowed) {
     return errorResponse(
+      "rate_limited",
       "Muitas tentativas. Aguarde alguns minutos e tente novamente.",
       429,
       limit.retryAfterSeconds ? { "Retry-After": String(limit.retryAfterSeconds) } : undefined,
@@ -51,12 +52,12 @@ export async function POST(request: Request) {
   try {
     rawBody = await boundedJson(request);
   } catch {
-    return errorResponse("JSON inválido ou corpo acima do limite permitido.", 400);
+    return errorResponse("invalid_payload", "JSON inválido ou corpo acima do limite permitido.", 400);
   }
 
   const parsed = feedbackSchema.safeParse(rawBody);
   if (!parsed.success) {
-    return errorResponse("Dados inválidos. Verifique tipo, título e descrição.", 400);
+    return errorResponse("invalid_payload", "Dados inválidos. Verifique tipo, título e descrição.", 400);
   }
 
   try {
@@ -66,6 +67,6 @@ export async function POST(request: Request) {
       headers: privateHeaders,
     });
   } catch {
-    return errorResponse("Não foi possível enviar o feedback agora. Tente novamente mais tarde.", 502);
+    return errorResponse("upstream_error", "Não foi possível enviar o feedback agora. Tente novamente mais tarde.", 502);
   }
 }

@@ -33,14 +33,15 @@ const TYPE_HEADINGS: Record<FeedbackType, string> = {
   other: "Outro feedback",
 };
 
-/** Normaliza pagePath para caminho relativo sem query string, hash ou caracteres de controle. */
+/** Normaliza pagePath para texto/caminho relativo sem URL completa, query string, hash ou caracteres de controle. */
 export function sanitizePagePath(pagePath?: string): string | undefined {
   if (!pagePath) return undefined;
-  const cleaned = pagePath
-    .replace(/[\u0000-\u001F\u007F]/g, "")
-    .split(/[?#]/)[0]
-    ?.trim();
-  if (!cleaned || !cleaned.startsWith("/")) return undefined;
+  const withoutControls = pagePath.replace(/[\u0000-\u001F\u007F]/g, "").trim();
+  if (!withoutControls || /^[a-zA-Z][a-zA-Z0-9+.-]*:\/\//.test(withoutControls)) {
+    return undefined;
+  }
+  const cleaned = withoutControls.split(/[?#]/)[0]?.trim();
+  if (!cleaned) return undefined;
   return cleaned.slice(0, 200);
 }
 

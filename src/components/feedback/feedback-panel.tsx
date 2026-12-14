@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { CheckCircle2, ExternalLink, Send, TriangleAlert } from "lucide-react";
 import { useLocale } from "@/lib/i18n/context";
 import { Button } from "@/components/ui/button";
@@ -14,6 +14,8 @@ type SubmitOutcome =
 
 const COPY = {
   "pt-BR": {
+    preSubmitNote:
+      "Ao enviar, sua mensagem é registrada diretamente ou abre uma página pronta no GitHub para você concluir.",
     typeLabel: "Tipo",
     types: {
       bug: "Bug / Erro",
@@ -25,20 +27,29 @@ const COPY = {
     descriptionLabel: "Descrição",
     descriptionPlaceholder: "Descreva o que aconteceu ou o que gostaria de melhorar...",
     privacyHint: "Não inclua dados pessoais (nome, e-mail, CPF), senhas ou valores financeiros.",
-    pagePathLabel: "Página relacionada (opcional)",
-    pagePathPlaceholder: "Ex.: /painel ou /configuracoes",
+    pagePathLabel: "Tela ou área relacionada (opcional)",
+    pagePathPlaceholder: "Ex.: tela inicial ou lançamentos",
     submit: "Enviar feedback",
     submitting: "Enviando...",
     titleTooShort: "O título precisa ter pelo menos 5 caracteres.",
     descriptionTooShort: "A descrição precisa ter pelo menos 10 caracteres.",
     genericError: "Não foi possível enviar o feedback. Tente novamente.",
+    errorsByCode: {
+      unauthorized: "Sua sessão expirou. Entre novamente para enviar feedback.",
+      invalid_origin: "Não foi possível validar a origem da solicitação. Recarregue a página e tente novamente.",
+      rate_limited: "Você atingiu o limite de envios por enquanto. Aguarde alguns minutos e tente novamente.",
+      invalid_payload: "Verifique os campos preenchidos e tente novamente.",
+      upstream_error: "Não foi possível enviar o feedback agora. Tente novamente mais tarde.",
+    },
     createdTitle: "Feedback enviado!",
-    createdMessage: "Issue #{number} criada no GitHub.",
-    urlTitle: "Pronto para abrir no GitHub",
-    urlMessage: "Abra o link abaixo para concluir o envio da issue já preenchida no GitHub.",
-    openIssue: "Abrir issue no GitHub",
+    createdMessage: "Registro #{number} enviado.",
+    urlTitle: "Quase lá! Falta só confirmar no GitHub",
+    urlMessage: "Abra o formulário já preenchido no GitHub pelo link abaixo para concluir o envio.",
+    openIssue: "Abrir formulário no GitHub",
   },
   en: {
+    preSubmitNote:
+      "When you submit, your message is sent directly or opens a pre-filled GitHub page for you to finish.",
     typeLabel: "Type",
     types: {
       bug: "Bug / Issue",
@@ -50,20 +61,36 @@ const COPY = {
     descriptionLabel: "Description",
     descriptionPlaceholder: "Describe what happened or what you would like to improve...",
     privacyHint: "Do not include personal data (name, email), passwords, or financial figures.",
-    pagePathLabel: "Related page (optional)",
-    pagePathPlaceholder: "e.g. /painel or /configuracoes",
+    pagePathLabel: "Related screen or area (optional)",
+    pagePathPlaceholder: "e.g. home screen or transactions",
     submit: "Send feedback",
     submitting: "Sending...",
     titleTooShort: "Title must be at least 5 characters.",
     descriptionTooShort: "Description must be at least 10 characters.",
     genericError: "Could not send feedback. Please try again.",
+    errorsByCode: {
+      unauthorized: "Your session expired. Sign in again to send feedback.",
+      invalid_origin: "Could not verify the request origin. Reload the page and try again.",
+      rate_limited: "You reached the submission limit for now. Wait a few minutes and try again.",
+      invalid_payload: "Please check the form fields and try again.",
+      upstream_error: "Could not send feedback right now. Please try again later.",
+    },
     createdTitle: "Feedback sent!",
-    createdMessage: "GitHub issue #{number} created.",
-    urlTitle: "Ready to open on GitHub",
-    urlMessage: "Open the link below to submit the pre-filled issue on GitHub.",
-    openIssue: "Open GitHub issue",
+    createdMessage: "Submission #{number} sent.",
+    urlTitle: "Almost there! Confirm on GitHub",
+    urlMessage: "Open the pre-filled form on GitHub using the link below to finish sending.",
+    openIssue: "Open form on GitHub",
   },
 } as const;
+
+type FeedbackErrorCode = keyof typeof COPY["pt-BR"]["errorsByCode"];
+
+function resolveErrorMessage(copy: (typeof COPY)[keyof typeof COPY], code?: string): string {
+  if (code && code in copy.errorsByCode) {
+    return copy.errorsByCode[code as FeedbackErrorCode];
+  }
+  return copy.genericError;
+}
 
 export function FeedbackPanel() {
   const locale = useLocale();
@@ -76,6 +103,14 @@ export function FeedbackPanel() {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<SubmitOutcome | null>(null);
+
+  useEffect(() => {
+    if (typeof window === "undefined" || window.location.hash !== "#feedback") return;
+    const target = document.getElementById("feedback");
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "start" });
+    target.focus({ preventScroll: true });
+  }, []);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -109,12 +144,12 @@ export function FeedbackPanel() {
       });
 
       const data = (await response.json().catch(() => null)) as
-        | (SubmitOutcome & { error?: string })
-        | { error?: string }
+        | (SubmitOutcome & { code?: string; error?: string })
+        | { code?: string; error?: string }
         | null;
 
       if (!response.ok || !data || !("mode" in data)) {
-        setError(data?.error || copy.genericError);
+        setError(resolveErrorMessage(copy, data?.code));
         return;
       }
 
@@ -131,6 +166,8 @@ export function FeedbackPanel() {
 
   return (
     <form onSubmit={handleSubmit} className="space-y-4" noValidate>
+      <p className="text-xs leading-relaxed text-[var(--text-muted)]">{copy.preSubmitNote}</p>
+
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <Field label={copy.typeLabel}>
           <Select

@@ -23,8 +23,9 @@ describe("feedback server", () => {
     vi.restoreAllMocks();
   });
 
-  it("sanitizes pagePath by stripping query string, hash, and non-relative paths", () => {
+  it("sanitizes pagePath by stripping query string, hash, and full URLs while keeping friendly labels", () => {
     expect(sanitizePagePath("/configuracoes?secao=dados#feedback")).toBe("/configuracoes");
+    expect(sanitizePagePath("tela inicial")).toBe("tela inicial");
     expect(sanitizePagePath("https://evil.test/steal")).toBeUndefined();
     expect(sanitizePagePath("   ")).toBeUndefined();
   });

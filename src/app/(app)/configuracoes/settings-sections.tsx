@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cn } from "@/lib/cn";
 import {
   resolveSettingsSection,
@@ -24,6 +24,23 @@ export function SettingsSections({
 }) {
   const [activeId, setActiveId] = useState<SettingsSectionId>(resolveSettingsSection(initialSection));
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    function syncFeedbackHash() {
+      if (typeof window === "undefined" || window.location.hash !== "#feedback") return;
+      setActiveId("dados");
+      requestAnimationFrame(() => {
+        const target = document.getElementById("feedback");
+        if (!target) return;
+        target.scrollIntoView({ behavior: "smooth", block: "start" });
+        target.focus({ preventScroll: true });
+      });
+    }
+
+    syncFeedbackHash();
+    window.addEventListener("hashchange", syncFeedbackHash);
+    return () => window.removeEventListener("hashchange", syncFeedbackHash);
+  }, []);
 
   if (sections.length === 0) return null;
 

@@ -62,6 +62,7 @@ describe("POST /api/feedback", () => {
     mocks.requireUserId.mockRejectedValue(new Error("NEXT_REDIRECT"));
     const res = await POST(makeRequest());
     expect(res.status).toBe(401);
+    expect((await res.json()).code).toBe("unauthorized");
     expect(mocks.submitFeedback).not.toHaveBeenCalled();
   });
 
@@ -72,6 +73,7 @@ describe("POST /api/feedback", () => {
   ])("returns 403 for invalid origin headers: %j", async (headers) => {
     const res = await POST(makeRequest(headers));
     expect(res.status).toBe(403);
+    expect((await res.json()).code).toBe("invalid_origin");
     expect(mocks.submitFeedback).not.toHaveBeenCalled();
   });
 
@@ -80,6 +82,7 @@ describe("POST /api/feedback", () => {
     const res = await POST(makeRequest());
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("300");
+    expect((await res.json()).code).toBe("rate_limited");
     expect(mocks.checkRateLimit).toHaveBeenCalledWith("feedback:user-123", 5, expect.any(Number), 15 * 60 * 1000);
   });
 

@@ -206,13 +206,13 @@ export default async function SettingsPage({
             </div>
           </Card>
 
-          <Card id="feedback" className="min-w-0 lg:col-span-2">
+          <Card id="feedback" tabIndex={-1} className="min-w-0 scroll-mt-6 focus:outline-none lg:col-span-2">
             <CardHeader
               title={locale === "en" ? "Feedback & Suggestions" : "Feedback e sugestões"}
               subtitle={
                 locale === "en"
-                  ? "Report bugs or suggest improvements directly to GitHub Issues."
-                  : "Envie relatos de bugs ou sugestões de melhoria para o GitHub Issues."
+                  ? "Send bug reports or improvement suggestions to the app team."
+                  : "Envie relatos de bugs ou sugestões de melhoria para a equipe do aplicativo."
               }
             />
             <FeedbackPanel />
