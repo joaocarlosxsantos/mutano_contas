@@ -20,7 +20,7 @@ export function SubscriptionsPanel({ subscriptions, locale = "pt-BR" }: Subscrip
   const priceIncreaseCount = subscriptions.filter((s) => s.hasPriceIncrease).length;
 
   return (
-    <Card className="min-w-0" aria-label={dict["Assinaturas e recorrências detectadas"]}>
+    <Card id="assinaturas" tabIndex={-1} className="min-w-0 scroll-mt-20" aria-label={dict["Assinaturas e recorrências detectadas"]}>
       <CardHeader
         title={dict["Assinaturas detectadas nos lançamentos"]}
         subtitle={dict["Identificamos cobranças mensais frequentes nos seus lançamentos recentes."]}

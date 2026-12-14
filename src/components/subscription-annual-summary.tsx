@@ -4,6 +4,7 @@ import { useLocale } from "@/lib/i18n/context";
 import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Card, CardHeader } from "@/components/ui/card";
 import { annualSubscriptionCents } from "@/lib/insight-metrics";
 import { formatCents } from "@/lib/money";
@@ -12,6 +13,7 @@ import type { DetectedSubscription } from "@/lib/subscriptions";
 export function SubscriptionAnnualSummary({ subscriptions }: { subscriptions: DetectedSubscription[] }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const pathname = usePathname();
 
   if (!subscriptions.length) return null;
   const total = subscriptions.reduce((sum, sub) => sum + annualSubscriptionCents(sub.currentAmountCents, sub.cadence), 0);
@@ -29,7 +31,23 @@ export function SubscriptionAnnualSummary({ subscriptions }: { subscriptions: De
           </li>)}
         </ul>
       )}
-      <Link href="/recorrentes" className="mt-2 inline-flex min-h-11 items-center text-xs underline underline-offset-4">{t("Revisar assinaturas")}</Link>
+      {pathname === "/recorrentes" ? (
+        <button
+          type="button"
+          onClick={() => {
+            const el = document.getElementById("assinaturas");
+            el?.scrollIntoView({ behavior: "smooth", block: "start" });
+            el?.focus({ preventScroll: true });
+          }}
+          className="mt-2 inline-flex min-h-11 cursor-pointer items-center text-xs underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]"
+        >
+          {t("Revisar assinaturas")}
+        </button>
+      ) : (
+        <Link href="/recorrentes#assinaturas" className="mt-2 inline-flex min-h-11 items-center text-xs underline underline-offset-4">
+          {t("Revisar assinaturas")}
+        </Link>
+      )}
     </Card>
   );
 }
