@@ -139,16 +139,20 @@ function SplitDialogContent({
         return item;
       });
 
-      const res = await setTransactionSplit(transaction.id, {
-        mode,
-        myIncluded,
-        others: othersPayload,
-      });
+      try {
+        const res = await setTransactionSplit(transaction.id, {
+          mode,
+          myIncluded,
+          others: othersPayload,
+        });
 
-      if (res.error) {
-        setActionError(res.error);
-      } else {
-        onClose();
+        if (res.error) {
+          setActionError(res.error);
+        } else {
+          onClose();
+        }
+      } catch {
+        setActionError(dict["Não foi possível salvar a divisão. Tente novamente."]);
       }
     });
   }
@@ -156,11 +160,15 @@ function SplitDialogContent({
   function handleClear() {
     setActionError(null);
     startTransition(async () => {
-      const res = await clearTransactionSplit(transaction.id);
-      if (res.error) {
-        setActionError(res.error);
-      } else {
-        onClose();
+      try {
+        const res = await clearTransactionSplit(transaction.id);
+        if (res.error) {
+          setActionError(res.error);
+        } else {
+          onClose();
+        }
+      } catch {
+        setActionError(dict["Não foi possível remover a divisão. Tente novamente."]);
       }
     });
   }

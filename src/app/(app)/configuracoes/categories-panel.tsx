@@ -26,6 +26,7 @@ export function CategoriesPanel({ categories }: { categories: Cat[] }) {
   const [state, formAction] = useActionState(createCategory, initial);
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [, start] = useTransition();
   const ref = useRef<HTMLFormElement>(null);
   const confirm = useConfirm();
@@ -38,7 +39,15 @@ export function CategoriesPanel({ categories }: { categories: Cat[] }) {
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => void (await deleteCategory(id)));
+    setActionError(null);
+    start(async () => {
+      try {
+        const res = await deleteCategory(id);
+        if (res.error) setActionError(res.error);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível arquivar a categoria. Tente novamente."));
+      }
+    });
   }
 
   useEffect(() => {
@@ -56,6 +65,11 @@ export function CategoriesPanel({ categories }: { categories: Cat[] }) {
 
   return (
     <div className="space-y-5">
+      {actionError ? (
+        <p role="alert" className="rounded-lg border border-[var(--text-out)]/30 bg-[var(--color-money-out-soft)] px-3 py-2 text-[0.8125rem] text-[var(--text-out)]">
+          {actionError}
+        </p>
+      ) : null}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
         <Group
           title={translatePlanning(locale, "Entradas")}
