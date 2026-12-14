@@ -110,9 +110,7 @@ export default async function SettingsPage({
                 title="Open Finance"
                 subtitle={translatePlanning(locale, "Conecte o Pluggy e escolha a fonte de cada conta.")}
               />
-              <div className="p-4 pt-0">
-                <IntegrationPanel initial={openFinanceSetup} userId={userId} />
-              </div>
+              <IntegrationPanel initial={openFinanceSetup} userId={userId} />
             </Card>
           )}
 
@@ -194,15 +192,13 @@ export default async function SettingsPage({
               title={translatePlanning(locale, "Notificações")}
               subtitle={translatePlanning(locale, "Caixa de avisos no app, Web Push nativo (PWA) e preferências por canal.")}
             />
-            <div className="p-4 pt-0">
-              <Link
-                className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 py-2 text-sm font-semibold text-[var(--on-acento)] transition hover:opacity-90"
-                href="/notificacoes"
-              >
-                <Bell className="size-4" />
-                {translatePlanning(locale, "Abrir notificações")} <ArrowRight className="size-4" />
-              </Link>
-            </div>
+            <Link
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 py-2 text-sm font-semibold text-[var(--on-acento)] transition hover:opacity-90"
+              href="/notificacoes"
+            >
+              <Bell className="size-4" />
+              {translatePlanning(locale, "Abrir notificações")} <ArrowRight className="size-4" />
+            </Link>
           </Card>
 
           <Card className="min-w-0">
@@ -210,9 +206,7 @@ export default async function SettingsPage({
               title={translatePlanning(locale, "Backup / Exportação")}
               subtitle={translatePlanning(locale, "Exporte um backup completo do seu perfil financeiro em JSON.")}
             />
-            <div className="p-4 pt-0">
-              <BackupButton />
-            </div>
+            <BackupButton />
           </Card>
 
           <Card id="feedback" tabIndex={-1} className="min-w-0 scroll-mt-6 focus:outline-none lg:col-span-2">

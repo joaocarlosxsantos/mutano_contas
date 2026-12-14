@@ -74,8 +74,8 @@
   --text: #14130F;
   --text-muted: #55524B;
   --text-subtle: #6A675F;
-  --acento: #14130F;
-  --on-acento: #F5F3EE;
+  --acento: #047857;
+  --on-acento: #FFFFFF;
 
   --text-in: #0A7A50;
   --text-out: #C23A2C;
@@ -87,7 +87,7 @@
   --out-soft: rgba(194, 58, 44, 0.10);
   --warn-soft: rgba(138, 90, 0, 0.12);
 
-  --shadow-card: 0 1px 0 rgba(20, 19, 15, 0.04);
+  --shadow-card: 0 1px 2px rgba(20, 19, 15, 0.05), 0 4px 12px rgba(20, 19, 15, 0.04);
   --shadow-overlay: 0 12px 40px rgba(20, 19, 15, 0.14);
   --shadow-sm: 0 1px 0 rgba(20, 19, 15, 0.04);
 
@@ -166,7 +166,7 @@
   --text: #FAF8F5;
   --text-muted: #CBC8BF;
   --text-subtle: #A8A59C;
-  --acento: #FAF8F5;
+  --acento: #34D399;
   --on-acento: #000000;
 
   --text-in: #4FD6A0;
@@ -179,7 +179,7 @@
   --out-soft: rgba(255, 122, 107, 0.15);
   --warn-soft: rgba(245, 190, 83, 0.15);
 
-  --shadow-card: 0 0 0 1px var(--line), 0 2px 8px rgba(0, 0, 0, 0.6);
+  --shadow-card: 0 2px 6px rgba(0, 0, 0, 0.5), 0 8px 20px rgba(0, 0, 0, 0.45);
   --shadow-overlay: 0 0 0 1px var(--line-strong), 0 24px 64px rgba(0, 0, 0, 0.9);
   --shadow-sm: none;
 }

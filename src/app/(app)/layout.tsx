@@ -44,8 +44,8 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           accounts={accounts.filter((account) => account.financeMode === "manual").map(({ id, name }) => ({ id, name }))}
           categories={categories.map(({ id, name, kind, nature, color, keywords }) => ({ id, name, kind, nature, color, keywords }))} />
         <div className="min-w-0 flex-1">
-          <div className="flex justify-end px-4 pt-3 md:px-6"><NotificationBell /></div>
-          <main id="conteudo" className="mx-auto min-w-0 max-w-[1120px] px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 lg:max-w-none lg:py-10 xl:px-8">
+          <div className="mx-auto flex max-w-[1280px] justify-end px-4 pt-3 md:px-6 xl:px-8"><NotificationBell /></div>
+          <main id="conteudo" className="mx-auto min-w-0 max-w-[1280px] px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 lg:py-10 xl:px-8">
             <SectionTour userId={userId} />
             {children}
             <div aria-hidden="true" className="h-16" />
