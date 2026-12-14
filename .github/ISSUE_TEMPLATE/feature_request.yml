@@ -1,0 +1,24 @@
+name: Sugestão ou melhoria
+description: Sugira uma nova funcionalidade ou melhoria para o Mutano Contas
+title: "[Melhoria]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Tem uma ideia para deixar o Mutano Contas melhor? Conte aqui!
+        **Privacidade:** não inclua dados pessoais (nome, e-mail, CPF), tokens ou dados financeiros reais.
+  - type: textarea
+    id: description
+    attributes:
+      label: Qual problema ou necessidade você quer resolver?
+      description: Explique o contexto e como a melhoria ajudaria no seu uso.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Como você imagina a solução? (opcional)
+      description: Descreva comportamentos desejados ou referências.
+    validations:
+      required: false

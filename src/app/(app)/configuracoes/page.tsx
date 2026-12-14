@@ -16,6 +16,7 @@ import { CategoriesPanel } from "./categories-panel";
 import { TelegramPanel } from "./telegram-panel";
 import { McpPanel } from "./mcp-panel";
 import { BackupButton } from "./backup-button";
+import { FeedbackPanel } from "@/components/feedback/feedback-panel";
 import { IntegrationPanel } from "./integracao/panel";
 import { resolveSettingsSection } from "./settings-sections-model";
 import { SettingsSections, type SettingsSectionItem } from "./settings-sections";
@@ -203,6 +204,18 @@ export default async function SettingsPage({
             <div className="p-4 pt-0">
               <BackupButton />
             </div>
+          </Card>
+
+          <Card id="feedback" className="min-w-0 lg:col-span-2">
+            <CardHeader
+              title={locale === "en" ? "Feedback & Suggestions" : "Feedback e sugestões"}
+              subtitle={
+                locale === "en"
+                  ? "Report bugs or suggest improvements directly to GitHub Issues."
+                  : "Envie relatos de bugs ou sugestões de melhoria para o GitHub Issues."
+              }
+            />
+            <FeedbackPanel />
           </Card>
         </div>
       ),
