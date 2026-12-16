@@ -154,6 +154,7 @@ describe("admin metrics", () => {
     expect(metrics.access.topRoutes30d).toEqual([]);
     expect(metrics.userList.limit).toBe(500);
     expect(metrics.userList.truncated).toBe(true);
+    expect(metrics.userList.loadError).toBe(false);
     expect(metrics.userList.items).toEqual([
       {
         id: "usr_1",
@@ -175,5 +176,58 @@ describe("admin metrics", () => {
     expect(item).not.toHaveProperty("monthlyIncomeCents");
     expect(item).not.toHaveProperty("monthly_income_cents");
     expect(metrics.health.dbOk).toBe(true);
+  });
+
+  it("marca loadError=true quando a consulta da listagem de usuários falha", async () => {
+    let call = 0;
+    mocks.execute.mockImplementation(async () => {
+      call += 1;
+      switch (call) {
+        case 1:
+          return [{ total: 10, today: 0, last_7d: 1, last_30d: 5, onboarded: 8 }];
+        case 2:
+          return [{ profile: "hibrido", count: 10 }];
+        case 3:
+          return [{ day: "2026-04-10", count: 0 }];
+        case 4:
+          return [{ total: 50, last_7d: 5, last_30d: 20 }];
+        case 5:
+          return [{ origin: "MANUAL", count: 50 }];
+        case 6:
+          return [{ day: "2026-04-10", count: 2 }];
+        case 7:
+          return [
+            {
+              accounts: 10,
+              credit_cards: 2,
+              goals: 1,
+              budgets: 1,
+              debts: 0,
+              bills: 1,
+              shared_groups: 0,
+              import_batches: 0,
+              open_finance_active: 0,
+              open_finance_error: 0,
+              telegram_links: 0,
+              push_subscriptions: 0,
+              ai_credentials: 0,
+            },
+          ];
+        case 8:
+          return [{ day: "2026-04-01", count: 10 }];
+        case 9:
+          return [{ active_7d: 2, active_30d: 5 }];
+        case 10:
+        case 11:
+        case 12:
+          return [];
+        default:
+          throw new Error("query failed");
+      }
+    });
+
+    const metrics = await getAdminDashboardMetrics();
+    expect(metrics.userList.items).toEqual([]);
+    expect(metrics.userList.loadError).toBe(true);
   });
 });

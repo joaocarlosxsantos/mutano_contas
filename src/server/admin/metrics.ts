@@ -53,6 +53,7 @@ export interface AdminDashboardMetrics {
     items: AdminUserListItem[];
     limit: number;
     truncated: boolean;
+    loadError: boolean;
   };
   access: {
     today: number;
@@ -392,6 +393,7 @@ export async function getAdminDashboardMetrics(): Promise<AdminDashboardMetrics>
   }
 
   let userListItems: AdminUserListItem[] = [];
+  let userListLoadError = false;
   type RawUserListRow = {
     id: string;
     name: string;
@@ -460,6 +462,7 @@ export async function getAdminDashboardMetrics(): Promise<AdminDashboardMetrics>
       userListItems = fallbackRows.map(mapUserListRow);
     } catch {
       userListItems = [];
+      userListLoadError = true;
     }
   }
 
@@ -490,6 +493,7 @@ export async function getAdminDashboardMetrics(): Promise<AdminDashboardMetrics>
       items: userListItems,
       limit: USER_LIST_LIMIT,
       truncated: totalUsers > userListItems.length,
+      loadError: userListLoadError,
     },
     access: {
       today: accessToday,

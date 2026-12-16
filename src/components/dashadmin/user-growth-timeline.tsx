@@ -101,12 +101,17 @@ export function UserGrowthTimeline({ timeline }: { timeline: UserGrowthPoint[] }
     visiblePoints.length > 0 ? visiblePoints[0].totalUsers - visiblePoints[0].newUsers : 0;
   const growthPct =
     baseBeforeWindow > 0 ? (periodNewUsers / baseBeforeWindow) * 100 : null;
+  const isCappedTo365d = period === "all" && timeline.length >= 365;
 
   return (
     <Card>
       <CardHeader
         title="Linha do tempo de crescimento de usuários"
-        subtitle="Evolução acumulada da base e cadastros diários"
+        subtitle={
+          isCappedTo365d
+            ? "Evolução acumulada da base e cadastros diários (janela máxima dos últimos 365 dias)"
+            : "Evolução acumulada da base e cadastros diários"
+        }
         action={
           <div
             role="group"
@@ -145,7 +150,7 @@ export function UserGrowthTimeline({ timeline }: { timeline: UserGrowthPoint[] }
 
         <div className="min-w-0">
           <p className="text-xs text-[var(--text-muted)]">
-            Novos ({selectedOption.label})
+            Novos ({isCappedTo365d ? "últimos 365 dias" : selectedOption.label})
           </p>
           <p className="tnum text-xl font-semibold text-[var(--text-info)]">
             +{periodNewUsers.toLocaleString("pt-BR")}

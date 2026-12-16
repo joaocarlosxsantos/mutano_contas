@@ -211,6 +211,7 @@ export default async function DashAdminPage() {
           items={metrics.userList.items}
           limit={metrics.userList.limit}
           truncated={metrics.userList.truncated}
+          loadError={metrics.userList.loadError}
         />
       </section>
     </div>

@@ -54,10 +54,12 @@ export function UsersTable({
   items,
   limit,
   truncated,
+  loadError = false,
 }: {
   items: AdminUserListItem[];
   limit: number;
   truncated: boolean;
+  loadError?: boolean;
 }) {
   const [search, setSearch] = useState("");
   const [profileFilter, setProfileFilter] = useState<ProfileFilter>("all");
@@ -150,7 +152,7 @@ export function UsersTable({
             onChange={(e) => handleSearchChange(e.target.value)}
             placeholder="Buscar por nome ou e-mail…"
             aria-label="Buscar usuário por nome ou e-mail"
-            className="h-11 w-full rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] pr-3 pl-9 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] md:h-9"
+            className="min-h-11 w-full rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] pr-3 pl-9 text-sm text-[var(--text)] placeholder:text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] md:min-h-9"
           />
         </div>
 
@@ -164,7 +166,7 @@ export function UsersTable({
               value={profileFilter}
               onChange={(e) => handleProfileChange(e.target.value as ProfileFilter)}
               aria-label="Filtrar por perfil de uso"
-              className="h-11 cursor-pointer rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] px-3 text-xs font-medium text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] md:h-9"
+              className="min-h-11 cursor-pointer rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] px-3 text-xs font-medium text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] md:min-h-9"
             >
               <option value="all">Perfil: Todos</option>
               <option value="integracao_total">Integração total</option>
@@ -192,7 +194,7 @@ export function UsersTable({
                   type="button"
                   aria-pressed={active}
                   onClick={() => handleStatusChange(opt.key)}
-                  className={`inline-flex min-h-9 cursor-pointer items-center justify-center rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] md:min-h-7 ${
+                  className={`inline-flex min-h-11 cursor-pointer items-center justify-center rounded-lg px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] md:min-h-9 ${
                     active
                       ? "bg-[var(--acento)] text-[var(--on-acento)]"
                       : "text-[var(--text-muted)] hover:bg-[var(--surface-3)] hover:text-[var(--text)]"
@@ -206,7 +208,16 @@ export function UsersTable({
         </div>
       </div>
 
-      {items.length === 0 ? (
+      {loadError ? (
+        <div
+          role="alert"
+          className="rounded-xl border border-[var(--text-out)]/40 bg-[var(--out-soft)] px-4 py-6 text-center"
+        >
+          <p className="text-sm font-medium text-[var(--text-out)]">
+            Não foi possível carregar a listagem de usuários.
+          </p>
+        </div>
+      ) : items.length === 0 ? (
         <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] px-4 py-8 text-center">
           <p className="text-sm font-medium text-[var(--text)]">
             Nenhum usuário cadastrado ainda.
