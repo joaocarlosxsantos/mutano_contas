@@ -47,6 +47,13 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         }
         clearFailures(key);
 
+        // Best-effort: registra último login sem bloquear autenticação se coluna/mock não existir.
+        try {
+          await db.update(users).set({ lastLoginAt: new Date() }).where(eq(users.id, user.id));
+        } catch {
+          // Ignora falha não-crítica de telemetria de último login.
+        }
+
         return { id: user.id, name: user.name, email: user.email };
       },
     }),

@@ -16,6 +16,7 @@ import {
   jsonb,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -77,6 +78,7 @@ export const users = pgTable("users", {
   /** % da renda que o usuário quer guardar por mês (0-100). */
   savingsTargetPct: integer("savings_target_pct").notNull().default(20),
   onboardedAt: timestamp("onboarded_at", { withTimezone: true }),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -1064,3 +1066,34 @@ export const userNotificationPreferences = pgTable("user_notification_preference
   discretePushMode: boolean("discrete_push_mode").notNull().default(true),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 }, t => [check("notification_quiet_hours_chk", sql`${t.quietStartHour} between 0 and 23 and ${t.quietEndHour} between 0 and 23`)]);
+
+// ---------------------------------------------------------------- admin & métricas agregadas (sem PII)
+
+export const adminUsers = pgTable("admin_users", {
+  id: varchar("id", { length: 32 }).primaryKey().$defaultFn(createId),
+  username: text("username").notNull().unique(),
+  passwordHash: text("password_hash").notNull(),
+  mustChangePassword: boolean("must_change_password").notNull().default(true),
+  sessionVersion: integer("session_version").notNull().default(1),
+  active: boolean("active").notNull().default(true),
+  lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const siteAccessDaily = pgTable(
+  "site_access_daily",
+  {
+    day: date("day").notNull(),
+    route: varchar("route", { length: 64 }).notNull(),
+    views: integer("views").notNull().default(0),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.day, t.route] }),
+    index("site_access_daily_day_idx").on(t.day),
+  ],
+);
+
+export type AdminUser = typeof adminUsers.$inferSelect;
+export type SiteAccessDaily = typeof siteAccessDaily.$inferSelect;
