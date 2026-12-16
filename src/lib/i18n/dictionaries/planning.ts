@@ -1000,7 +1000,24 @@ export const ptBR = {
   "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.": "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.",
   "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).": "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).",
   "Consentimento expirado em {0}": "Consentimento expirado em {0}",
-  "Validade do consentimento: {0}": "Validade do consentimento: {0}"
+  "Validade do consentimento: {0}": "Validade do consentimento: {0}",
+  "Autorização pendente no banco": "Autorização pendente no banco",
+  "Falta concluir a autorização no app do banco para: {0}.": "Falta concluir a autorização no app do banco para: {0}.",
+  "Importar da Pluggy": "Importar da Pluggy",
+  "Importar empréstimos da Pluggy": "Importar empréstimos da Pluggy",
+  "Selecione os empréstimos encontrados nas suas conexões Open Finance para acompanhar em Dívidas.": "Selecione os empréstimos encontrados nas suas conexões Open Finance para acompanhar em Dívidas.",
+  "Buscando empréstimos na Pluggy...": "Buscando empréstimos na Pluggy...",
+  "Nenhum empréstimo em aberto encontrado nas conexões Pluggy.": "Nenhum empréstimo em aberto encontrado nas conexões Pluggy.",
+  "Algumas conexões não responderam; exibindo os empréstimos encontrados.": "Algumas conexões não responderam; exibindo os empréstimos encontrados.",
+  "Já cadastrada": "Já cadastrada",
+  "Juros: {0}% a.m.": "Juros: {0}% a.m.",
+  "Parcela: {0}": "Parcela: {0}",
+  "Vencimento dia {0}": "Vencimento dia {0}",
+  "{0} parcela(s) restante(s)": "{0} parcela(s) restante(s)",
+  "Importar selecionados ({0})": "Importar selecionados ({0})",
+  "Importando...": "Importando...",
+  "{0} empréstimo(s) importado(s) com sucesso.": "{0} empréstimo(s) importado(s) com sucesso.",
+  "Atualizar lista": "Atualizar lista"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -2003,7 +2020,24 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.": "Demo video showing how to create the Apple Pay Transaction automation in the iPhone Shortcuts app and select one or multiple cards.",
   "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).": "Demo video · Apple Pay automation in the iPhone Shortcuts app (on-demand playback).",
   "Consentimento expirado em {0}": "Consent expired on {0}",
-  "Validade do consentimento: {0}": "Consent valid until {0}"
+  "Validade do consentimento: {0}": "Consent valid until {0}",
+  "Autorização pendente no banco": "Pending bank authorization",
+  "Falta concluir a autorização no app do banco para: {0}.": "Complete authorization in your bank app for: {0}.",
+  "Importar da Pluggy": "Import from Pluggy",
+  "Importar empréstimos da Pluggy": "Import loans from Pluggy",
+  "Selecione os empréstimos encontrados nas suas conexões Open Finance para acompanhar em Dívidas.": "Select loans found in your Open Finance connections to track under Debts.",
+  "Buscando empréstimos na Pluggy...": "Fetching loans from Pluggy...",
+  "Nenhum empréstimo em aberto encontrado nas conexões Pluggy.": "No open loans found in your Pluggy connections.",
+  "Algumas conexões não responderam; exibindo os empréstimos encontrados.": "Some connections failed to respond; showing available loans.",
+  "Já cadastrada": "Already added",
+  "Juros: {0}% a.m.": "Interest: {0}%/mo",
+  "Parcela: {0}": "Installment: {0}",
+  "Vencimento dia {0}": "Due day {0}",
+  "{0} parcela(s) restante(s)": "{0} installment(s) left",
+  "Importar selecionados ({0})": "Import selected ({0})",
+  "Importando...": "Importing...",
+  "{0} empréstimo(s) importado(s) com sucesso.": "{0} loan(s) imported successfully.",
+  "Atualizar lista": "Refresh list"
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }

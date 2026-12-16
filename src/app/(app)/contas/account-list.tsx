@@ -2,9 +2,11 @@
 
 import { useState, useTransition } from "react";
 import Link from "next/link";
-import { Check, CreditCard, Landmark, PiggyBank, TrendingUp, Wallet } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { Check, CreditCard, Landmark, PiggyBank, RefreshCw, TrendingUp, Wallet } from "lucide-react";
 import type { LucideIcon } from "lucide-react";
 import { saveOpeningBalance } from "@/server/actions/settings";
+import { refreshOpenFinanceAccountBalance } from "@/server/actions/open-finance";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
 import { formatCents, formatCentsPlain } from "@/lib/money";
@@ -69,11 +71,15 @@ export function AccountList({
 
 function Row({ account, allowManual, showIntegration, locale }: { account: Account; allowManual: boolean; showIntegration: boolean; locale: Locale }) {
   const dict = getActivityDict(locale);
+  const router = useRouter();
   const [editing, setEditing] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [balanceUpdated, setBalanceUpdated] = useState(false);
+  const [refreshingBalance, setRefreshingBalance] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState("");
   const Icon = ICONS[account.type] ?? Wallet;
+  const canRefreshLiveBalance = showIntegration && account.financeMode === "integracao" && (account.type === "CHECKING" || account.type === "SAVINGS");
 
   const TYPE_LABEL: Record<string, string> = {
     CHECKING: dict["Conta corrente"],
@@ -128,6 +134,39 @@ function Row({ account, allowManual, showIntegration, locale }: { account: Accou
             <Check className="size-3.5" />
             {dict["salvo"]}
           </span>
+        ) : null}
+        {balanceUpdated ? (
+          <span role="status" className="inline-flex items-center gap-1 text-[var(--text-in)]">
+            <Check className="size-3.5" />
+            {dict["Saldo atualizado agora"]}
+          </span>
+        ) : null}
+        {canRefreshLiveBalance ? (
+          <button
+            type="button"
+            disabled={refreshingBalance}
+            onClick={async () => {
+              setError("");
+              setBalanceUpdated(false);
+              setRefreshingBalance(true);
+              try {
+                const result = await refreshOpenFinanceAccountBalance({ accountId: account.id });
+                if ("error" in result && result.error) {
+                  setError(result.error);
+                  return;
+                }
+                setBalanceUpdated(true);
+                setTimeout(() => setBalanceUpdated(false), 3000);
+                router.refresh();
+              } finally {
+                setRefreshingBalance(false);
+              }
+            }}
+            className="inline-flex min-h-11 items-center gap-1.5 ml-auto cursor-pointer font-medium text-[var(--text-brand)] hover:underline disabled:opacity-50"
+          >
+            <RefreshCw className={cn("size-3.5", refreshingBalance && "animate-spin")} />
+            {refreshingBalance ? dict["Atualizando..."] : dict["Atualizar saldo"]}
+          </button>
         ) : null}
         {allowManual && account.financeMode === "manual" ? <button
           type="button"

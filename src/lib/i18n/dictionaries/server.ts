@@ -405,6 +405,18 @@ export const ptBR = {
   "O nome não pode ultrapassar {0} caracteres.": "O nome não pode ultrapassar {0} caracteres.",
   "O consentimento desta conexão expirou. Renove a autorização no Pluggy Passport ou reconecte sua conta.": "O consentimento desta conexão expirou. Renove a autorização no Pluggy Passport ou reconecte sua conta.",
   "Erro de acesso no banco. Confira suas credenciais ou renove a autorização no Pluggy.": "Erro de acesso no banco. Confira suas credenciais ou renove a autorização no Pluggy.",
+  "O Client Secret da Pluggy expirou (validade de 180 dias). Gere um novo secret no painel da Pluggy e salve novamente nas configurações.": "O Client Secret da Pluggy expirou (validade de 180 dias). Gere um novo secret no painel da Pluggy e salve novamente nas configurações.",
+  "Não foi possível consultar o saldo em tempo real desta conta.": "Não foi possível consultar o saldo em tempo real desta conta.",
+  "O consentimento para saldo em tempo real não está ativo. Reconecte sua conta no Open Finance.": "O consentimento para saldo em tempo real não está ativo. Reconecte sua conta no Open Finance.",
+  "Conta não encontrada na Pluggy para consulta de saldo em tempo real.": "Conta não encontrada na Pluggy para consulta de saldo em tempo real.",
+  "Limite de consultas de saldo em tempo real atingido. Aguarde alguns instantes.": "Limite de consultas de saldo em tempo real atingido. Aguarde alguns instantes.",
+  "O banco limitou temporariamente as consultas de saldo. Tente novamente em instantes.": "O banco limitou temporariamente as consultas de saldo. Tente novamente em instantes.",
+  "Saldo em tempo real disponível apenas para contas bancárias integradas.": "Saldo em tempo real disponível apenas para contas bancárias integradas.",
+  "Aguarde 1 minuto antes de atualizar este saldo novamente.": "Aguarde 1 minuto antes de atualizar este saldo novamente.",
+  "Moeda da conta diferente de BRL; saldo não atualizado.": "Moeda da conta diferente de BRL; saldo não atualizado.",
+  "Saldo retornado pela Pluggy é inválido.": "Saldo retornado pela Pluggy é inválido.",
+  "Data de atualização do saldo inválida.": "Data de atualização do saldo inválida.",
+  "Confira os empréstimos selecionados.": "Confira os empréstimos selecionados.",
   "User not found": "User not found"
 };
 
@@ -813,6 +825,18 @@ export const en: Record<keyof typeof ptBR, string> = {
   "O nome não pode ultrapassar {0} caracteres.": "Name cannot exceed {0} characters.",
   "O consentimento desta conexão expirou. Renove a autorização no Pluggy Passport ou reconecte sua conta.": "This connection's consent has expired. Renew authorization in Pluggy Passport or reconnect your account.",
   "Erro de acesso no banco. Confira suas credenciais ou renove a autorização no Pluggy.": "Bank sign-in error. Check your credentials or renew authorization in Pluggy.",
+  "O Client Secret da Pluggy expirou (validade de 180 dias). Gere um novo secret no painel da Pluggy e salve novamente nas configurações.": "Your Pluggy Client Secret has expired (180-day validity). Generate a new secret in the Pluggy dashboard and save it again in settings.",
+  "Não foi possível consultar o saldo em tempo real desta conta.": "Could not fetch the real-time balance for this account.",
+  "O consentimento para saldo em tempo real não está ativo. Reconecte sua conta no Open Finance.": "Real-time balance consent is not active. Reconnect your account in Open Finance.",
+  "Conta não encontrada na Pluggy para consulta de saldo em tempo real.": "Account not found in Pluggy for real-time balance lookup.",
+  "Limite de consultas de saldo em tempo real atingido. Aguarde alguns instantes.": "Real-time balance rate limit reached. Please wait a moment.",
+  "O banco limitou temporariamente as consultas de saldo. Tente novamente em instantes.": "The bank temporarily rate-limited balance lookups. Try again shortly.",
+  "Saldo em tempo real disponível apenas para contas bancárias integradas.": "Real-time balance is only available for integrated bank accounts.",
+  "Aguarde 1 minuto antes de atualizar este saldo novamente.": "Wait 1 minute before refreshing this balance again.",
+  "Moeda da conta diferente de BRL; saldo não atualizado.": "Account currency is not BRL; balance not updated.",
+  "Saldo retornado pela Pluggy é inválido.": "Balance returned by Pluggy is invalid.",
+  "Data de atualização do saldo inválida.": "Invalid balance update timestamp.",
+  "Confira os empréstimos selecionados.": "Check the selected loans.",
   "User not found": "User not found"
 };
 

@@ -12,8 +12,14 @@ import { PageHeader } from "@/components/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Hint } from "@/components/ui/hint";
 import { EmptyState } from "@/components/ui/empty";
+import { eq } from "drizzle-orm";
+import { db } from "@/db";
+import { openFinanceConnections } from "@/db/schema";
+import { getUsageProfile } from "@/server/usage-profile";
+import { canUseCapability } from "@/lib/usage-profile";
 import { DebtList } from "./debt-list";
 import { DebtComposer } from "./debt-composer";
+import { ImportPluggyLoans } from "./import-pluggy-loans";
 import { PayoffPlanner } from "./payoff-planner";
 
 function localizedmetadata(locale: Locale) { return { title: translatePlanning(locale, "Dívidas") }; }
@@ -24,11 +30,18 @@ export default async function DebtsPage() {
   const userId = await requireUserId();
   const ref = currentMonthRef();
 
-  const [user, overview, summary] = await Promise.all([
+  const [user, overview, summary, profile, pluggyConnection] = await Promise.all([
     getUser(userId),
     getDebtOverview(userId),
     getMonthSummary(userId, ref),
+    getUsageProfile(userId),
+    db
+      .select({ id: openFinanceConnections.id })
+      .from(openFinanceConnections)
+      .where(eq(openFinanceConnections.userId, userId))
+      .limit(1),
   ]);
+  const canImportPluggy = canUseCapability(profile, "integration") && pluggyConnection.length > 0;
 
   const income = user.monthlyIncomeCents;
   const sobra = Math.max(0, balanceCents(summary));
@@ -41,6 +54,7 @@ export default async function DebtsPage() {
       <PageHeader
         title={translatePlanning(locale, "Dívidas")}
         description={translatePlanning(locale, "Sair da dívida é um problema de ordem, não de força de vontade. Aqui você vê quanto os juros custam por mês e qual sequência de quitação sai mais barato.")}
+        action={canImportPluggy ? <ImportPluggyLoans /> : undefined}
       />
 
       {!overview.debts.length ? (

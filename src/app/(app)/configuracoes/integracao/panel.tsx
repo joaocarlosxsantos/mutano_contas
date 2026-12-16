@@ -536,6 +536,16 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                     {translatePlanning(locale, "Sincronizar agora")} </Button>
                 </div>
 
+                {activeConnection.pendingResourceTypes && activeConnection.pendingResourceTypes.length > 0 ? (
+                  <div className="flex items-start gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] p-3 text-xs text-[var(--text)]">
+                    <AlertTriangle className="size-4 shrink-0 mt-0.5 text-[var(--text-warn)]" />
+                    <div>
+                      <strong className="font-semibold">{translatePlanning(locale, "Autorização pendente no banco")}:</strong>{" "}
+                      <span>{translatePlanning(locale, "Falta concluir a autorização no app do banco para: {0}.", activeConnection.pendingResourceTypes.join(", "))}</span>
+                    </div>
+                  </div>
+                ) : null}
+
                 {activeConnection.lastErrorMessage ? (
                   <div className="flex items-start gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--out-soft)] p-3 text-xs text-[var(--text-out)]">
                     <AlertTriangle className="size-4 shrink-0 mt-0.5" />

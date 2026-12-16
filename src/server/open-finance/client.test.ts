@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authenticatePluggy, createPluggyConnectToken, getPluggyAccounts, getPluggyBills, getPluggyInvestmentSnapshot, investmentRemoteId, getPluggyItem, getPluggyItemStatus, getPluggyTransactions, PluggyHttpError, pluggyErrorForUser } from "./client";
+import { authenticatePluggy, createPluggyConnectToken, getPluggyAccountBalance, getPluggyAccounts, getPluggyBills, getPluggyInvestmentSnapshot, investmentRemoteId, getPluggyItem, getPluggyItemResources, getPluggyItemStatus, getPluggyLoans, getPluggyTransactions, PluggyHttpError, pluggyErrorForUser } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -280,5 +280,84 @@ describe("Pluggy client", () => {
     expect(pluggyErrorForUser(caught as PluggyHttpError)).toContain("Tente novamente mais tarde");
     expect(log).toHaveBeenCalledWith("Pluggy HTTP error", { status: 503, endpoint: "/v2/transactions" });
     log.mockRestore();
+  });
+
+  it("maps 401:CLIENT_SECRET_EXPIRED and BALANCE_* errors to clear user messages", () => {
+    expect(pluggyErrorForUser(new PluggyHttpError(401, "CLIENT_SECRET_EXPIRED", "", "/auth"))).toContain("180 dias");
+    expect(pluggyErrorForUser(new PluggyHttpError(400, "BALANCE_INVALID_REQUEST", "", "/accounts/:id/balance"))).toContain("tempo real");
+    expect(pluggyErrorForUser(new PluggyHttpError(403, "BALANCE_CONSENT_ERROR", "", "/accounts/:id/balance"))).toContain("Reconecte");
+    expect(pluggyErrorForUser(new PluggyHttpError(404, "BALANCE_NOT_FOUND", "", "/accounts/:id/balance"))).toContain("não encontrada");
+    expect(pluggyErrorForUser(new PluggyHttpError(429, "BALANCE_OPEN_FINANCE_RATE_LIMIT", "", "/accounts/:id/balance"))).toContain("Limite");
+    expect(pluggyErrorForUser(new PluggyHttpError(503, "BALANCE_INSTITUTION_RATE_LIMITED", "", "/accounts/:id/balance"))).toContain("limitou");
+  });
+
+  it("reads hasResourcesPendingAuthorization, resourcesCollectedAt and fetches item resources", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        id: "item-1",
+        status: "UPDATED",
+        hasResourcesPendingAuthorization: true,
+        resourcesCollectedAt: "2026-12-10T10:00:00.000Z",
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        results: [{ id: "res-1", type: "LOAN", status: "PENDING_AUTHORISATION" }],
+        page: 1,
+        totalPages: 1,
+      }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const item = await getPluggyItem("key", "item-1");
+    expect(item.hasResourcesPendingAuthorization).toBe(true);
+    expect(item.resourcesCollectedAt).toBe("2026-12-10T10:00:00.000Z");
+
+    const resources = await getPluggyItemResources("key", "item-1", "PENDING_AUTHORISATION");
+    expect(resources).toEqual([{ id: "res-1", type: "LOAN", status: "PENDING_AUTHORISATION" }]);
+    const reqUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
+    expect(reqUrl.pathname).toBe("/items/item-1/resources");
+    expect(reqUrl.searchParams.get("status")).toBe("PENDING_AUTHORISATION");
+  });
+
+  it("redacts itemId and accountId in /items/:id/resources and /accounts/:id/balance errors", async () => {
+    vi.stubGlobal("fetch", vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "NOT_FOUND", message: "Missing secret-item" }), { status: 404 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({ code: "BALANCE_NOT_FOUND", message: "No account secret-acc" }), { status: 404 })));
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      await expect(getPluggyItemResources("key", "secret-item")).rejects.toMatchObject({
+        endpoint: "/items/:id/resources",
+        providerMessage: "Missing [redacted]",
+      });
+      await expect(getPluggyAccountBalance("key", "secret-acc")).rejects.toMatchObject({
+        endpoint: "/accounts/:id/balance",
+        providerMessage: "No account [redacted]",
+      });
+    } finally { log.mockRestore(); }
+  });
+
+  it("parses real-time account balance and paginated loans", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        balance: 1234.56,
+        blockedBalance: 10,
+        currencyCode: "BRL",
+        updateDateTime: "2026-12-16T12:00:00.000Z",
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        results: [{ id: "loan-1", productName: "Empréstimo Pessoal", currencyCode: "BRL", payments: { contractOutstandingBalance: 5000 } }],
+        page: 1,
+        totalPages: 1,
+      }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const balance = await getPluggyAccountBalance("key", "acc-1");
+    expect(balance.balance).toBe(1234.56);
+    expect(balance.currencyCode).toBe("BRL");
+
+    const loans = await getPluggyLoans("key", "item-1");
+    expect(loans).toHaveLength(1);
+    expect(loans[0]?.id).toBe("loan-1");
+    const loanUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
+    expect(loanUrl.pathname).toBe("/loans");
+    expect(loanUrl.searchParams.get("itemId")).toBe("item-1");
   });
 });

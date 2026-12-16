@@ -1,4 +1,4 @@
-import { createHash, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { and, asc, eq, gt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
@@ -29,18 +29,66 @@ const payloadSchema = z.object({
 
 export type PluggyWebhookConnection = { id: string; userId: string };
 
+export type PluggyWebhookAuthConfig = {
+  webhookSecret?: string;
+  signingSecrets?: Array<string | undefined>;
+};
+
 export type PluggyWebhookDependencies = {
   findConnection(itemId: string, clientUserId: string | null): Promise<PluggyWebhookConnection | null>;
   markConnectionError(connectionId: string, userId: string, status: string, lastErrorCode: string): Promise<void>;
   schedule(task: () => Promise<void>): void;
   wait(ms: number): Promise<void>;
+  now(): number;
 };
+
+const SIGNATURE_TOLERANCE_SECONDS = 300;
 
 export function validPluggyWebhookSecret(actual: string | null, expected: string | undefined) {
   if (!actual || !expected) return false;
   const left = Buffer.from(actual);
   const right = Buffer.from(expected);
   return left.length === right.length && timingSafeEqual(left, right);
+}
+
+/**
+ * Valida o header `X-Pluggy-Signature: t=<unix>,v1=<hex>` usando HMAC-SHA256 de `<t>.<rawBody>`,
+ * tolerância anti-replay de 5 minutos (300s) e comparação em tempo constante.
+ */
+export function validPluggyWebhookSignature(
+  header: string | null,
+  rawBody: string,
+  signingSecrets: string[],
+  nowMs: number = Date.now(),
+): boolean {
+  if (!header || signingSecrets.length === 0) return false;
+  let timestampRaw: string | null = null;
+  const signatures: string[] = [];
+  for (const part of header.split(",")) {
+    const trimmed = part.trim();
+    const eqIdx = trimmed.indexOf("=");
+    if (eqIdx <= 0) continue;
+    const key = trimmed.slice(0, eqIdx).trim();
+    const val = trimmed.slice(eqIdx + 1).trim();
+    if (key === "t" && !timestampRaw) timestampRaw = val;
+    else if (key === "v1" && val) signatures.push(val);
+  }
+  if (!timestampRaw || !/^\d+$/.test(timestampRaw) || signatures.length === 0) return false;
+  const timestamp = Number(timestampRaw);
+  const nowSeconds = Math.floor(nowMs / 1000);
+  if (!Number.isSafeInteger(timestamp) || Math.abs(nowSeconds - timestamp) > SIGNATURE_TOLERANCE_SECONDS) {
+    return false;
+  }
+  const signedPayload = `${timestampRaw}.${rawBody}`;
+  for (const secret of signingSecrets) {
+    const expected = createHmac("sha256", secret).update(signedPayload).digest();
+    for (const sig of signatures) {
+      if (!/^[0-9a-f]{64}$/i.test(sig)) continue;
+      const actual = Buffer.from(sig, "hex");
+      if (actual.length === expected.length && timingSafeEqual(actual, expected)) return true;
+    }
+  }
+  return false;
 }
 
 /** Painel Pluggy não aceita header: o segredo também vem em ?secret=. Header tem precedência. */
@@ -155,6 +203,7 @@ const dependencies: PluggyWebhookDependencies = {
       .where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId)));
   },
   wait: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
+  now: () => Date.now(),
   schedule(task) {
     void task;
     throw new Error("PLUGGY_WEBHOOK_SCHEDULER_MISSING");
@@ -162,38 +211,69 @@ const dependencies: PluggyWebhookDependencies = {
 };
 
 /**
- * Recebe webhooks Pluggy (item/updated, transactions/created) autenticados por segredo
- * (header x-webhook-secret ou ?secret=). Responde rápido e sincroniza depois.
+ * Recebe webhooks Pluggy (item/updated, transactions/created) autenticados por assinatura HMAC
+ * (`X-Pluggy-Signature`, quando configurada) ou segredo legado (`x-webhook-secret` / `?secret=`).
+ * Responde rápido e sincroniza depois.
  */
 export async function handlePluggyWebhook(
   request: Request,
-  secret: string | undefined,
+  secretOrConfig: string | undefined | PluggyWebhookAuthConfig,
   overrides: Partial<PluggyWebhookDependencies> = {},
 ) {
   const deps: PluggyWebhookDependencies = { ...dependencies, ...overrides };
   const headers = { "Cache-Control": "no-store" };
-  if (!secret) {
+  const authConfig: PluggyWebhookAuthConfig = typeof secretOrConfig === "string" || secretOrConfig === undefined
+    ? { webhookSecret: secretOrConfig }
+    : secretOrConfig;
+  const signingSecrets = (authConfig.signingSecrets ?? [])
+    .map((value) => value?.trim())
+    .filter((value): value is string => Boolean(value));
+  const webhookSecret = authConfig.webhookSecret?.trim() || undefined;
+
+  if (signingSecrets.length === 0 && !webhookSecret) {
     console.warn("[pluggy-webhook]", { status: "unavailable", httpStatus: 503 });
     return Response.json({ error: "unavailable" }, { status: 503, headers });
   }
-  if (!validPluggyWebhookSecret(presentedPluggyWebhookSecret(request), secret)) {
-    console.warn("[pluggy-webhook]", {
-      status: "unauthorized",
-      headerSecretPresent: request.headers.has("x-webhook-secret"),
-      querySecretPresent: new URL(request.url).searchParams.has("secret"),
-    });
-    return Response.json({ error: "unauthorized" }, { status: 401, headers });
-  }
 
   let rawBody: string;
+  if (signingSecrets.length > 0) {
+    try {
+      rawBody = await boundedBody(request);
+    } catch {
+      console.warn("[pluggy-webhook]", { status: "invalid_request", httpStatus: 413 });
+      return Response.json({ error: "invalid_request" }, { status: 413, headers });
+    }
+    const signatureHeader = request.headers.get("x-pluggy-signature");
+    if (!validPluggyWebhookSignature(signatureHeader, rawBody, signingSecrets, deps.now())) {
+      console.warn("[pluggy-webhook]", {
+        status: "unauthorized",
+        signaturePresent: Boolean(signatureHeader),
+      });
+      return Response.json({ error: "unauthorized" }, { status: 401, headers });
+    }
+  } else {
+    if (!validPluggyWebhookSecret(presentedPluggyWebhookSecret(request), webhookSecret)) {
+      console.warn("[pluggy-webhook]", {
+        status: "unauthorized",
+        headerSecretPresent: request.headers.has("x-webhook-secret"),
+        querySecretPresent: new URL(request.url).searchParams.has("secret"),
+      });
+      return Response.json({ error: "unauthorized" }, { status: 401, headers });
+    }
+    try {
+      rawBody = await boundedBody(request);
+    } catch {
+      console.warn("[pluggy-webhook]", { status: "invalid_request", httpStatus: 413 });
+      return Response.json({ error: "invalid_request" }, { status: 413, headers });
+    }
+  }
+
   let raw: unknown;
   try {
-    rawBody = await boundedBody(request);
     raw = JSON.parse(rawBody);
-  } catch (error) {
-    const httpStatus = error instanceof RangeError ? 413 : 400;
-    console.warn("[pluggy-webhook]", { status: "invalid_request", httpStatus });
-    return Response.json({ error: "invalid_request" }, { status: httpStatus, headers });
+  } catch {
+    console.warn("[pluggy-webhook]", { status: "invalid_request", httpStatus: 400 });
+    return Response.json({ error: "invalid_request" }, { status: 400, headers });
   }
   const parsed = payloadSchema.safeParse(raw);
   if (!parsed.success) {
