@@ -98,8 +98,10 @@ export async function authenticatePluggy(clientId: string, clientSecret: string,
 export async function createPluggyConnectToken(apiKey: string, options: { clientUserId: string; avoidDuplicates?: boolean }): Promise<string> {
   const result = z.object({ accessToken: z.string().min(1) }).parse(
     await request("/connect_token", apiKey, {
-      clientUserId: options.clientUserId,
-      avoidDuplicates: options.avoidDuplicates ?? true,
+      options: {
+        clientUserId: options.clientUserId,
+        avoidDuplicates: options.avoidDuplicates ?? true,
+      },
     }),
   );
   return result.accessToken;
@@ -118,6 +120,10 @@ export async function getPluggyItem(apiKey: string, itemId: string, signal?: Abo
     clientUserId: z.string().nullable().optional(),
     status: z.string().max(80),
     executionStatus: z.string().max(80).nullable().optional(),
+    consentExpiresAt: z.string().nullable().optional(),
+    error: z.object({
+      code: z.string().max(80).nullable().optional(),
+    }).nullable().optional(),
   }).parse(await request(`/items/${encodeURIComponent(itemId)}`, apiKey, undefined, signal));
   const known = new Set(["UPDATED", "UPDATING", "LOGIN_ERROR", "OUTDATED", "WAITING_USER_INPUT", "LOGIN_IN_PROGRESS"]);
   return {
@@ -125,12 +131,18 @@ export async function getPluggyItem(apiKey: string, itemId: string, signal?: Abo
     clientUserId: item.clientUserId ?? null,
     status: known.has(item.status) ? item.status : "UNKNOWN",
     executionStatus: item.executionStatus ?? null,
+    consentExpiresAt: item.consentExpiresAt ?? null,
+    errorCode: item.error?.code ?? null,
   };
 }
 
 export async function getPluggyItemStatus(apiKey: string, itemId: string, signal?: AbortSignal) {
   const item = await getPluggyItem(apiKey, itemId, signal);
-  return { status: item.status, executionStatus: item.executionStatus };
+  return {
+    status: item.status,
+    executionStatus: item.executionStatus,
+    ...(item.errorCode ? { errorCode: item.errorCode } : {}),
+  };
 }
 
 async function collect(path: string, apiKey: string, pagination: "cursor" | "page", signal?: AbortSignal) {

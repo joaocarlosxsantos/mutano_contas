@@ -134,7 +134,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
       await db.update(openFinanceConnections).set({ status: "UPDATING", lastErrorCode: null }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.lastAttemptAt, new Date(now))));
       return { skipped: true, status: "UPDATING" as const, imported: 0, accounts: summaries };
     }
-    if (item.status !== "UPDATED" || item.executionStatus !== "SUCCESS") throw pluggyItemFailure(item.status, item.executionStatus);
+    if (item.status !== "UPDATED" || item.executionStatus !== "SUCCESS") throw pluggyItemFailure(item.status, item.executionStatus, "errorCode" in item ? item.errorCode : null);
     stage = "accounts";
     const invId = investmentRemoteId(connection.id);
     const hasInvestment = linked.some((row) => row.type === "INVESTMENT" && row.externalAccountId === invId);

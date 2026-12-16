@@ -3,9 +3,9 @@
 import type { Locale } from "@/lib/i18n/config";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, openFinanceConnections, openFinanceCredentials, openFinanceDeleted, openFinanceInvoices, transactions } from "@/db/schema";
+import { accounts, openFinanceConnections, openFinanceCredentials, openFinanceDeleted, openFinanceInvoices, transactions, users } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { getProfileRestriction } from "@/server/usage-profile";
 import { connectPluggyItemSchema, deleteAllOpenFinanceSchema, deletePluggyTransactionSchema, isCompatiblePluggyAccount, linkOpenFinanceAccountSchema, openFinanceConnectionIdSchema, removeOpenFinanceConnectionSchema, removeOpenFinanceCredentialsSchema, saveOpenFinanceCredentialsSchema, saveOpenFinanceSetupSchema } from "@/server/open-finance/schemas";
@@ -28,6 +28,12 @@ function connectionErrorMessage(value: string | null, locale: Locale = "pt-BR"):
   if (!value) return null;
   if (value === "NO_LINKED_ACCOUNTS") return translateServer(locale, "Nenhuma conta local está vinculada a esta conexão. Vincule uma conta antes de sincronizar.");
   if (value === "SYNC_ACCOUNT_ERRORS") return translateServer(locale, "Algumas contas não puderam ser sincronizadas. Consulte o resumo por conta.");
+  if (value.includes("USER_AUTHORIZATION_EXPIRED")) {
+    return translateServer(locale, "O consentimento desta conexão expirou. Renove a autorização no Pluggy Passport ou reconecte sua conta.");
+  }
+  if (value.includes("LOGIN_ERROR")) {
+    return translateServer(locale, "Erro de acesso no banco. Confira suas credenciais ou renove a autorização no Pluggy.");
+  }
   try {
     const parsed = JSON.parse(value) as { status?: unknown; code?: unknown; message?: unknown };
     if (typeof parsed.status === "number" && Number.isInteger(parsed.status) && typeof parsed.code === "string" && typeof parsed.message === "string") {
@@ -109,6 +115,7 @@ export async function getOpenFinanceSetup() {
   const storedConnections = (await db
     .select({
       id: openFinanceConnections.id,
+      itemIdEnvelope: openFinanceConnections.itemIdEnvelope,
       label: openFinanceConnections.label,
       status: openFinanceConnections.status,
       lastErrorCode: openFinanceConnections.lastErrorCode,
@@ -119,10 +126,34 @@ export async function getOpenFinanceSetup() {
     .from(openFinanceConnections)
     .where(eq(openFinanceConnections.userId, userId))) ?? [];
 
+  let apiKeyForConsent: string | null = null;
+  if (credential && Array.isArray(storedConnections) && storedConnections.length > 0) {
+    try {
+      apiKeyForConsent = await resolvePluggyApiKey(userId);
+    } catch {
+      apiKeyForConsent = null;
+    }
+  }
+
   const connections = Array.isArray(storedConnections)
-    ? storedConnections.map((connection) => ({
-        ...connection,
-        lastErrorMessage: connectionErrorMessage(connection.lastErrorCode, locale),
+    ? await Promise.all(storedConnections.map(async ({ itemIdEnvelope, ...connection }) => {
+        let consentExpiresAt: string | null = null;
+        if (apiKeyForConsent && itemIdEnvelope) {
+          try {
+            const item = await getPluggyItem(apiKeyForConsent, decryptSecret(itemIdEnvelope, userId, "itemId"));
+            consentExpiresAt = item.consentExpiresAt;
+          } catch {
+            consentExpiresAt = null;
+          }
+        }
+        const errorDetail = connection.lastErrorCode ?? (connection.status === "LOGIN_ERROR" ? "LOGIN_ERROR" : null);
+        const consentExpired = consentExpiresAt ? new Date(consentExpiresAt).getTime() <= Date.now() : false;
+        return {
+          ...connection,
+          consentExpiresAt,
+          consentExpired,
+          lastErrorMessage: connectionErrorMessage(errorDetail, locale),
+        };
       }))
     : [];
 
@@ -211,6 +242,37 @@ export async function getPluggyConnectToken() {
   }
 }
 
+function itemLinkLockKey(itemIdHash: string): string {
+  return BigInt.asIntN(64, BigInt(`0x${itemIdHash.slice(0, 16)}`)).toString();
+}
+
+/**
+ * Itens criados pelo Meu Pluggy/Passport podem chegar sem clientUserId ou com o id próprio
+ * da Pluggy. Como são lidos com as credenciais do usuário (resolvePluggyApiKey), só rejeita
+ * quando clientUserId pertence a OUTRO usuário do Mutano ou o itemId já está em outro usuário.
+ */
+async function canLinkPluggyItem(
+  item: { clientUserId?: string | null },
+  itemId: string,
+  userId: string,
+  executor: Pick<typeof db, "select"> = db,
+) {
+  if (item.clientUserId && item.clientUserId !== userId) {
+    const [otherMutanoUser] = await executor
+      .select({ id: users.id })
+      .from(users)
+      .where(eq(users.id, item.clientUserId))
+      .limit(1);
+    if (otherMutanoUser) return false;
+  }
+  const [other] = await executor
+    .select({ userId: openFinanceConnections.userId })
+    .from(openFinanceConnections)
+    .where(and(eq(openFinanceConnections.itemIdHash, secretFingerprint(itemId)), ne(openFinanceConnections.userId, userId)))
+    .limit(1);
+  return !other;
+}
+
 export async function connectPluggyItem(input: unknown) {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
@@ -230,37 +292,48 @@ export async function connectPluggyItem(input: unknown) {
 
     // Validação de Segurança Crucial (Anti-IDOR):
     const item = await getPluggyItem(apiKey, itemId);
-    if (!item.clientUserId || item.clientUserId !== userId) {
-      return { error: translateServer(locale, "Item não autorizado para este usuário.") };
-    }
-
     const itemIdHash = secretFingerprint(itemId);
     const importFromDate = new Date();
     importFromDate.setDate(1); // Primeiro dia do mês atual
+    const lockKey = itemLinkLockKey(itemIdHash);
 
-    await db
-      .insert(openFinanceConnections)
-      .values({
-        userId,
-        itemIdEnvelope: encryptSecret(itemId, userId, "itemId"),
-        itemIdHash,
-        label: label?.trim().slice(0, 100) || translateServer(locale, "Conexão Pluggy"),
-        importFromDate,
-        status: item.status ?? "UPDATING",
-      })
-      .onConflictDoUpdate({
-        target: [openFinanceConnections.userId, openFinanceConnections.itemIdHash],
-        set: {
+    const txResult = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${lockKey}::bigint)`);
+      if (!(await canLinkPluggyItem(item, itemId, userId, tx))) {
+        return { unauthorized: true as const };
+      }
+
+      await tx
+        .insert(openFinanceConnections)
+        .values({
+          userId,
+          itemIdEnvelope: encryptSecret(itemId, userId, "itemId"),
+          itemIdHash,
           label: label?.trim().slice(0, 100) || translateServer(locale, "Conexão Pluggy"),
+          importFromDate,
           status: item.status ?? "UPDATING",
-        },
-      });
+        })
+        .onConflictDoUpdate({
+          target: [openFinanceConnections.userId, openFinanceConnections.itemIdHash],
+          set: {
+            label: label?.trim().slice(0, 100) || translateServer(locale, "Conexão Pluggy"),
+            status: item.status ?? "UPDATING",
+          },
+        });
 
-    const [connection] = await db
-      .select({ id: openFinanceConnections.id })
-      .from(openFinanceConnections)
-      .where(and(eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.itemIdHash, itemIdHash)))
-      .limit(1);
+      const [row] = await tx
+        .select({ id: openFinanceConnections.id })
+        .from(openFinanceConnections)
+        .where(and(eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.itemIdHash, itemIdHash)))
+        .limit(1);
+
+      return { unauthorized: false as const, connection: row };
+    });
+
+    if (txResult.unauthorized) {
+      return { error: translateServer(locale, "Item não autorizado para este usuário.") };
+    }
+    const connection = txResult.connection;
 
     if (!connection) return { error: translateServer(locale, "A conexão não pôde ser confirmada. Tente novamente.") };
     let initialSync = summarizeInitialOnboardingSync({ skipped: true });
@@ -300,13 +373,18 @@ export async function saveOpenFinanceSetup(input: unknown) {
     if (!clientId || !clientSecret) return { error: translateServer(locale, "Informe clientId e clientSecret para a primeira conexão.") };
     const apiKey = await authenticatePluggy(clientId, clientSecret);
     const item = await getPluggyItem(apiKey, data.itemId);
-    if (!item.clientUserId || item.clientUserId !== userId) return { error: translateServer(locale, "Item não autorizado para este usuário. Use o widget do Mutano; importação do Demo não está disponível.") };
+    if (!(await canLinkPluggyItem(item, data.itemId, userId))) return { error: translateServer(locale, "Item não autorizado para este usuário.") };
     await getPluggyAccounts(apiKey, data.itemId);
     const itemIdHash = secretFingerprint(data.itemId);
-    await db.transaction(async (tx) => {
+    const lockKey = itemLinkLockKey(itemIdHash);
+    const unauthorized = await db.transaction(async (tx) => {
+      await tx.execute(sql`SELECT pg_advisory_xact_lock(${lockKey}::bigint)`);
+      if (!(await canLinkPluggyItem(item, data.itemId, userId, tx))) return true;
       if (!stored || data.clientId || data.clientSecret) await tx.insert(openFinanceCredentials).values({ userId, clientIdEnvelope: encryptSecret(clientId, userId, "clientId"), clientSecretEnvelope: encryptSecret(clientSecret, userId, "clientSecret") }).onConflictDoUpdate({ target: openFinanceCredentials.userId, set: { clientIdEnvelope: encryptSecret(clientId, userId, "clientId"), clientSecretEnvelope: encryptSecret(clientSecret, userId, "clientSecret"), updatedAt: new Date() } });
       await tx.insert(openFinanceConnections).values({ userId, itemIdEnvelope: encryptSecret(data.itemId, userId, "itemId"), itemIdHash, label: data.label?.trim().slice(0, 100) || translateServer(locale, "Conexão Pluggy"), importFromDate: date }).onConflictDoUpdate({ target: [openFinanceConnections.userId, openFinanceConnections.itemIdHash], set: { label: data.label?.trim().slice(0, 100) || translateServer(locale, "Conexão Pluggy"), importFromDate: date } });
+      return false;
     });
+    if (unauthorized) return { error: translateServer(locale, "Item não autorizado para este usuário.") };
   } catch (error) { return { error: translateServer(locale, safeError(error)) }; }
   revalidatePath("/configuracoes/integracao");
   return { ok: true };

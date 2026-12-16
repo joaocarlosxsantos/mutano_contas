@@ -12,9 +12,22 @@ vi.mock("@/db", async () => {
   const schema = await import("@/db/schema");
   const insert = () => ({ values: (values: Record<string, unknown>) => { mocks.writes.push(values); return { onConflictDoUpdate: async () => undefined }; } });
   const update = () => ({ set: (values: Record<string, unknown>) => { mocks.writes.push(values); return { where: async () => undefined }; } });
-  return { db: { insert,
-    select: () => ({ from: (table: unknown) => ({ where: () => ({ limit: async () => table === schema.openFinanceCredentials ? mocks.stored : table === schema.accounts ? mocks.localAccount : [{ id: "c0000000000000000000000001", itemIdEnvelope: mocks.connectionEnvelope }] }) }) }),
-    transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ insert, update }),
+  const select = (fields?: Record<string, unknown>) => ({
+    from: (table: unknown) => ({
+      where: () => ({
+        limit: async () => {
+          if (table === schema.openFinanceCredentials) return mocks.stored;
+          if (table === schema.accounts) return mocks.localAccount;
+          if (table === schema.users) return [{ id: "other-owner" }];
+          if (table === schema.openFinanceConnections && fields && "userId" in fields && !("id" in fields)) return [];
+          return [{ id: "c0000000000000000000000001", userId: "owner", itemIdEnvelope: mocks.connectionEnvelope }];
+        },
+      }),
+    }),
+  });
+  const execute = async () => [];
+  return { db: { insert, select, execute,
+    transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ insert, update, select, execute }),
   } };
 });
 import { connectPluggyItem, linkOpenFinanceAccount, saveOpenFinanceCredentials, saveOpenFinanceSetup } from "@/server/actions/open-finance";
@@ -61,7 +74,8 @@ describe("Onboarding Pluggy sem Demo e sem vazamento", () => {
     expect((await saveOpenFinanceCredentials({ ...credentials, clientSecret })).error).toBeTruthy();
     expect(mocks.authenticate).not.toHaveBeenCalled(); expect(mocks.writes).toHaveLength(0);
   });
-  it.each([null, "other-owner"])("widget e caminho legado rejeitam item sem dono compatível: %s", async clientUserId => {
+  it("widget e caminho legado rejeitam item de outro dono", async () => {
+    const clientUserId = "other-owner";
     mocks.item.mockResolvedValue({ clientUserId, status: "UPDATED" });
     expect((await connectPluggyItem({ itemId: "demo-or-foreign-item" })).error).toBeTruthy();
     expect((await saveOpenFinanceSetup({ ...credentials, itemId: "demo-or-foreign-item", importFromDate: "2026-01-01" })).error).toBeTruthy();

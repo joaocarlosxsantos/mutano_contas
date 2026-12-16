@@ -1,5 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
-import { and, eq } from "drizzle-orm";
+import { and, asc, eq, gt } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import { openFinanceConnections } from "@/db/schema";
@@ -12,20 +12,26 @@ export const MAX_PLUGGY_WEBHOOK_BODY_BYTES = 16_384;
 /** Mesmo eventId pode ser entregue a várias URLs; evita sync repetido na mesma instância. */
 const DEDUPE_TTL_MS = 10 * 60_000;
 const DEDUPE_LIMIT = 500;
-/** Eventos que indicam dado novo no banco; os demais são ignorados (200). */
+/** Eventos que indicam dado novo no banco; os demais são ignorados (200), exceto item/error. */
 const SYNC_EVENTS = new Set(["item/updated", "transactions/created"]);
+const ERROR_EVENT = "item/error";
+const FALLBACK_BATCH_SIZE = 100;
 
 const payloadSchema = z.object({
   event: z.string().min(1).max(80),
   eventId: z.string().min(1).max(200).optional(),
   itemId: z.string().min(1).max(100).optional(),
   clientUserId: z.string().min(1).max(200).nullable().optional(),
+  error: z.object({
+    code: z.string().min(1).max(80).optional(),
+  }).nullable().optional(),
 });
 
 export type PluggyWebhookConnection = { id: string; userId: string };
 
 export type PluggyWebhookDependencies = {
   findConnection(itemId: string, clientUserId: string | null): Promise<PluggyWebhookConnection | null>;
+  markConnectionError(connectionId: string, userId: string, status: string, lastErrorCode: string): Promise<void>;
   schedule(task: () => Promise<void>): void;
   wait(ms: number): Promise<void>;
 };
@@ -86,42 +92,67 @@ async function boundedBody(request: Request) {
   }
 }
 
+/**
+ * Escolhe a conexão do evento. clientUserId ausente ou de outro usuário não bloqueia:
+ * só desempata quando ele aponta uma conexão. Sem desempate e com mais de um dono → null.
+ */
+export function pickOpenFinanceConnection<T extends { userId: string }>(rows: T[], clientUserId: string | null): T | null {
+  const byClient = clientUserId ? rows.filter((row) => row.userId === clientUserId) : [];
+  if (byClient.length === 1) return byClient[0] ?? null;
+  if (rows.length === 1) return rows[0] ?? null;
+  return null;
+}
+
 const dependencies: PluggyWebhookDependencies = {
   async findConnection(itemId, clientUserId) {
     const itemIdHash = secretFingerprint(itemId);
-    const [row] = await db
+    const rows = await db
       .select({ id: openFinanceConnections.id, userId: openFinanceConnections.userId })
       .from(openFinanceConnections)
-      .where(and(
-        eq(openFinanceConnections.itemIdHash, itemIdHash),
-        clientUserId ? eq(openFinanceConnections.userId, clientUserId) : undefined,
-      ))
-      .limit(1);
-    if (row) return row;
-    const candidates = await db.select({ id: openFinanceConnections.id, userId: openFinanceConnections.userId, itemIdEnvelope: openFinanceConnections.itemIdEnvelope })
-      .from(openFinanceConnections)
-      .where(clientUserId ? eq(openFinanceConnections.userId, clientUserId) : undefined)
-      .limit(50);
+      .where(eq(openFinanceConnections.itemIdHash, itemIdHash))
+      .limit(10);
+    if (rows.length > 0) return pickOpenFinanceConnection(rows, clientUserId);
     const expected = Buffer.from(itemId);
-    for (const candidate of candidates) {
-      let actual: Buffer;
-      try {
-        actual = Buffer.from(decryptSecret(candidate.itemIdEnvelope, candidate.userId, "itemId"));
-      } catch {
-        continue;
+    const matches: Array<{ id: string; userId: string }> = [];
+    let lastId: string | null = null;
+    for (;;) {
+      const candidates = await db
+        .select({ id: openFinanceConnections.id, userId: openFinanceConnections.userId, itemIdEnvelope: openFinanceConnections.itemIdEnvelope })
+        .from(openFinanceConnections)
+        .where(lastId ? gt(openFinanceConnections.id, lastId) : undefined)
+        .orderBy(asc(openFinanceConnections.id))
+        .limit(FALLBACK_BATCH_SIZE);
+      if (candidates.length === 0) break;
+      for (const candidate of candidates) {
+        let actual: Buffer;
+        try {
+          actual = Buffer.from(decryptSecret(candidate.itemIdEnvelope, candidate.userId, "itemId"));
+        } catch {
+          continue;
+        }
+        if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) continue;
+        matches.push({ id: candidate.id, userId: candidate.userId });
       }
-      if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) continue;
-      try {
-        await db.update(openFinanceConnections).set({ itemIdHash }).where(and(
-          eq(openFinanceConnections.id, candidate.id), eq(openFinanceConnections.userId, candidate.userId),
-        ));
-      } catch {
-        console.warn("[pluggy-webhook]", { status: "item_hash_repair_failed" });
-      }
-      console.info("[pluggy-webhook]", { status: "item_matched_by_envelope" });
-      return { id: candidate.id, userId: candidate.userId };
+      if (candidates.length < FALLBACK_BATCH_SIZE) break;
+      lastId = candidates[candidates.length - 1]!.id;
     }
-    return null;
+    const picked = pickOpenFinanceConnection(matches, clientUserId);
+    if (!picked) return null;
+    try {
+      await db.update(openFinanceConnections).set({ itemIdHash }).where(and(
+        eq(openFinanceConnections.id, picked.id), eq(openFinanceConnections.userId, picked.userId),
+      ));
+    } catch {
+      console.warn("[pluggy-webhook]", { status: "item_hash_repair_failed" });
+    }
+    console.info("[pluggy-webhook]", { status: "item_matched_by_envelope" });
+    return picked;
+  },
+  async markConnectionError(connectionId, userId, status, lastErrorCode) {
+    await db
+      .update(openFinanceConnections)
+      .set({ status, lastErrorCode })
+      .where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId)));
   },
   wait: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
   schedule(task) {
@@ -171,7 +202,9 @@ export async function handlePluggyWebhook(
   }
   console.info("[pluggy-webhook]", { status: "received", event: parsed.data.event, eventId: parsed.data.eventId?.slice(0, 12) });
 
-  if (!SYNC_EVENTS.has(parsed.data.event)) {
+  const isSyncEvent = SYNC_EVENTS.has(parsed.data.event);
+  const isErrorEvent = parsed.data.event === ERROR_EVENT;
+  if (!isSyncEvent && !isErrorEvent) {
     console.info("[pluggy-webhook]", { status: "ignored", event: parsed.data.event });
     return Response.json({ ok: true, ignored: true }, { status: 200, headers });
   }
@@ -216,6 +249,28 @@ export async function handlePluggyWebhook(
   }
 
   const found = connection;
+  if (isErrorEvent) {
+    const rawCode = parsed.data.error?.code;
+    const safeCode = rawCode && /^[A-Z0-9_]{1,80}$/.test(rawCode) ? rawCode : null;
+    const status = safeCode === "USER_AUTHORIZATION_EXPIRED" || safeCode === "LOGIN_ERROR" ? "LOGIN_ERROR" : "ERROR";
+    const lastErrorCode = safeCode === "USER_AUTHORIZATION_EXPIRED"
+      ? "webhook:PLUGGY_ITEM_LOGIN_ERROR_USER_AUTHORIZATION_EXPIRED"
+      : safeCode === "LOGIN_ERROR"
+        ? "webhook:PLUGGY_ITEM_LOGIN_ERROR"
+        : safeCode
+          ? `webhook:PLUGGY_ITEM_ERROR_${safeCode}`
+          : "webhook:PLUGGY_ITEM_ERROR";
+    try {
+      await deps.markConnectionError(found.id, found.userId, status, lastErrorCode);
+    } catch {
+      console.error("[pluggy-webhook]", { event: parsed.data.event, status: "error_update_failed" });
+      return Response.json({ error: "unavailable" }, { status: 500, headers });
+    }
+    markProcessed(eventKey, Date.now());
+    console.info("[pluggy-webhook]", { event: parsed.data.event, status: "recorded", connectionStatus: status });
+    return Response.json({ ok: true }, { status: 200, headers });
+  }
+
   const notifyKey = createHash("sha256").update(`${found.id}|${eventKey}`).digest("hex").slice(0, 40);
   deps.schedule(async () => {
     try {
