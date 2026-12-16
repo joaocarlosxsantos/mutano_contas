@@ -109,7 +109,7 @@ export function BackupButton() {
               </div>
 
               {error && (
-                <p className="text-xs font-medium text-[var(--coral,red)]" role="alert">
+                <p className="text-xs font-medium text-[var(--text-out)]" role="alert">
                   {error}
                 </p>
               )}

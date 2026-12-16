@@ -365,7 +365,7 @@ function Row({
       />
 
       <div className="min-w-0 flex-1">
-        <button type="button" onClick={() => setCategoryOpen(true)} className="min-h-11 max-w-full cursor-pointer text-left text-sm font-medium text-[var(--text)]" aria-label={`${dict["Ver "]}${tx.description}`}>
+        <button type="button" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)} className="min-h-11 max-w-full cursor-pointer text-left text-sm font-medium text-[var(--text)]" aria-label={`${dict["Ver "]}${tx.description}`}>
           <span className="block line-clamp-2 break-words">{tx.description}</span><span className="block text-xs font-normal text-[var(--text-muted)] md:hidden">{tx.categoryName ?? dict["Sem categoria"]}</span>
         </button>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)]">

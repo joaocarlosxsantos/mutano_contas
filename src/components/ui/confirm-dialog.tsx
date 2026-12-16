@@ -139,7 +139,7 @@ function DialogBody({
           type="button"
           data-autofocus
           onClick={() => choose(false)}
-          className="inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] px-4 text-sm font-medium text-[var(--text)] motion-reduce:transition-none transition-colors hover:bg-[var(--surface-3)] focus-visible:ring-2 focus-visible:ring-[var(--acento)] focus-visible:ring-offset-2 focus-visible:outline-none sm:h-10 sm:w-auto"
+          className="inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-xl border border-[var(--line-strong)] bg-[var(--surface-2)] px-4 text-sm font-medium text-[var(--text)] motion-reduce:transition-none transition-colors hover:bg-[var(--surface-3)] focus-visible:ring-2 focus-visible:ring-[var(--acento)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface)] focus-visible:outline-none sm:h-10 sm:w-auto"
         >
           {state.cancelLabel ?? t("Cancelar")}
         </button>
@@ -147,7 +147,7 @@ function DialogBody({
           type="button"
           onClick={() => choose(true)}
           className={cn(
-            "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-xl px-4 text-sm font-medium motion-reduce:transition-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--acento)] focus-visible:ring-offset-2 focus-visible:outline-none sm:h-10 sm:w-auto",
+            "inline-flex h-12 w-full cursor-pointer items-center justify-center rounded-xl px-4 text-sm font-medium motion-reduce:transition-none transition-colors focus-visible:ring-2 focus-visible:ring-[var(--acento)] focus-visible:ring-offset-2 focus-visible:ring-offset-[var(--surface)] focus-visible:outline-none sm:h-10 sm:w-auto",
             danger
               ? "bg-[var(--danger-fill)] text-[var(--on-danger)] hover:brightness-95 focus-visible:ring-[var(--text-out)]"
               : "bg-[var(--acento)] text-[var(--on-acento)] hover:opacity-90 focus-visible:ring-[var(--acento)]",

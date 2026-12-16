@@ -29,6 +29,17 @@ const maxWidthClasses: Record<SheetMaxWidth, string> = {
 const FOCUSABLE_SELECTOR =
   'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]):not([disabled])';
 
+function isTopmostDialog(dialog: HTMLDialogElement): boolean {
+  const openDialogs = document.querySelectorAll("dialog[open]");
+  return openDialogs.length > 0 && openDialogs.item(openDialogs.length - 1) === dialog;
+}
+
+function getVisibleFocusable(container: HTMLElement): HTMLElement[] {
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden",
+  );
+}
+
 /**
  * Componente modal e sheet compartilhado da aplicação.
  *
@@ -140,6 +151,8 @@ export function Sheet({
     requestCloseRef.current = dismiss;
 
     function onKeyDown(event: KeyboardEvent) {
+      if (!isTopmostDialog(dialog)) return;
+
       if (event.key === "Escape") {
         event.preventDefault();
         event.stopPropagation();
@@ -150,16 +163,24 @@ export function Sheet({
       // Focus trap garantido para teclado (acessibilidade WAI-ARIA)
       if (event.key === "Tab") {
         const panel = panelRef.current || dialog;
-        const focusable = panel.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR);
-        if (!focusable.length) return;
+        const focusable = getVisibleFocusable(panel);
+        if (!focusable.length) {
+          event.preventDefault();
+          return;
+        }
 
         const first = focusable[0];
         const last = focusable[focusable.length - 1];
+        const active = document.activeElement as HTMLElement | null;
+        const insidePanel = active ? panel.contains(active) : false;
 
-        if (event.shiftKey && document.activeElement === first) {
+        if (!insidePanel) {
+          event.preventDefault();
+          (event.shiftKey ? last : first).focus();
+        } else if (event.shiftKey && active === first) {
           event.preventDefault();
           last.focus();
-        } else if (!event.shiftKey && document.activeElement === last) {
+        } else if (!event.shiftKey && active === last) {
           event.preventDefault();
           first.focus();
         }
@@ -169,10 +190,7 @@ export function Sheet({
     function onPopState() {
       if (
         window.history.state?.sheet !== marker &&
-        dialog ===
-          document
-            .querySelectorAll("dialog[open]")
-            .item(document.querySelectorAll("dialog[open]").length - 1)
+        isTopmostDialog(dialog)
       ) {
         dismiss(false);
       }
@@ -198,7 +216,9 @@ export function Sheet({
       if (window.history.state?.sheet === marker) {
         window.history.replaceState(previousHistoryState, "");
       }
-      document.body.style.overflow = previousOverflow;
+      if (document.querySelectorAll("dialog[open]").length === 0) {
+        document.body.style.overflow = previousOverflow;
+      }
 
       // Devolve o foco ao elemento acionador original
       previousFocus?.focus({ preventScroll: true });
@@ -236,9 +256,8 @@ export function Sheet({
       <section
         ref={panelRef}
         data-sheet-panel
-        style={{ backdropFilter: "blur(20px) saturate(140%)" }}
         className={cn(
-          "glass relative flex w-full min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)]",
+          "relative flex w-full min-h-0 flex-col overflow-hidden border border-[var(--border)] bg-[var(--surface)] shadow-[var(--shadow-overlay)]",
           maxWidthClasses[maxWidth] ?? "max-w-lg",
           // Mobile: bottom sheet com altura até 90% da viewport e cantos superiores arredondados
           "max-h-[90%] rounded-t-2xl pb-[max(12px,env(safe-area-inset-bottom))]",

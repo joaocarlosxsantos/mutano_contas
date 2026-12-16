@@ -198,6 +198,7 @@ function SplitDialogContent({
               <button
                 key={m.key}
                 type="button"
+                aria-pressed={mode === m.key}
                 onClick={() => setMode(m.key)}
                 className={["min-h-11 min-w-11", cn(
                   "cursor-pointer rounded-[var(--radius-xs)] py-1.5 font-medium transition-colors",

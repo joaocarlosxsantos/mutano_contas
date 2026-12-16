@@ -40,7 +40,7 @@ const features = [
   },
   {
     icon: FileUp,
-    title: t("Extrato e fatura importados"),
+    title: t("Lançamentos e fatura importados"),
     text: t("Suba o CSV ou OFX do banco e do cartão. As categorias vêm sugeridas e duplicatas são bloqueadas."),
   },
   {

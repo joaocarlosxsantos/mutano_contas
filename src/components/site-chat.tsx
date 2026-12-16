@@ -108,7 +108,8 @@ export function SiteChat() {
       const keyboardInset = Math.max(0, window.innerHeight - (viewportHeight + (visualViewport?.offsetTop ?? 0)));
       const navBottom = floatingChatBottom(window.innerHeight, { left: rect.left, right: rect.left + 48 }, obstacles);
       setBottom(Math.max(navBottom, keyboardInset + 16));
-      anchor.current?.style.setProperty("--site-chat-viewport-height", `${viewportHeight}px`);
+      // --site-chat-bottom já desconta o teclado; descontar de novo aqui achata o painel no iOS.
+      anchor.current?.style.setProperty("--site-chat-viewport-height", `${window.innerHeight - (visualViewport?.offsetTop ?? 0)}px`);
     }
     function observe() {
       resize.disconnect();

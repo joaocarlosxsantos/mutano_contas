@@ -2,7 +2,7 @@
 
 import { CalendarRange, ChevronLeft, ChevronRight, X } from "lucide-react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { formatDate, monthLabel, monthRefToParam, shiftMonth, todayRef, type MonthRef } from "@/lib/dates";
 import { Button } from "@/components/ui/button";
 import { useLocale } from "@/lib/i18n/context";
@@ -26,18 +26,41 @@ export function PeriodSwitcher({
   const locale = useLocale();
   const dict = getActivityDict(locale);
   const [open, setOpen] = useState(false);
+  const [alignLeft, setAlignLeft] = useState(false);
   const [from, setFrom] = useState(range?.from ?? "");
   const [to, setTo] = useState(range?.to ?? "");
   const boxRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverId = useId();
 
   useEffect(() => {
     if (!open) return;
     function onClickOutside(e: MouseEvent) {
       if (boxRef.current && !boxRef.current.contains(e.target as Node)) setOpen(false);
     }
+    function onKeyDown(e: KeyboardEvent) {
+      if (e.key === "Escape") {
+        e.preventDefault();
+        e.stopPropagation();
+        setOpen(false);
+        triggerRef.current?.focus();
+      }
+    }
     document.addEventListener("mousedown", onClickOutside);
-    return () => document.removeEventListener("mousedown", onClickOutside);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onClickOutside);
+      document.removeEventListener("keydown", onKeyDown);
+    };
   }, [open]);
+
+  function togglePopover() {
+    if (!open && boxRef.current) {
+      const rect = boxRef.current.getBoundingClientRect();
+      setAlignLeft(rect.right < 304 && window.innerWidth - rect.left >= 304);
+    }
+    setOpen((v) => !v);
+  }
 
   function goMonth(delta: number) {
     const next = shiftMonth(current, delta);
@@ -118,17 +141,27 @@ export function PeriodSwitcher({
       </div>
 
       <button
+        ref={triggerRef}
         type="button"
-        onClick={() => setOpen((v) => !v)}
+        onClick={togglePopover}
+        aria-haspopup="dialog"
+        aria-expanded={open}
+        aria-controls={open ? popoverId : undefined}
         aria-label={dict["Período customizado"]}
         title={dict["Período customizado"]}
         className="inline-flex items-center justify-center min-h-11 min-w-11 inline-flex size-11 cursor-pointer items-center justify-center rounded-[var(--radius-button)] border border-[var(--border)] bg-[var(--surface)] hover:bg-[var(--surface-2)] md:size-9"
       >
-        <CalendarRange className="size-4" />
+        <CalendarRange className="size-4" aria-hidden="true" />
       </button>
 
       {open ? (
-        <div data-origin="top-right" className="t-dropdown absolute top-full right-0 z-20 mt-2 w-72 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow-overlay)]">
+        <div
+          id={popoverId}
+          role="dialog"
+          aria-label={dict["Período customizado"]}
+          data-origin={alignLeft ? "top-left" : "top-right"}
+          className={`t-dropdown absolute top-full z-30 mt-2 w-72 max-w-[calc(100vw-2rem)] rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3 shadow-[var(--shadow-overlay)] ${alignLeft ? "left-0" : "right-0"}`}
+        >
           <p className="mb-2 text-[0.8125rem] font-semibold">{dict["Período customizado"]}</p>
           <div className="grid min-w-0 grid-cols-1 items-start gap-2 min-[480px]:grid-cols-2">
             <label className="text-[0.75rem]">

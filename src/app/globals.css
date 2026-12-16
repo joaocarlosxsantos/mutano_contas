@@ -141,6 +141,7 @@
 }
 .t-modal { transition: transform var(--dur-base) var(--ease-out), opacity var(--dur-base) var(--ease-out); }
 .t-dropdown { transform-origin: top right; animation: dropdown-reveal var(--dur-base) var(--ease-out) both; }
+.t-dropdown[data-origin="top-left"] { transform-origin: top left; }
 @keyframes dropdown-reveal {
   from { opacity: 0; transform: scale(0.97); }
   to { opacity: 1; transform: scale(1); }
