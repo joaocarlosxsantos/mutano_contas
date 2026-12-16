@@ -15,6 +15,8 @@ import { getAdminDashboardMetrics } from "@/server/admin/metrics";
 import { Button } from "@/components/ui/button";
 import { Card, CardHeader } from "@/components/ui/card";
 import { AdminCharts } from "@/components/dashadmin/admin-charts";
+import { UserGrowthTimeline } from "@/components/dashadmin/user-growth-timeline";
+import { UsersTable } from "@/components/dashadmin/users-table";
 
 function fmt(value: number): string {
   return value.toLocaleString("pt-BR");
@@ -53,7 +55,7 @@ export default async function DashAdminPage() {
             </h1>
             <p className="truncate text-xs text-[var(--text-muted)]">
               Sessão: <span className="font-medium text-[var(--text)]">{session.username}</span> ·
-              Métricas agregadas sem PII
+              Monitoramento administrativo · Acesso restrito
             </p>
           </div>
         </div>
@@ -140,6 +142,10 @@ export default async function DashAdminPage() {
         </Card>
       </section>
 
+      <section aria-label="Linha do tempo de crescimento de usuários">
+        <UserGrowthTimeline timeline={metrics.users.growthTimeline} />
+      </section>
+
       <section aria-label="Gráficos de tendências">
         <AdminCharts
           accessDaily30d={metrics.access.daily30d}
@@ -198,6 +204,14 @@ export default async function DashAdminPage() {
             </ol>
           )}
         </Card>
+      </section>
+
+      <section aria-label="Listagem de usuários">
+        <UsersTable
+          items={metrics.userList.items}
+          limit={metrics.userList.limit}
+          truncated={metrics.userList.truncated}
+        />
       </section>
     </div>
   );

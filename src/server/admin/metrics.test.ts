@@ -10,7 +10,12 @@ vi.mock("@/db", () => ({
   },
 }));
 
-import { fillDailyCounts, fillDailyViews, getAdminDashboardMetrics } from "./metrics";
+import {
+  buildCumulativeUserGrowth,
+  fillDailyCounts,
+  fillDailyViews,
+  getAdminDashboardMetrics,
+} from "./metrics";
 
 describe("admin metrics", () => {
   beforeEach(() => {
@@ -27,6 +32,45 @@ describe("admin metrics", () => {
     const views = fillDailyViews([{ day: "2026-04-09", views: 42 }], 30, now);
     expect(views).toHaveLength(30);
     expect(views[28]).toEqual({ day: "2026-04-09", views: 42 });
+  });
+
+  it("constrói série cumulativa de crescimento de usuários preenchendo lacunas", () => {
+    const now = new Date("2026-04-10T12:00:00.000Z");
+
+    expect(buildCumulativeUserGrowth([], now)).toEqual([]);
+
+    const single = buildCumulativeUserGrowth([{ day: "2026-04-10", count: 3 }], now);
+    expect(single).toEqual([{ day: "2026-04-10", newUsers: 3, totalUsers: 3 }]);
+
+    const multi = buildCumulativeUserGrowth(
+      [
+        { day: "2026-04-07", count: 2 },
+        { day: "2026-04-09", count: 4 },
+      ],
+      now,
+    );
+    expect(multi).toEqual([
+      { day: "2026-04-07", newUsers: 2, totalUsers: 2 },
+      { day: "2026-04-08", newUsers: 0, totalUsers: 2 },
+      { day: "2026-04-09", newUsers: 4, totalUsers: 6 },
+      { day: "2026-04-10", newUsers: 0, totalUsers: 6 },
+    ]);
+  });
+
+  it("limita série de crescimento a 365 dias preservando baseline acumulado", () => {
+    const now = new Date("2026-04-10T12:00:00.000Z");
+    const timeline = buildCumulativeUserGrowth(
+      [
+        { day: "2025-01-01", count: 10 },
+        { day: "2026-04-09", count: 2 },
+      ],
+      now,
+    );
+
+    expect(timeline).toHaveLength(365);
+    expect(timeline[0]).toEqual({ day: "2025-04-11", newUsers: 0, totalUsers: 10 });
+    expect(timeline[363]).toEqual({ day: "2026-04-09", newUsers: 2, totalUsers: 12 });
+    expect(timeline[364]).toEqual({ day: "2026-04-10", newUsers: 0, totalUsers: 12 });
   });
 
   it("retorna agregados gerais e trata graciosamente falhas de telemetria", async () => {
@@ -65,10 +109,35 @@ describe("admin metrics", () => {
             },
           ];
         case 8:
+          return [
+            { day: "2026-04-08", count: 1 },
+            { day: "2026-04-10", count: 2 },
+          ];
+        case 9:
           return [{ active_7d: 32, active_30d: 68 }];
-        default:
-          // Simula site_access_daily ainda vazio/ausente
+        case 10:
+        case 11:
+        case 12:
+          // Simula site_access_daily ainda vazio/ausente (3 queries em paralelo)
           throw new Error("relation site_access_daily does not exist");
+        case 13:
+          return [
+            {
+              id: "usr_1",
+              name: "Alice Silva",
+              email: "alice@example.com",
+              usage_profile: "hibrido",
+              onboarded: true,
+              created_at: new Date("2026-04-08T10:00:00.000Z"),
+              last_login_at: new Date("2026-04-10T11:30:00.000Z"),
+              transactions_count: 14,
+              accounts_count: 2,
+              has_open_finance: true,
+              has_telegram: false,
+            },
+          ];
+        default:
+          return [];
       }
     });
 
@@ -77,11 +146,34 @@ describe("admin metrics", () => {
     expect(metrics.users.onboardedPct).toBe(75);
     expect(metrics.users.active7d).toBe(32);
     expect(metrics.users.active30d).toBe(68);
+    expect(metrics.users.growthTimeline.length).toBeGreaterThanOrEqual(3);
     expect(metrics.transactions.total).toBe(1200);
     expect(metrics.adoption.openFinanceActive).toBe(18);
     expect(metrics.adoption.openFinanceError).toBe(2);
     expect(metrics.access.today).toBe(0);
     expect(metrics.access.topRoutes30d).toEqual([]);
+    expect(metrics.userList.limit).toBe(500);
+    expect(metrics.userList.truncated).toBe(true);
+    expect(metrics.userList.items).toEqual([
+      {
+        id: "usr_1",
+        name: "Alice Silva",
+        email: "alice@example.com",
+        usageProfile: "hibrido",
+        onboarded: true,
+        createdAt: "2026-04-08T10:00:00.000Z",
+        lastLoginAt: "2026-04-10T11:30:00.000Z",
+        transactionsCount: 14,
+        accountsCount: 2,
+        hasOpenFinance: true,
+        hasTelegram: false,
+      },
+    ]);
+    const item = metrics.userList.items[0] as unknown as Record<string, unknown>;
+    expect(item).not.toHaveProperty("passwordHash");
+    expect(item).not.toHaveProperty("password_hash");
+    expect(item).not.toHaveProperty("monthlyIncomeCents");
+    expect(item).not.toHaveProperty("monthly_income_cents");
     expect(metrics.health.dbOk).toBe(true);
   });
 });

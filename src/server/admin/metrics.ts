@@ -6,6 +6,26 @@ export interface DailyCountPoint {
   count: number;
 }
 
+export interface UserGrowthPoint {
+  day: string;
+  newUsers: number;
+  totalUsers: number;
+}
+
+export interface AdminUserListItem {
+  id: string;
+  name: string;
+  email: string;
+  usageProfile: string;
+  onboarded: boolean;
+  createdAt: string;
+  lastLoginAt: string | null;
+  transactionsCount: number;
+  accountsCount: number;
+  hasOpenFinance: boolean;
+  hasTelegram: boolean;
+}
+
 export interface DailyAccessPoint {
   day: string;
   views: number;
@@ -27,6 +47,12 @@ export interface AdminDashboardMetrics {
     active30d: number;
     byUsageProfile: Array<{ profile: string; count: number }>;
     dailyNew30d: DailyCountPoint[];
+    growthTimeline: UserGrowthPoint[];
+  };
+  userList: {
+    items: AdminUserListItem[];
+    limit: number;
+    truncated: boolean;
   };
   access: {
     today: number;
@@ -67,6 +93,77 @@ export interface AdminDashboardMetrics {
 function toInt(val: unknown): number {
   const n = Number(val ?? 0);
   return Number.isFinite(n) ? Math.trunc(n) : 0;
+}
+
+function toIsoString(val: unknown): string | null {
+  if (val == null) return null;
+  if (val instanceof Date) {
+    return Number.isNaN(val.getTime()) ? null : val.toISOString();
+  }
+  const str = String(val).trim();
+  if (!str) return null;
+  const parsed = new Date(str);
+  return Number.isNaN(parsed.getTime()) ? str : parsed.toISOString();
+}
+
+const MAX_GROWTH_TIMELINE_DAYS = 365;
+const USER_LIST_LIMIT = 500;
+
+export function buildCumulativeUserGrowth(
+  rows: Array<{ day: string; count: number }>,
+  now = new Date(),
+): UserGrowthPoint[] {
+  if (rows.length === 0) return [];
+
+  const countsByDay = new Map<string, number>();
+  let minDay: string | null = null;
+
+  for (const row of rows) {
+    const day = String(row.day).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) continue;
+    countsByDay.set(day, (countsByDay.get(day) ?? 0) + toInt(row.count));
+    if (minDay === null || day < minDay) {
+      minDay = day;
+    }
+  }
+
+  if (minDay === null) return [];
+
+  const [y, m, d] = minDay.split("-").map(Number);
+  const startUtc = new Date(Date.UTC(y, m - 1, d));
+  const endUtc = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+  const effectiveEndMs = Math.max(startUtc.getTime(), endUtc.getTime());
+  const totalDays = Math.floor((effectiveEndMs - startUtc.getTime()) / 86_400_000) + 1;
+
+  let windowStartMs = startUtc.getTime();
+  let baseline = 0;
+
+  if (totalDays > MAX_GROWTH_TIMELINE_DAYS) {
+    windowStartMs = effectiveEndMs - (MAX_GROWTH_TIMELINE_DAYS - 1) * 86_400_000;
+    const windowStartDay = new Date(windowStartMs).toISOString().slice(0, 10);
+    for (const [day, count] of countsByDay.entries()) {
+      if (day < windowStartDay) {
+        baseline += count;
+      }
+    }
+  }
+
+  const daysInWindow = Math.min(totalDays, MAX_GROWTH_TIMELINE_DAYS);
+  const points: UserGrowthPoint[] = [];
+  let runningTotal = baseline;
+
+  for (let i = 0; i < daysInWindow; i++) {
+    const day = new Date(windowStartMs + i * 86_400_000).toISOString().slice(0, 10);
+    const newUsers = countsByDay.get(day) ?? 0;
+    runningTotal += newUsers;
+    points.push({
+      day,
+      newUsers,
+      totalUsers: runningTotal,
+    });
+  }
+
+  return points;
 }
 
 export function buildLastNDaysKeys(days = 30, now = new Date()): string[] {
@@ -119,6 +216,7 @@ export async function getAdminDashboardMetrics(): Promise<AdminDashboardMetrics>
     txOriginRows,
     dailyTxRows,
     adoptionRows,
+    growthRows,
   ] = await Promise.all([
     execRows<{
       total: number;
@@ -197,6 +295,12 @@ export async function getAdminDashboardMetrics(): Promise<AdminDashboardMetrics>
         (SELECT COUNT(*)::int FROM telegram_links) AS telegram_links,
         (SELECT COUNT(*)::int FROM push_subscriptions) AS push_subscriptions,
         (SELECT COUNT(*)::int FROM user_ai_credentials) AS ai_credentials
+    `),
+    execRows<{ day: string; count: number }>(sql`
+      SELECT TO_CHAR(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, COUNT(*)::int AS count
+      FROM users
+      GROUP BY 1
+      ORDER BY 1 ASC
     `),
   ]).catch((err) => {
     dbOk = false;
@@ -287,6 +391,78 @@ export async function getAdminDashboardMetrics(): Promise<AdminDashboardMetrics>
     topRoutesRows = [];
   }
 
+  let userListItems: AdminUserListItem[] = [];
+  type RawUserListRow = {
+    id: string;
+    name: string;
+    email: string;
+    usage_profile: string;
+    onboarded: boolean;
+    created_at: unknown;
+    last_login_at: unknown;
+    transactions_count: number;
+    accounts_count: number;
+    has_open_finance: boolean;
+    has_telegram: boolean;
+  };
+  const mapUserListRow = (r: RawUserListRow): AdminUserListItem => ({
+    id: String(r.id),
+    name: String(r.name ?? ""),
+    email: String(r.email ?? ""),
+    usageProfile: String(r.usage_profile ?? "hibrido"),
+    onboarded: Boolean(r.onboarded),
+    createdAt: toIsoString(r.created_at) ?? new Date(0).toISOString(),
+    lastLoginAt: toIsoString(r.last_login_at),
+    transactionsCount: toInt(r.transactions_count),
+    accountsCount: toInt(r.accounts_count),
+    hasOpenFinance: Boolean(r.has_open_finance),
+    hasTelegram: Boolean(r.has_telegram),
+  });
+
+  try {
+    const rows = await execRows<RawUserListRow>(sql`
+      SELECT
+        u.id,
+        u.name,
+        u.email,
+        u.usage_profile,
+        (u.onboarded_at IS NOT NULL) AS onboarded,
+        u.created_at,
+        u.last_login_at,
+        (SELECT COUNT(*)::int FROM transactions t WHERE t.user_id = u.id) AS transactions_count,
+        (SELECT COUNT(*)::int FROM accounts a WHERE a.user_id = u.id) AS accounts_count,
+        EXISTS (SELECT 1 FROM open_finance_connections c WHERE c.user_id = u.id) AS has_open_finance,
+        EXISTS (SELECT 1 FROM telegram_links tl WHERE tl.user_id = u.id) AS has_telegram
+      FROM users u
+      ORDER BY u.created_at DESC
+      LIMIT 500
+    `);
+    userListItems = rows.map(mapUserListRow);
+  } catch {
+    try {
+      const fallbackRows = await execRows<RawUserListRow>(sql`
+        SELECT
+          u.id,
+          u.name,
+          u.email,
+          u.usage_profile,
+          (u.onboarded_at IS NOT NULL) AS onboarded,
+          u.created_at,
+          NULL::timestamptz AS last_login_at,
+          (SELECT COUNT(*)::int FROM transactions t WHERE t.user_id = u.id) AS transactions_count,
+          (SELECT COUNT(*)::int FROM accounts a WHERE a.user_id = u.id) AS accounts_count,
+          EXISTS (SELECT 1 FROM open_finance_connections c WHERE c.user_id = u.id) AS has_open_finance,
+          EXISTS (SELECT 1 FROM telegram_links tl WHERE tl.user_id = u.id) AS has_telegram
+        FROM users u
+        ORDER BY u.created_at DESC
+        LIMIT 500
+      `);
+      userListItems = fallbackRows.map(mapUserListRow);
+    } catch {
+      userListItems = [];
+    }
+  }
+
   const latencyMs = Math.max(1, Date.now() - startedAt);
   const u = userSummaryRows[0];
   const totalUsers = toInt(u?.total);
@@ -308,6 +484,12 @@ export async function getAdminDashboardMetrics(): Promise<AdminDashboardMetrics>
         count: toInt(r.count),
       })),
       dailyNew30d: fillDailyCounts(dailyNewUsersRows, 30),
+      growthTimeline: buildCumulativeUserGrowth(growthRows),
+    },
+    userList: {
+      items: userListItems,
+      limit: USER_LIST_LIMIT,
+      truncated: totalUsers > userListItems.length,
     },
     access: {
       today: accessToday,
