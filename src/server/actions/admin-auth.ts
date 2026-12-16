@@ -1,5 +1,6 @@
 "use server";
 
+import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import { eq } from "drizzle-orm";
 import { headers } from "next/headers";
@@ -75,6 +76,10 @@ async function getClientIp(): Promise<string> {
   return "127.0.0.1";
 }
 
+function hashClientIp(ip: string): string {
+  return crypto.createHash("sha256").update(ip, "utf8").digest("hex").slice(0, 16);
+}
+
 export async function adminLoginAction(
   _prev: AdminFormState,
   formData: FormData,
@@ -90,7 +95,8 @@ export async function adminLoginAction(
 
   const { username, password } = parsed.data;
   const userRateKey = `dashadmin:login:${username}`;
-  const ipRateKey = `dashadmin:login:ip:${await getClientIp()}`;
+  const ipHash = hashClientIp(await getClientIp());
+  const ipRateKey = `dashadmin:login:ip:${ipHash}`;
 
   const [userLimit, ipLimit] = await Promise.all([
     isSharedRateLimited(userRateKey, 5),

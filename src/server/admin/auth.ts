@@ -33,8 +33,21 @@ function validSecret(secret: string): boolean {
 }
 
 export function getAdminSigningSecret(): string | null {
-  const secret = process.env.ADMIN_AUTH_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
-  return secret && validSecret(secret) ? secret : null;
+  const adminSecret = process.env.ADMIN_AUTH_SECRET?.trim();
+  if (adminSecret && validSecret(adminSecret)) {
+    return adminSecret;
+  }
+
+  const authSecret = process.env.AUTH_SECRET?.trim();
+  if (authSecret && validSecret(authSecret)) {
+    // Deriva chave criptograficamente isolada para nunca reutilizar AUTH_SECRET cru.
+    return crypto
+      .createHmac("sha256", authSecret)
+      .update("mutano:dashadmin:session-key:v1")
+      .digest("hex");
+  }
+
+  return null;
 }
 
 export function timingSafeEqualStrings(a: string, b: string): boolean {

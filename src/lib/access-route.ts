@@ -1,22 +1,33 @@
-const MAX_ROUTE_LENGTH = 64;
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const NUMERIC_RE = /^\d+$/;
-const LONG_ID_RE = /^[A-Za-z0-9_-]{16,}$/;
-const MIXED_ID_RE = /^(?=.*\d)(?=.*[a-zA-Z])[A-Za-z0-9_-]{10,}$/;
 const STATIC_EXT_RE = /\.[a-z0-9]{1,8}$/i;
 
-function isDynamicSegment(segment: string): boolean {
-  return (
-    UUID_RE.test(segment) ||
-    NUMERIC_RE.test(segment) ||
-    LONG_ID_RE.test(segment) ||
-    MIXED_ID_RE.test(segment)
-  );
-}
+export const ALLOWED_ACCESS_ROUTES = new Set<string>([
+  "/",
+  "/cadastro",
+  "/login",
+  "/onboarding",
+  "/sessao-invalida",
+  "/painel",
+  "/lancamentos",
+  "/contas",
+  "/contas-a-pagar",
+  "/contas-a-pagar/grupos",
+  "/contas-a-pagar/grupos/:id",
+  "/orcamento",
+  "/metas",
+  "/dividas",
+  "/projecoes",
+  "/recorrentes",
+  "/importar",
+  "/insights",
+  "/notificacoes",
+  "/configuracoes",
+  "/configuracoes/integracao",
+  "/usuario",
+]);
 
 /**
- * Normaliza e sanitiza um pathname para telemetria agregada sem PII.
- * Retorna `null` para rotas administrativas, APIs, internos do Next ou arquivos estáticos.
+ * Normaliza e valida um pathname contra a allowlist estrita de rotas reais do app.
+ * Retorna `null` para rotas administrativas, APIs, arquivos estáticos, 404s ou scanners.
  */
 export function normalizeAccessRoute(rawPathname: string): string | null {
   if (typeof rawPathname !== "string") return null;
@@ -49,9 +60,17 @@ export function normalizeAccessRoute(rawPathname: string): string | null {
 
   if (segments.length === 0) return "/";
 
-  const normalizedSegments = segments.map((seg) => (isDynamicSegment(seg) ? ":id" : seg.toLowerCase()));
-  const result = `/${normalizedSegments.join("/")}`;
+  const lowerSegments = segments.map((seg) => seg.toLowerCase());
+  // Rota dinâmica real: /contas-a-pagar/grupos/[groupId]
+  if (
+    lowerSegments.length === 3 &&
+    lowerSegments[0] === "contas-a-pagar" &&
+    lowerSegments[1] === "grupos" &&
+    segments[2]
+  ) {
+    return "/contas-a-pagar/grupos/:id";
+  }
 
-  if (result.length <= MAX_ROUTE_LENGTH) return result;
-  return result.slice(0, MAX_ROUTE_LENGTH);
+  const candidate = `/${lowerSegments.join("/")}`;
+  return ALLOWED_ACCESS_ROUTES.has(candidate) ? candidate : null;
 }

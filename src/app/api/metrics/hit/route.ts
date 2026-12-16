@@ -3,7 +3,7 @@ import { z } from "zod";
 import { db } from "@/db";
 import { siteAccessDaily } from "@/db/schema";
 import { normalizeAccessRoute } from "@/lib/access-route";
-import { checkSharedRateLimit } from "@/server/rate-limit";
+import { checkRateLimit } from "@/lib/rate-limit";
 
 const hitSchema = z.object({
   path: z.string().min(1).max(256),
@@ -70,7 +70,7 @@ export async function POST(request: Request): Promise<Response> {
     }
 
     const ip = extractIp(request);
-    const limit = await checkSharedRateLimit(`metrics:hit:${ip}`, 120, 60_000);
+    const limit = checkRateLimit(`metrics:hit:${ip}`, 120, Date.now(), 60_000);
     if (!limit.allowed) {
       return new Response(null, { status: 204 });
     }

@@ -16,7 +16,9 @@ const mocks = vi.hoisted(() => ({
     active: boolean;
   }>,
   updatedValues: [] as Array<Record<string, unknown>>,
-  isRateLimited: vi.fn(async () => ({ allowed: true })),
+  isRateLimited: vi.fn<
+    (key: string, max: number) => Promise<{ allowed: boolean; retryAfterSeconds?: number }>
+  >(async () => ({ allowed: true })),
   recordFailure: vi.fn(async () => {}),
   clearFailures: vi.fn(async () => {}),
 }));
@@ -62,6 +64,7 @@ vi.mock("@/db", () => ({
 import {
   createAdminSessionToken,
   getAdminSession,
+  getAdminSigningSecret,
   requireAdminSession,
   timingSafeEqualStrings,
   verifyAdminSessionToken,
@@ -249,5 +252,46 @@ describe("admin auth", () => {
       "",
       expect.objectContaining({ path: "/dashadmin", maxAge: 0 }),
     );
+  });
+
+  it("isola criptograficamente a chave derivada de AUTH_SECRET e rejeita token assinado com AUTH_SECRET cru", async () => {
+    const rawAuthSecret = "z9y8x7w6v5u4t3s2r1q0p9o8n7m6l5k4j3i2";
+    delete process.env.ADMIN_AUTH_SECRET;
+    process.env.AUTH_SECRET = rawAuthSecret;
+
+    const derived = getAdminSigningSecret();
+    expect(derived).not.toBeNull();
+    expect(derived).not.toBe(rawAuthSecret);
+
+    const tokenSignedWithRawAuthSecret = createAdminSessionToken("adm_1", {
+      secret: rawAuthSecret,
+      sessionVersion: 1,
+    });
+    expect(verifyAdminSessionToken(tokenSignedWithRawAuthSecret, derived!)).toBeNull();
+
+    mocks.cookieGet.mockReturnValue({ value: tokenSignedWithRawAuthSecret });
+    mocks.adminRows = [
+      {
+        id: "adm_1",
+        username: "admin",
+        passwordHash: "hash",
+        mustChangePassword: false,
+        sessionVersion: 1,
+        active: true,
+      },
+    ];
+    expect(await getAdminSession()).toBeNull();
+  });
+
+  it("usa hash SHA-256 curto do IP na chave de rate-limit de login", async () => {
+    const fd = new FormData();
+    fd.set("username", "admin");
+    fd.set("password", "errada");
+    await adminLoginAction({}, fd);
+
+    const calls = mocks.isRateLimited.mock.calls.map((c) => String(c[0]));
+    const ipKey = calls.find((k) => k.startsWith("dashadmin:login:ip:"));
+    expect(ipKey).toMatch(/^dashadmin:login:ip:[0-9a-f]{16}$/);
+    expect(ipKey).not.toContain("198.51.100.10");
   });
 });
