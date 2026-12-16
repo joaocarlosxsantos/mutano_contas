@@ -3,8 +3,10 @@ import { db } from "@/db";
 import { users } from "@/db/schema";
 
 export const LAST_ACCESS_THROTTLE_MS = 15 * 60_000;
+export const LAST_ACCESS_ERROR_COOLDOWN_MS = 60_000;
 export const MAX_CACHE_ENTRIES = 5_000;
 
+/** Mapa `userId -> timestamp (ms) até o qual novas atualizações ficam bloqueadas`. */
 const lastAccessCache = new Map<string, number>();
 
 export interface TouchUserAccessOptions {
@@ -28,8 +30,8 @@ export function shouldTouchUserAccess(
     return false;
   }
 
-  const cached = lastAccessCache.get(userId);
-  if (cached !== undefined && nowMs - cached < LAST_ACCESS_THROTTLE_MS) {
+  const blockedUntil = lastAccessCache.get(userId);
+  if (blockedUntil !== undefined && nowMs < blockedUntil) {
     return false;
   }
 
@@ -50,13 +52,14 @@ export async function touchUserLastAccess(
     return false;
   }
 
+  const throttleUntil = nowMs + LAST_ACCESS_THROTTLE_MS;
   if (lastAccessCache.has(userId)) {
     lastAccessCache.delete(userId);
   } else if (lastAccessCache.size >= MAX_CACHE_ENTRIES) {
     const oldestKey = lastAccessCache.keys().next().value;
     if (oldestKey !== undefined) lastAccessCache.delete(oldestKey);
   }
-  lastAccessCache.set(userId, nowMs);
+  lastAccessCache.set(userId, throttleUntil);
 
   try {
     const cutoff = new Date(nowMs - LAST_ACCESS_THROTTLE_MS);
@@ -71,8 +74,8 @@ export async function touchUserLastAccess(
       );
     return true;
   } catch {
-    if (lastAccessCache.get(userId) === nowMs) {
-      lastAccessCache.delete(userId);
+    if (lastAccessCache.get(userId) === throttleUntil) {
+      lastAccessCache.set(userId, nowMs + LAST_ACCESS_ERROR_COOLDOWN_MS);
     }
     return false;
   }

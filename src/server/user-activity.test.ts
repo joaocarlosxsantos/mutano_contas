@@ -14,6 +14,7 @@ vi.mock("@/db", () => ({
 }));
 
 import {
+  LAST_ACCESS_ERROR_COOLDOWN_MS,
   LAST_ACCESS_THROTTLE_MS,
   MAX_CACHE_ENTRIES,
   resetLastAccessCacheForTests,
@@ -88,16 +89,24 @@ describe("user-activity (last_login_at throttle)", () => {
     expect(shouldTouchUserAccess("user-1", { nowMs: t0 + 2_000 })).toBe(false);
   });
 
-  it("nunca propaga erro quando o banco falha e limpa o cache para tentar depois", async () => {
+  it("nunca propaga erro quando o banco falha e aplica cooldown de 60s antes de tentar novamente", async () => {
     const t0 = 1_700_000_000_000;
     mocks.where.mockRejectedValueOnce(new Error("connection lost"));
 
     await expect(touchUserLastAccess("u-err", { nowMs: t0 })).resolves.toBe(false);
     expect(mocks.update).toHaveBeenCalledTimes(1);
 
-    // Como removeu do cache na falha, a próxima tentativa dentro da janela volta a tentar
+    // Dentro de 60s após o erro: cooldown negativo pula novas tentativas
+    await expect(
+      touchUserLastAccess("u-err", { nowMs: t0 + LAST_ACCESS_ERROR_COOLDOWN_MS - 1 }),
+    ).resolves.toBe(false);
+    expect(mocks.update).toHaveBeenCalledTimes(1);
+
+    // Após 60s: volta a tentar
     mocks.where.mockResolvedValueOnce(undefined);
-    await expect(touchUserLastAccess("u-err", { nowMs: t0 + 5_000 })).resolves.toBe(true);
+    await expect(
+      touchUserLastAccess("u-err", { nowMs: t0 + LAST_ACCESS_ERROR_COOLDOWN_MS }),
+    ).resolves.toBe(true);
     expect(mocks.update).toHaveBeenCalledTimes(2);
   });
 
