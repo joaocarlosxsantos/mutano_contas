@@ -4,18 +4,16 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import {
-  MEU_PLUGGY_URL,
   PluggyCredentialsGuide,
-  PLUGGY_DASHBOARD_URL,
+  PLUGGY_PASSPORT_URL,
   PLUGGY_SECURITY_NOTICE,
 } from "./pluggy-guide";
 
 describe("PluggyCredentialsGuide", () => {
-  it("links to the official Dashboard and Meu Pluggy in separate, safe tabs", () => {
-    expect(PLUGGY_DASHBOARD_URL).toBe("https://dashboard.pluggy.ai");
-    expect(MEU_PLUGGY_URL).toBe("https://meu.pluggy.ai");
+  it("links to the official Pluggy Passport access page in separate, safe tabs", () => {
+    expect(PLUGGY_PASSPORT_URL).toBe("https://passport.pluggy.ai/acesso-api");
     const html = renderToStaticMarkup(createElement(PluggyCredentialsGuide));
-    expect(html).toContain('href="https://dashboard.pluggy.ai"');
+    expect(html).toContain('href="https://passport.pluggy.ai/acesso-api"');
     expect(html).toContain('target="_blank"');
     expect(html).toContain('rel="noopener noreferrer"');
   });
@@ -27,7 +25,7 @@ describe("PluggyCredentialsGuide", () => {
     expect(html).not.toContain("Client Secret aparece na geração");
   });
 
-  it("renders the six-step autodidactic guide with video slot, preload metadata, and transcript", () => {
+  it("renders the six-step autodidactic guide with video slot, device switcher, preload metadata, and transcript", () => {
     const html = renderToStaticMarkup(createElement(PluggyCredentialsGuide));
     expect(html).toContain("Assistente de configuração Pluggy");
     expect(html).toContain("O que fazer:");
@@ -35,33 +33,47 @@ describe("PluggyCredentialsGuide", () => {
     expect(html).toContain("Por que isso importa:");
     expect(html).toContain("Client ID e Client Secret");
     expect(html).toContain('aria-valuemax="6"');
-    expect(html).toContain("Meus próprios dados via Meu Pluggy");
+    expect(html).toContain("Meus próprios dados via Pluggy Passport");
     expect(html).toContain("/onboarding/v1-caminho-pluggy.mp4");
+    expect(html).toContain("Versão computador");
+    expect(html).toContain("Versão celular");
     expect(html).toContain('preload="metadata"');
     expect(html).toContain("<details");
     expect(html).toContain("Ver resumo e transcrição do vídeo");
   });
 
-  it("includes all six step videos, layperson terms, and no internal placeholder notes", () => {
+  it("includes all six desktop and mobile step videos, Pluggy Passport flow, and no legacy URLs or internal notes", () => {
     const source = readFileSync(
       resolve(process.cwd(), "src/app/(app)/configuracoes/integracao/pluggy-guide.tsx"),
       "utf8",
     );
     for (const videoPath of [
       "/onboarding/v1-caminho-pluggy.mp4",
-      "/onboarding/v2-meu-pluggy.mp4",
-      "/onboarding/v3-aplicacao-chaves.mp4",
+      "/onboarding/v1-caminho-pluggy-mobile.mp4",
+      "/onboarding/v2-passport-banco.mp4",
+      "/onboarding/v2-passport-banco-mobile.mp4",
+      "/onboarding/v3-passport-chaves.mp4",
+      "/onboarding/v3-passport-chaves-mobile.mp4",
       "/onboarding/v4-colar-validar.mp4",
-      "/onboarding/v5-widget-conectar.mp4",
+      "/onboarding/v4-colar-validar-mobile.mp4",
+      "/onboarding/v5-conectar-itemid.mp4",
+      "/onboarding/v5-conectar-itemid-mobile.mp4",
       "/onboarding/v6-sincronizar.mp4",
+      "/onboarding/v6-sincronizar-mobile.mp4",
     ]) {
       expect(source).toContain(videoPath);
     }
-    expect(source).toContain("Meu Pluggy");
-    expect(source).toContain("janela de autorização do banco");
+    expect(source).toContain("https://passport.pluggy.ai/acesso-api");
+    expect(source).toContain("Pluggy Passport");
+    expect(source).toContain("itemId");
+    expect(source).toContain("Vincular itemId");
+    expect(source).toContain("Conectar conta");
+    expect(source).toContain("Contas vinculadas");
+    expect(source).toContain("Salvar vínculo");
+    expect(source).toContain("Sincronizar agora");
     expect(source).toContain("Chaves não autorizadas");
-    expect(source).toContain("ambiente de teste");
-    expect(source).toContain("Vincule as contas");
+    expect(source).not.toContain("meu.pluggy.ai");
+    expect(source).not.toContain("dashboard.pluggy.ai");
     expect(source).not.toContain("responsável pelo produto");
     expect(source).not.toContain("CLIENT_KEYS_UNAUTHORIZED");
     expect(source).not.toContain("Sandbox");
