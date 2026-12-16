@@ -357,5 +357,43 @@ describe("Open Finance F14: Credenciais Pluggy por usuário (TDD)", () => {
       expect(res.error).toBe("Item não autorizado para este usuário.");
       expect(mocks.insertedConnections).toHaveLength(0);
     });
+
+    it("aceita item do Meu Pluggy/Passport sem clientUserId quando as credenciais do usuário leem o item", async () => {
+      mocks.dbCredentials = [{
+        userId: "user-owner-1",
+        clientIdEnvelope: encryptSecret("my-client", "user-owner-1", "clientId"),
+        clientSecretEnvelope: encryptSecret("my-secret", "user-owner-1", "clientSecret"),
+        updatedAt: new Date(),
+      }];
+      mocks.dbConnections = [];
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+        if (url.endsWith("/auth")) return new Response(JSON.stringify({ apiKey: "temp-api-key" }), { status: 200 });
+        if (url.includes("/items/")) return new Response(JSON.stringify({ id: "item-passport", clientUserId: null, status: "UPDATED" }), { status: 200 });
+        return new Response("Not found", { status: 404 });
+      }));
+
+      const res = await connectPluggyItem({ itemId: "item-passport" });
+      expect(res.error).not.toBe("Item não autorizado para este usuário.");
+      expect(mocks.insertedConnections).toHaveLength(1);
+    });
+
+    it("rejeita item sem clientUserId já vinculado a outro usuário do Mutano", async () => {
+      mocks.dbCredentials = [{
+        userId: "user-owner-1",
+        clientIdEnvelope: encryptSecret("my-client", "user-owner-1", "clientId"),
+        clientSecretEnvelope: encryptSecret("my-secret", "user-owner-1", "clientSecret"),
+        updatedAt: new Date(),
+      }];
+      mocks.dbConnections = [{ userId: "user-other-2" }];
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+        if (url.endsWith("/auth")) return new Response(JSON.stringify({ apiKey: "temp-api-key" }), { status: 200 });
+        if (url.includes("/items/")) return new Response(JSON.stringify({ id: "item-shared", clientUserId: null, status: "UPDATED" }), { status: 200 });
+        return new Response("Not found", { status: 404 });
+      }));
+
+      const res = await connectPluggyItem({ itemId: "item-shared" });
+      expect(res.error).toBe("Item não autorizado para este usuário.");
+      expect(mocks.insertedConnections).toHaveLength(0);
+    });
   });
 });

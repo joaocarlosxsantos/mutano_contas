@@ -13,7 +13,7 @@ vi.mock("@/db", async () => {
   const insert = () => ({ values: (values: Record<string, unknown>) => { mocks.writes.push(values); return { onConflictDoUpdate: async () => undefined }; } });
   const update = () => ({ set: (values: Record<string, unknown>) => { mocks.writes.push(values); return { where: async () => undefined }; } });
   return { db: { insert,
-    select: () => ({ from: (table: unknown) => ({ where: () => ({ limit: async () => table === schema.openFinanceCredentials ? mocks.stored : table === schema.accounts ? mocks.localAccount : [{ id: "c0000000000000000000000001", itemIdEnvelope: mocks.connectionEnvelope }] }) }) }),
+    select: () => ({ from: (table: unknown) => ({ where: () => ({ limit: async () => table === schema.openFinanceCredentials ? mocks.stored : table === schema.accounts ? mocks.localAccount : [{ id: "c0000000000000000000000001", userId: "owner", itemIdEnvelope: mocks.connectionEnvelope }] }) }) }),
     transaction: async (fn: (tx: unknown) => Promise<unknown>) => fn({ insert, update }),
   } };
 });
@@ -61,7 +61,8 @@ describe("Onboarding Pluggy sem Demo e sem vazamento", () => {
     expect((await saveOpenFinanceCredentials({ ...credentials, clientSecret })).error).toBeTruthy();
     expect(mocks.authenticate).not.toHaveBeenCalled(); expect(mocks.writes).toHaveLength(0);
   });
-  it.each([null, "other-owner"])("widget e caminho legado rejeitam item sem dono compatível: %s", async clientUserId => {
+  it("widget e caminho legado rejeitam item de outro dono", async () => {
+    const clientUserId = "other-owner";
     mocks.item.mockResolvedValue({ clientUserId, status: "UPDATED" });
     expect((await connectPluggyItem({ itemId: "demo-or-foreign-item" })).error).toBeTruthy();
     expect((await saveOpenFinanceSetup({ ...credentials, itemId: "demo-or-foreign-item", importFromDate: "2026-01-01" })).error).toBeTruthy();

@@ -86,6 +86,7 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
   const [remote, setRemote] = useState<Remote[]>([]);
   const [remoteSelection, setRemoteSelection] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
+  const [pastedItemId, setPastedItemId] = useState("");
   const [syncSummary, setSyncSummary] = useState<{
     status: string;
     imported: number;
@@ -146,6 +147,22 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
       script.onerror = () => reject(new Error(translatePlanning(locale, "Falha ao carregar o widget do Pluggy Connect. Verifique sua conexão ou se algum bloqueador de scripts está ativo.")));
       document.body.appendChild(script);
     });
+  }
+
+  async function handleLinkPastedItem() {
+    const itemId = pastedItemId.trim();
+    if (!itemId) return setMessage(translatePlanning(locale, "Cole um itemId antes de vincular."));
+    setBusy(true);
+    setMessage("");
+    const connectRes = await connectPluggyItem({ itemId });
+    setBusy(false);
+    if (connectRes.error) {
+      setMessage(connectRes.error);
+    } else {
+      setPastedItemId("");
+      setMessage(translatePlanning(locale, "Conexão autorizada. Sincronize agora e confira o resultado por conta para confirmar a leitura dos dados."));
+      router.refresh();
+    }
   }
 
   async function handleOpenConnect() {
@@ -631,6 +648,35 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                   <Plus className="size-4" />
                   {busy ? translatePlanning(locale, "Abrindo Pluggy Connect...") : translatePlanning(locale, "Conectar conta")}
                 </Button>
+              </div>
+
+              {/* Caminho Passport / Meu Pluggy: vincular pelo itemId copiado do painel Pluggy */}
+              <div className="mx-auto max-w-md space-y-2 border-t border-[var(--line)] pt-5 text-left">
+                <label htmlFor="passport-item-id" className="block text-sm font-medium text-[var(--text)]">
+                  {translatePlanning(locale, "Ou vincule pelo itemId do Passport / Meu Pluggy")}
+                </label>
+                <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+                  {translatePlanning(locale, "Cole o itemId copiado no painel do Pluggy (passport.pluggy.ai ou Dashboard Demo). Ele vincula a conexão à sua conta sem abrir o widget.")}
+                </p>
+                <div className="flex flex-col gap-2 sm:flex-row">
+                  <Input
+                    id="passport-item-id"
+                    value={pastedItemId}
+                    onChange={(e) => setPastedItemId(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    className="min-h-11 flex-1 font-mono text-xs"
+                  />
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={() => void handleLinkPastedItem()}
+                    disabled={busy || !pastedItemId.trim()}
+                    className="min-h-11 px-5"
+                  >
+                    {translatePlanning(locale, "Vincular itemId")}
+                  </Button>
+                </div>
               </div>
             </section>
           )}

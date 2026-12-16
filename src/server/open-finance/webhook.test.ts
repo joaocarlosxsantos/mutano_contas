@@ -3,13 +3,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 const mocks = vi.hoisted(() => ({ sync: vi.fn(), findConnection: vi.fn(), dispatch: vi.fn(), owner: vi.fn().mockResolvedValue([]), select: vi.fn(), where: vi.fn(), decrypt: vi.fn(), update: vi.fn(), repair: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/db", () => ({ db: { select: (...args: unknown[]) => {
   mocks.select(...args);
-  return { from: () => ({ where: (predicate: unknown) => { mocks.where(predicate); return { limit: mocks.owner }; } }) };
+  return { from: () => ({ where: (predicate: unknown) => { mocks.where(predicate); return { limit: mocks.owner }; }, limit: mocks.owner }) };
 }, update: (...args: unknown[]) => { mocks.update(...args); return { set: (values: unknown) => ({ where: (predicate: unknown) => mocks.repair(values, predicate) }) }; } } }));
 vi.mock("./crypto", () => ({ decryptSecret: mocks.decrypt, secretFingerprint: (value: string) => `hash:${value}` }));
 vi.mock("./sync", () => ({ syncOpenFinanceForUser: mocks.sync }));
 vi.mock("@/server/notifications/dispatcher", () => ({ notificationDispatcher: { dispatch: mocks.dispatch } }));
 
-import { handlePluggyWebhook } from "./webhook";
+import { handlePluggyWebhook, pickOpenFinanceConnection } from "./webhook";
 
 const secret = "pluggy-secret";
 const scheduled: Array<() => Promise<void>> = [];
@@ -276,7 +276,7 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
     mocks.owner.mockResolvedValueOnce([candidate]);
     expect((await handlePluggyWebhook(request(updated("hash-ok", "private-item")), secret, fallbackDeps)).status).toBe(202);
     expect(mocks.owner).toHaveBeenCalledTimes(1);
-    expect(mocks.owner).toHaveBeenCalledWith(1);
+    expect(mocks.owner).toHaveBeenCalledWith(10);
     expect(mocks.decrypt).not.toHaveBeenCalled();
     expect(mocks.update).not.toHaveBeenCalled();
   });
@@ -290,7 +290,7 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
       const body = { event: "item/updated", eventId: `fallback-${failRepair}`, itemId: "private-item" };
       expect((await handlePluggyWebhook(request(body), secret, fallbackDeps)).status).toBe(202);
       expect(mocks.owner).toHaveBeenNthCalledWith(2, 50);
-      expect(mocks.where.mock.calls[1][0]).toBeUndefined();
+      expect(mocks.where).toHaveBeenCalledTimes(1);
       expect(mocks.decrypt).toHaveBeenCalledWith(candidate.itemIdEnvelope, candidate.userId, "itemId");
       expect(mocks.repair).toHaveBeenCalledWith({ itemIdHash: "hash:private-item" }, expect.anything());
       const { PgDialect } = await import("drizzle-orm/pg-core");
@@ -300,13 +300,21 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
       for (const value of [candidate.id, candidate.userId, candidate.itemIdEnvelope, "private-item", "hash:private-item", "private-repair-error"]) expect(logs).not.toContain(value);
     } finally { log.mockRestore(); warn.mockRestore(); }
   });
-  it("ignora envelope invalido e compara os seguintes, filtrando por usuario", async () => {
+  it("ignora envelope invalido e compara os seguintes sem filtrar por usuario", async () => {
     mocks.owner.mockResolvedValueOnce([]).mockResolvedValueOnce([{ ...candidate, itemIdEnvelope: "invalid" }, candidate]);
     mocks.decrypt.mockImplementationOnce(() => { throw new Error("invalid-envelope-secret"); }).mockReturnValueOnce("private-item");
-    expect((await handlePluggyWebhook(request(updated("invalid-then-match", "private-item", candidate.userId)), secret, fallbackDeps)).status).toBe(202);
+    expect((await handlePluggyWebhook(request(updated("invalid-then-match", "private-item", "foreign-owner")), secret, fallbackDeps)).status).toBe(202);
     expect(mocks.decrypt).toHaveBeenCalledTimes(2);
-    const { PgDialect } = await import("drizzle-orm/pg-core");
-    expect(new PgDialect().sqlToQuery(mocks.where.mock.calls[1][0]).params).toEqual([candidate.userId]);
+    expect(mocks.where).toHaveBeenCalledTimes(1);
+  });
+  it("clientUserId estrangeiro não impede achar o dono único pelo envelope", () => {
+    expect(pickOpenFinanceConnection([{ userId: "owner" }], "foreign")).toEqual({ userId: "owner" });
+    expect(pickOpenFinanceConnection([{ userId: "owner" }], null)).toEqual({ userId: "owner" });
+  });
+  it("sem desempate com dois donos devolve null (não escolhe ao acaso)", () => {
+    expect(pickOpenFinanceConnection([{ userId: "a" }, { userId: "b" }], null)).toBeNull();
+    expect(pickOpenFinanceConnection([{ userId: "a" }, { userId: "b" }], "foreign")).toBeNull();
+    expect(pickOpenFinanceConnection([{ userId: "a" }, { userId: "b" }], "b")).toEqual({ userId: "b" });
   });
   it("sem correspondencia mantem item_unknown sem vazar envelope ou ids", async () => {
     const log = vi.spyOn(console, "info").mockImplementation(() => {});

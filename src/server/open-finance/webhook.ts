@@ -86,23 +86,31 @@ async function boundedBody(request: Request) {
   }
 }
 
+/**
+ * Escolhe a conexão do evento. clientUserId ausente ou de outro usuário não bloqueia:
+ * só desempata quando ele aponta uma conexão. Sem desempate e com mais de um dono → null.
+ */
+export function pickOpenFinanceConnection<T extends { userId: string }>(rows: T[], clientUserId: string | null): T | null {
+  const byClient = clientUserId ? rows.filter((row) => row.userId === clientUserId) : [];
+  if (byClient.length === 1) return byClient[0] ?? null;
+  if (rows.length === 1) return rows[0] ?? null;
+  return null;
+}
+
 const dependencies: PluggyWebhookDependencies = {
   async findConnection(itemId, clientUserId) {
     const itemIdHash = secretFingerprint(itemId);
-    const [row] = await db
+    const rows = await db
       .select({ id: openFinanceConnections.id, userId: openFinanceConnections.userId })
       .from(openFinanceConnections)
-      .where(and(
-        eq(openFinanceConnections.itemIdHash, itemIdHash),
-        clientUserId ? eq(openFinanceConnections.userId, clientUserId) : undefined,
-      ))
-      .limit(1);
-    if (row) return row;
+      .where(eq(openFinanceConnections.itemIdHash, itemIdHash))
+      .limit(10);
+    if (rows.length > 0) return pickOpenFinanceConnection(rows, clientUserId);
     const candidates = await db.select({ id: openFinanceConnections.id, userId: openFinanceConnections.userId, itemIdEnvelope: openFinanceConnections.itemIdEnvelope })
       .from(openFinanceConnections)
-      .where(clientUserId ? eq(openFinanceConnections.userId, clientUserId) : undefined)
       .limit(50);
     const expected = Buffer.from(itemId);
+    const matches: Array<{ id: string; userId: string }> = [];
     for (const candidate of candidates) {
       let actual: Buffer;
       try {
@@ -111,17 +119,19 @@ const dependencies: PluggyWebhookDependencies = {
         continue;
       }
       if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) continue;
-      try {
-        await db.update(openFinanceConnections).set({ itemIdHash }).where(and(
-          eq(openFinanceConnections.id, candidate.id), eq(openFinanceConnections.userId, candidate.userId),
-        ));
-      } catch {
-        console.warn("[pluggy-webhook]", { status: "item_hash_repair_failed" });
-      }
-      console.info("[pluggy-webhook]", { status: "item_matched_by_envelope" });
-      return { id: candidate.id, userId: candidate.userId };
+      matches.push({ id: candidate.id, userId: candidate.userId });
     }
-    return null;
+    const picked = pickOpenFinanceConnection(matches, clientUserId);
+    if (!picked) return null;
+    try {
+      await db.update(openFinanceConnections).set({ itemIdHash }).where(and(
+        eq(openFinanceConnections.id, picked.id), eq(openFinanceConnections.userId, picked.userId),
+      ));
+    } catch {
+      console.warn("[pluggy-webhook]", { status: "item_hash_repair_failed" });
+    }
+    console.info("[pluggy-webhook]", { status: "item_matched_by_envelope" });
+    return picked;
   },
   wait: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
   schedule(task) {

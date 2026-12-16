@@ -3,7 +3,7 @@
 import type { Locale } from "@/lib/i18n/config";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { revalidatePath } from "next/cache";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, openFinanceConnections, openFinanceCredentials, openFinanceDeleted, openFinanceInvoices, transactions } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
@@ -211,6 +211,21 @@ export async function getPluggyConnectToken() {
   }
 }
 
+/**
+ * Itens criados pelo Meu Pluggy/Passport chegam sem clientUserId. Eles são lidos com as
+ * credenciais do próprio usuário (resolvePluggyApiKey), então a Pluggy já provou a posse.
+ * Bloqueia: clientUserId de outro usuário do Mutano, e o mesmo itemId já vinculado a outro usuário.
+ */
+async function canLinkPluggyItem(item: { clientUserId?: string | null }, itemId: string, userId: string) {
+  if (item.clientUserId && item.clientUserId !== userId) return false;
+  const [other] = await db
+    .select({ userId: openFinanceConnections.userId })
+    .from(openFinanceConnections)
+    .where(and(eq(openFinanceConnections.itemIdHash, secretFingerprint(itemId)), ne(openFinanceConnections.userId, userId)))
+    .limit(1);
+  return !other || other.userId === userId;
+}
+
 export async function connectPluggyItem(input: unknown) {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
@@ -230,7 +245,7 @@ export async function connectPluggyItem(input: unknown) {
 
     // Validação de Segurança Crucial (Anti-IDOR):
     const item = await getPluggyItem(apiKey, itemId);
-    if (!item.clientUserId || item.clientUserId !== userId) {
+    if (!(await canLinkPluggyItem(item, itemId, userId))) {
       return { error: translateServer(locale, "Item não autorizado para este usuário.") };
     }
 
@@ -300,7 +315,7 @@ export async function saveOpenFinanceSetup(input: unknown) {
     if (!clientId || !clientSecret) return { error: translateServer(locale, "Informe clientId e clientSecret para a primeira conexão.") };
     const apiKey = await authenticatePluggy(clientId, clientSecret);
     const item = await getPluggyItem(apiKey, data.itemId);
-    if (!item.clientUserId || item.clientUserId !== userId) return { error: translateServer(locale, "Item não autorizado para este usuário. Use o widget do Mutano; importação do Demo não está disponível.") };
+    if (!(await canLinkPluggyItem(item, data.itemId, userId))) return { error: translateServer(locale, "Item não autorizado para este usuário.") };
     await getPluggyAccounts(apiKey, data.itemId);
     const itemIdHash = secretFingerprint(data.itemId);
     await db.transaction(async (tx) => {
