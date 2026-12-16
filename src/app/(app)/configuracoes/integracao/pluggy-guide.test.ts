@@ -37,7 +37,7 @@ describe("PluggyCredentialsGuide", () => {
     expect(html).toContain("Client ID e Client Secret");
     expect(html).toContain('aria-valuemax="6"');
     expect(html).toContain("Meus próprios dados via Pluggy Passport");
-    expect(html).toContain("/onboarding/v1-caminho-pluggy.mp4");
+    expect(html).toContain("/onboarding/v1-caminho-pluggy.mp4?v=2");
     expect(html).toContain("Versão computador");
     expect(html).toContain("Versão celular");
     expect(html).toContain('preload="metadata"');
@@ -51,18 +51,18 @@ describe("PluggyCredentialsGuide", () => {
       "utf8",
     );
     for (const videoPath of [
-      "/onboarding/v1-caminho-pluggy.mp4",
-      "/onboarding/v1-caminho-pluggy-mobile.mp4",
-      "/onboarding/v2-passport-banco.mp4",
-      "/onboarding/v2-passport-banco-mobile.mp4",
-      "/onboarding/v3-passport-chaves.mp4",
-      "/onboarding/v3-passport-chaves-mobile.mp4",
-      "/onboarding/v4-colar-validar.mp4",
-      "/onboarding/v4-colar-validar-mobile.mp4",
-      "/onboarding/v5-conectar-itemid.mp4",
-      "/onboarding/v5-conectar-itemid-mobile.mp4",
-      "/onboarding/v6-sincronizar.mp4",
-      "/onboarding/v6-sincronizar-mobile.mp4",
+      "/onboarding/v1-caminho-pluggy.mp4?v=2",
+      "/onboarding/v1-caminho-pluggy-mobile.mp4?v=2",
+      "/onboarding/v2-passport-banco.mp4?v=2",
+      "/onboarding/v2-passport-banco-mobile.mp4?v=2",
+      "/onboarding/v3-passport-chaves.mp4?v=2",
+      "/onboarding/v3-passport-chaves-mobile.mp4?v=2",
+      "/onboarding/v4-colar-validar.mp4?v=2",
+      "/onboarding/v4-colar-validar-mobile.mp4?v=2",
+      "/onboarding/v5-conectar-itemid.mp4?v=2",
+      "/onboarding/v5-conectar-itemid-mobile.mp4?v=2",
+      "/onboarding/v6-sincronizar.mp4?v=2",
+      "/onboarding/v6-sincronizar-mobile.mp4?v=2",
     ]) {
       expect(source).toContain(videoPath);
     }

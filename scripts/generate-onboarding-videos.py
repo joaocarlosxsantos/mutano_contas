@@ -10,6 +10,7 @@ Uso:
 
 from __future__ import annotations
 
+import argparse
 import asyncio
 import json
 import os
@@ -129,6 +130,25 @@ STEPS = [
             (0.30, "selecione a conta correspondente no Mutano Contas,"),
             (0.58, 'clique em "Salvar vínculo" e depois em "Sincronizar agora"'),
             (0.82, "para conferir o status."),
+        ],
+    },
+    {
+        "id": "v-apple-pay",
+        "desktop_file": "v-apple-pay.mp4",
+        "mobile_file": "v-apple-pay-mobile.mp4",
+        "title": "Automação Apple Pay no iPhone Atalhos",
+        "narration": (
+            "Para registrar compras do Apple Pay automaticamente, acesse Configurações, "
+            "Conexões no Mutano Contas, gere seu token externo mascarado e copie o valor. "
+            "Em seguida, abra o app Atalhos no iPhone, toque em Automação, selecione "
+            "Transação da Carteira e escolha um ou mais cartões de crédito. "
+            "Por fim, vincule ao atalho do Mutano Contas, cole o token e ative Executar imediatamente."
+        ),
+        "cues": [
+            (0.00, "Em Configurações > Conexões, gere e copie seu token externo mascarado."),
+            (0.28, "No app Atalhos do iPhone, toque em Automação > + > Transação."),
+            (0.54, "Escolha um ou mais cartões de crédito e toque em Seguinte."),
+            (0.76, "Vincule ao atalho Mutano Contas, cole o token e ative Executar imediatamente."),
         ],
     },
 ]
@@ -812,6 +832,166 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
         });
         """
 
+    elif step_id == "v-apple-pay":
+        body_html = """
+        <div class="topbar">
+          <div class="brand"><div class="brand-dot">M</div>Mutano Contas</div>
+          <div class="crumb" id="ap-crumb">Configurações · Conexões</div>
+        </div>
+        <div class="scroll-stage" id="stage">
+          <div class="container">
+            <div id="ap-phase-1" style="display:flex;flex-direction:column;gap:12px;">
+              <div class="card" style="display:flex;flex-direction:column;gap:10px;">
+                <div class="h3">MCP · Consulta externa</div>
+                <div class="sub">Gere um token Bearer para autenticar o atalho do iPhone com segurança.</div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;">
+                  <div class="input" style="flex:1;min-width:210px;" id="ap-token-box">
+                    <span id="ap-token-txt" style="color:var(--text-muted);">Nenhum token exibido</span>
+                  </div>
+                  <div class="btn btn-outline" id="btn-gen-token">Gerar token</div>
+                  <div class="btn btn-primary" id="btn-copy-token">Copiar</div>
+                </div>
+                <div class="banner-ok" id="ap-token-ok">✓ Token mascarado copiado (mutano_v1_••••••••)</div>
+              </div>
+
+              <div class="card" style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;">
+                <div>
+                  <div class="h3">Apple Pay · Atalho no iPhone</div>
+                  <div class="sub">Instale o atalho pronto e crie a automação de Transação.</div>
+                </div>
+                <div class="btn btn-primary" id="btn-open-atalhos">Adicionar Atalho no iPhone</div>
+              </div>
+            </div>
+
+            <div id="ap-phase-2" style="display:none;flex-direction:column;gap:12px;">
+              <div class="card" style="border-color:#CBD5E1;display:flex;flex-direction:column;gap:12px;">
+                <div style="display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line);padding-bottom:10px;">
+                  <div>
+                    <div class="h3">Atalhos · Nova Automação</div>
+                    <div class="sub" id="atalho-step-sub">1. Escolha o gatilho da Carteira / Apple Pay</div>
+                  </div>
+                  <span class="crumb">iPhone</span>
+                </div>
+
+                <div id="atalho-gatilho" style="display:flex;flex-direction:column;gap:8px;">
+                  <div class="choice active" id="row-transacao">
+                    <div class="choice-title">💳 Transação (Carteira / Apple Pay)</div>
+                    <div class="choice-desc">Dispara ao aproximar o iPhone na maquininha</div>
+                  </div>
+                </div>
+
+                <div id="atalho-cartoes" style="display:none;flex-direction:column;gap:10px;">
+                  <div class="grid-2">
+                    <div class="choice" id="card-itau">
+                      <div class="choice-title">Itaú ·••• 4321</div>
+                      <div class="choice-desc">Cartão de crédito</div>
+                    </div>
+                    <div class="choice" id="card-nubank">
+                      <div class="choice-title">Nubank ·••• 8812</div>
+                      <div class="choice-desc">Cartão de crédito</div>
+                    </div>
+                  </div>
+                  <div class="choice" id="row-exec-now" style="display:flex;justify-content:space-between;align-items:center;">
+                    <div>
+                      <div class="choice-title">Executar imediatamente</div>
+                      <div class="choice-desc">Envia sem pedir confirmação na tela</div>
+                    </div>
+                    <span class="crumb" id="exec-badge" style="font-weight:700;">Desativado</span>
+                  </div>
+                  <div style="display:flex;justify-content:flex-end;">
+                    <div class="btn btn-primary" id="btn-atalho-next">Seguinte</div>
+                  </div>
+                </div>
+
+                <div id="atalho-acao" style="display:none;flex-direction:column;gap:10px;">
+                  <div class="field">
+                    <div class="label">Atalho vinculado: Mutano Contas · Apple Pay</div>
+                    <div class="input" id="ap-bearer-box">
+                      <span id="ap-bearer-txt" style="color:var(--text-muted);">Cole o token Bearer aqui...</span>
+                    </div>
+                    <div class="hint">O token fica protegido e mascarado na gravação.</div>
+                  </div>
+                  <div style="display:flex;justify-content:flex-end;">
+                    <div class="btn btn-primary" id="btn-atalho-done">Concluir</div>
+                  </div>
+                </div>
+
+                <div class="banner-ok" id="ap-final-ok">
+                  ✓ Automação Apple Pay ativa · Executar imediatamente
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+        """
+        script_js = """
+        schedule(0.06, () => moveTo('#btn-gen-token'));
+        schedule(0.13, () => {
+          clickAt('#btn-gen-token');
+          document.getElementById('ap-token-box').classList.add('focus');
+          const el = document.getElementById('ap-token-txt');
+          el.style.color = 'var(--text)';
+          el.textContent = 'mutano_v1_••••••••';
+        });
+        schedule(0.19, () => moveTo('#btn-copy-token'));
+        schedule(0.24, () => {
+          clickAt('#btn-copy-token');
+          document.getElementById('ap-token-ok').classList.add('show');
+        });
+        schedule(0.30, () => {
+          document.getElementById('ap-phase-1').style.display = 'none';
+          document.getElementById('ap-phase-2').style.display = 'flex';
+          document.getElementById('ap-crumb').textContent = 'iPhone · App Atalhos';
+          moveTo('#row-transacao');
+        });
+        schedule(0.38, () => {
+          clickAt('#row-transacao');
+          document.getElementById('atalho-gatilho').style.display = 'none';
+          document.getElementById('atalho-cartoes').style.display = 'flex';
+          document.getElementById('atalho-step-sub').textContent = '2. Selecione um ou mais cartões e Executar imediatamente';
+        });
+        schedule(0.47, () => moveTo('#card-itau'));
+        schedule(0.52, () => {
+          clickAt('#card-itau');
+          document.getElementById('card-itau').classList.add('active');
+        });
+        schedule(0.57, () => moveTo('#card-nubank'));
+        schedule(0.61, () => {
+          clickAt('#card-nubank');
+          document.getElementById('card-nubank').classList.add('active');
+        });
+        schedule(0.66, () => moveTo('#row-exec-now'));
+        schedule(0.70, () => {
+          clickAt('#row-exec-now');
+          document.getElementById('row-exec-now').classList.add('active');
+          const b = document.getElementById('exec-badge');
+          b.textContent = 'Ativo ✓';
+          b.style.background = 'var(--in-soft)';
+          b.style.color = 'var(--text-in)';
+        });
+        schedule(0.75, () => {
+          moveTo('#btn-atalho-next');
+          clickAt('#btn-atalho-next');
+          document.getElementById('atalho-cartoes').style.display = 'none';
+          document.getElementById('atalho-acao').style.display = 'flex';
+          document.getElementById('atalho-step-sub').textContent = '3. Vincule o atalho e cole o token Bearer';
+        });
+        schedule(0.82, () => {
+          moveTo('#ap-bearer-box');
+          clickAt('#ap-bearer-box');
+          document.getElementById('ap-bearer-box').classList.add('focus');
+          const el = document.getElementById('ap-bearer-txt');
+          el.style.color = 'var(--text)';
+          el.textContent = 'mutano_v1_••••••••';
+        });
+        schedule(0.90, () => moveTo('#btn-atalho-done'));
+        schedule(0.94, () => {
+          clickAt('#btn-atalho-done');
+          document.getElementById('btn-atalho-done').classList.add('pulse');
+          document.getElementById('ap-final-ok').classList.add('show');
+        });
+        """
+
     else:  # v6
         body_html = """
         <div class="topbar">
@@ -1031,13 +1211,25 @@ def mux_av(ffmpeg_exe: str, raw_video: Path, audio_mp3: Path, out_mp4: Path, aud
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description="Gera vídeos de onboarding em public/onboarding/.")
+    parser.add_argument(
+        "--only",
+        nargs="+",
+        help="IDs dos passos a gerar (ex.: v-apple-pay). Padrão: todos.",
+    )
+    args = parser.parse_args()
+    selected_steps = [s for s in STEPS if not args.only or s["id"] in args.only]
+    if not selected_steps:
+        print(f"Nenhum passo encontrado para --only={args.only}", file=sys.stderr)
+        return 1
+
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     ffmpeg_exe = imageio_ffmpeg.get_ffmpeg_exe()
     print(f"Usando ffmpeg: {ffmpeg_exe}")
 
     with tempfile.TemporaryDirectory(prefix="mutano-onboarding-") as tmp:
         tmp_dir = Path(tmp)
-        for step in STEPS:
+        for step in selected_steps:
             sid = step["id"]
             audio_mp3 = tmp_dir / f"{sid}.mp3"
             print(f"\n[{sid}] Sintetizando narração ({VOICE})...")

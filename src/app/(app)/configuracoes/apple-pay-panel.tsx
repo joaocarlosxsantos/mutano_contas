@@ -128,7 +128,8 @@ export function ApplePayPanel({
 
       <OnboardingMediaSlot
         type="video"
-        src="/onboarding/v-apple-pay.mp4"
+        src="/onboarding/v-apple-pay.mp4?v=2"
+        mobileSrc="/onboarding/v-apple-pay-mobile.mp4?v=2"
         alt={translatePlanning(
           locale,
           "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.",
