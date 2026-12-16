@@ -236,7 +236,7 @@ describe("resetQaUser", () => {
     expect(updateUserQuery?.sql).toContain("emergency_months = 6");
     expect(updateUserQuery?.sql).toContain("savings_target_pct = 20");
     expect(updateUserQuery?.sql).toContain("onboarded_at = NULL");
-    expect(updateUserQuery?.sql).toContain("external_token_version = 1");
+    expect(updateUserQuery?.sql).toContain("external_token_version = external_token_version + 1");
     expect(updateUserQuery?.sql).toContain("last_login_at = NULL");
     expect(updateUserQuery?.sql).toContain("updated_at = NOW()");
     expect(updateUserQuery?.values).toEqual(["qa_user_123", QA_USER_EMAIL]);

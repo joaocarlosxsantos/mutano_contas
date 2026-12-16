@@ -166,7 +166,7 @@ export async function resetQaUser(
         emergency_months = 6,
         savings_target_pct = 20,
         onboarded_at = NULL,
-        external_token_version = 1,
+        external_token_version = external_token_version + 1,
         last_login_at = NULL,
         updated_at = NOW()
       WHERE id = ${user.id} AND email = ${QA_USER_EMAIL}
