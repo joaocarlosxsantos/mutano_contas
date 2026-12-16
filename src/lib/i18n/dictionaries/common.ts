@@ -72,7 +72,15 @@ export const ptBR = {
   "Ocultar opções": "Ocultar opções",
   "Categoria sugerida:": "Categoria sugerida:",
   "Notas": "Notas",
-  "Opcional (ex.: detalhes da compra)": "Opcional (ex.: detalhes da compra)"
+  "Opcional (ex.: detalhes da compra)": "Opcional (ex.: detalhes da compra)",
+  "Erro 404": "Erro 404",
+  "Página não encontrada": "Página não encontrada",
+  "O endereço pode ter mudado, sido removido ou digitado com algum erro.": "O endereço pode ter mudado, sido removido ou digitado com algum erro.",
+  "Ir para o painel": "Ir para o painel",
+  "Voltar ao início": "Voltar ao início",
+  "Voltar à página anterior": "Voltar à página anterior",
+  "Atalhos úteis": "Atalhos úteis",
+  "Mutano Contas — voltar ao início": "Mutano Contas — voltar ao início"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -147,7 +155,15 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Ocultar opções": "Hide options",
   "Categoria sugerida:": "Suggested category:",
   "Notas": "Notes",
-  "Opcional (ex.: detalhes da compra)": "Optional (e.g. purchase details)"
+  "Opcional (ex.: detalhes da compra)": "Optional (e.g. purchase details)",
+  "Erro 404": "Error 404",
+  "Página não encontrada": "Page not found",
+  "O endereço pode ter mudado, sido removido ou digitado com algum erro.": "The address may have changed, been removed, or been mistyped.",
+  "Ir para o painel": "Go to dashboard",
+  "Voltar ao início": "Back to home",
+  "Voltar à página anterior": "Go back",
+  "Atalhos úteis": "Useful shortcuts",
+  "Mutano Contas — voltar ao início": "Mutano Contas — back to home"
 };
 
 export function getCommonDict(locale: Locale) { return locale === "en" ? en : ptBR; }
