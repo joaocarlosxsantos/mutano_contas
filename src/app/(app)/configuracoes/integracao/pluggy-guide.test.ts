@@ -28,9 +28,12 @@ describe("PluggyCredentialsGuide", () => {
   it("renders the six-step autodidactic guide with video slot, device switcher, preload metadata, and transcript", () => {
     const html = renderToStaticMarkup(createElement(PluggyCredentialsGuide));
     expect(html).toContain("Assistente de configuração Pluggy");
-    expect(html).toContain("O que fazer:");
-    expect(html).toContain("Como fazer:");
-    expect(html).toContain("Por que isso importa:");
+    expect(html).toContain("text-base");
+    expect(html).toContain("text-sm");
+    expect(html).toContain("<ol");
+    expect(html).not.toContain("O que fazer:");
+    expect(html).not.toContain("Como fazer:");
+    expect(html).not.toContain("Por que isso importa:");
     expect(html).toContain("Client ID e Client Secret");
     expect(html).toContain('aria-valuemax="6"');
     expect(html).toContain("Meus próprios dados via Pluggy Passport");
@@ -64,14 +67,15 @@ describe("PluggyCredentialsGuide", () => {
       expect(source).toContain(videoPath);
     }
     expect(source).toContain("https://passport.pluggy.ai/acesso-api");
-    expect(source).toContain("Pluggy Passport");
+    expect(source).toContain("Abrir Pluggy Passport");
+    expect(source).toContain("Client ID");
+    expect(source).toContain("Client Secret");
     expect(source).toContain("itemId");
     expect(source).toContain("Vincular itemId");
     expect(source).toContain("Conectar conta");
     expect(source).toContain("Contas vinculadas");
     expect(source).toContain("Salvar vínculo");
     expect(source).toContain("Sincronizar agora");
-    expect(source).toContain("Chaves não autorizadas");
     expect(source).not.toContain("meu.pluggy.ai");
     expect(source).not.toContain("dashboard.pluggy.ai");
     expect(source).not.toContain("responsável pelo produto");

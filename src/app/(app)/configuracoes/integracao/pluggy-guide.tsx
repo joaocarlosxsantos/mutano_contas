@@ -19,12 +19,12 @@ function localizedpaths(locale: Locale) {
     {
       id: "personal",
       label: translatePlanning(locale, "Meus próprios dados via Pluggy Passport"),
-      description: translatePlanning(locale, "Você conecta seus bancos no Pluggy Passport e gera seu Client ID e Client Secret lá dentro."),
+      description: translatePlanning(locale, "Conecte seus bancos e gere suas chaves no Pluggy Passport."),
     },
     {
       id: "existing_app",
       label: translatePlanning(locale, "Já tenho Client ID e Client Secret"),
-      description: translatePlanning(locale, "Use se você já gerou suas chaves no Pluggy Passport ou já tem uma aplicação liberada."),
+      description: translatePlanning(locale, "Use se você já gerou suas chaves antes."),
     },
   ] as const;
 }
@@ -112,28 +112,23 @@ function localizedstepVideos(locale: Locale) {
 }
 
 function StepGuidance({
-  locale,
-  whatToDo,
-  howToDo,
-  whyItMatters,
+  goal,
+  steps,
+  action,
 }: {
-  locale: Locale;
-  whatToDo: string;
-  howToDo: ReactNode;
-  whyItMatters: string;
+  goal: string;
+  steps: string[];
+  action?: ReactNode;
 }) {
   return (
-    <div className="space-y-2 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 text-xs leading-relaxed">
-      <p className="text-[var(--text)]">
-        <strong className="font-semibold">{translatePlanning(locale, "O que fazer:")}</strong> {whatToDo}
-      </p>
-      <div className="text-[var(--text)]">
-        <strong className="font-semibold">{translatePlanning(locale, "Como fazer:")}</strong>
-        <div className="mt-1">{howToDo}</div>
-      </div>
-      <p className="text-[var(--text-muted)]">
-        <strong className="font-semibold text-[var(--text)]">{translatePlanning(locale, "Por que isso importa:")}</strong> {whyItMatters}
-      </p>
+    <div className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4 text-sm leading-relaxed">
+      <p className="text-[var(--text)]">{goal}</p>
+      <ol className="list-decimal space-y-2 pl-5 text-[var(--text)]">
+        {steps.map((item) => (
+          <li key={item}>{item}</li>
+        ))}
+      </ol>
+      {action}
     </div>
   );
 }
@@ -150,11 +145,11 @@ export function PluggyCredentialsGuide() {
     <section className="space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface-2)] p-4" aria-labelledby="pluggy-wizard-title">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h3 id="pluggy-wizard-title" className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "Assistente de configuração Pluggy")}</h3>
-          <p className="mt-1 text-xs text-[var(--text-muted)]">{translatePlanning(locale, "Passo")} {step} {translatePlanning(locale, "de 6 · Um passo por vez, sem pressa. Suas chaves não ficam salvas neste guia.")}</p>
+          <h3 id="pluggy-wizard-title" className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "Assistente de configuração Pluggy")}</h3>
+          <p className="mt-1 text-sm leading-relaxed text-[var(--text-muted)]">{translatePlanning(locale, "Passo")} {step} {translatePlanning(locale, "de 6 · Um passo por vez. Suas chaves não ficam salvas neste guia.")}</p>
         </div>
-        <a href={PLUGGY_PASSPORT_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-          {translatePlanning(locale, "Abrir Pluggy Passport")} <ExternalLink aria-hidden="true" className="size-3.5 text-[var(--text-brand)]" />
+        <a href={PLUGGY_PASSPORT_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+          {translatePlanning(locale, "Abrir Pluggy Passport")} <ExternalLink aria-hidden="true" className="size-4 text-[var(--text-brand)]" />
         </a>
       </div>
 
@@ -164,150 +159,118 @@ export function PluggyCredentialsGuide() {
 
       <div aria-live="polite" aria-atomic="true">
         {step === 1 ? <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "1. Escolha como você vai conectar seus bancos")}</h4>
+          <h4 className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "1. Escolha como conectar seus bancos")}</h4>
           <StepGuidance
-            locale={locale}
-            whatToDo={translatePlanning(locale, "Escolha abaixo se você vai começar pelo Pluggy Passport ou se já tem suas chaves geradas.")}
-            howToDo={
-              <p>{translatePlanning(locale, "Clique em uma das duas opções abaixo para liberar o próximo passo. Na dúvida, escolha \"Meus próprios dados via Pluggy Passport\".")}</p>
-            }
-            whyItMatters={translatePlanning(locale, "O Pluggy Passport é o painel oficial onde você autoriza seus bancos com segurança. Client ID e Client Secret são apenas as chaves de acesso do Mutano Contas — nunca são a senha do seu banco.")}
+            goal={translatePlanning(locale, "Selecione abaixo se você vai começar do zero ou se já tem suas chaves.")}
+            steps={[
+              translatePlanning(locale, "Escolha uma das duas opções abaixo."),
+              translatePlanning(locale, "Na dúvida, clique em \"Meus próprios dados via Pluggy Passport\"."),
+              translatePlanning(locale, "Clique em \"Próximo passo\" para continuar."),
+            ]}
           />
-          <div className="grid gap-2 sm:grid-cols-2">
+          <div className="grid gap-3 sm:grid-cols-2">
             {localizedpaths(locale).map((item) => (
               <button
                 key={item.id}
                 type="button"
                 aria-pressed={path === item.id}
                 onClick={() => setPath(item.id)}
-                className={`min-h-20 cursor-pointer rounded-xl border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${path === item.id ? "border-[var(--acento)] bg-[var(--surface)]" : "border-[var(--line)] bg-[var(--surface)] hover:border-[var(--line-strong)]"}`}
+                className={`min-h-20 cursor-pointer rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${path === item.id ? "border-[var(--acento)] bg-[var(--surface)]" : "border-[var(--line)] bg-[var(--surface)] hover:border-[var(--line-strong)]"}`}
               >
-                <span className="block text-xs font-semibold text-[var(--text)]">{item.label}</span>
-                <span className="mt-1 block text-xs leading-relaxed text-[var(--text-muted)]">{item.description}</span>
+                <span className="block text-sm font-semibold text-[var(--text)]">{item.label}</span>
+                <span className="mt-1 block text-sm leading-relaxed text-[var(--text-muted)]">{item.description}</span>
               </button>
             ))}
           </div>
-          <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-[var(--text)]">
-            {translatePlanning(locale, "Você não precisa saber programar: a autorização do banco acontece direto no site ou app oficial do seu banco pelo Pluggy Passport.")}
-          </p>
         </div> : null}
 
         {step === 2 ? <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "2. Conecte seu banco no Pluggy Passport")}</h4>
+          <h4 className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "2. Conecte seu banco no Pluggy Passport")}</h4>
           <StepGuidance
-            locale={locale}
-            whatToDo={
+            goal={
               selectedPath?.id === "personal"
-                ? translatePlanning(locale, "Entre no Pluggy Passport e conecte pelo menos um banco por lá primeiro.")
+                ? translatePlanning(locale, "Autorize seu banco no Pluggy Passport antes de continuar.")
                 : selectedPath?.id === "existing_app"
-                  ? translatePlanning(locale, "Entre no Pluggy Passport e confira se o seu banco já está conectado e autorizado.")
-                  : translatePlanning(locale, "Volte ao passo 1 e escolha um caminho para ver o que fazer aqui.")
+                  ? translatePlanning(locale, "Confira se seu banco já está conectado no Pluggy Passport.")
+                  : translatePlanning(locale, "Volte ao passo 1 e escolha uma opção para continuar.")
             }
-            howToDo={
+            steps={
+              selectedPath?.id === "personal"
+                ? [
+                    translatePlanning(locale, "Clique em \"Abrir Pluggy Passport\" para abrir em nova aba."),
+                    translatePlanning(locale, "Entre na sua conta, escolha seu banco e autorize o acesso."),
+                    translatePlanning(locale, "Volte para esta tela sem fechar a aba do Passport."),
+                  ]
+                : selectedPath?.id === "existing_app"
+                  ? [
+                      translatePlanning(locale, "Abra o Pluggy Passport e veja se seu banco aparece conectado."),
+                      translatePlanning(locale, "Se precisar, conecte um banco por lá antes de seguir."),
+                      translatePlanning(locale, "Deixe a aba aberta para copiar suas chaves no próximo passo."),
+                    ]
+                  : [
+                      translatePlanning(locale, "Clique em \"Voltar\" e selecione uma opção no passo 1."),
+                    ]
+            }
+            action={
               selectedPath?.id === "personal" ? (
-                <div className="space-y-2">
-                  <ol className="list-decimal space-y-1 pl-5">
-                    <li>{translatePlanning(locale, "Abra o Pluggy Passport em uma nova aba usando o botão abaixo.")}</li>
-                    <li>{translatePlanning(locale, "Entre na sua conta, escolha seu banco e faça a autorização oficial no ambiente do próprio banco.")}</li>
-                    <li>{translatePlanning(locale, "Deixe a aba do Pluggy Passport aberta e volte para esta página do Mutano Contas.")}</li>
-                  </ol>
-                  <a href={PLUGGY_PASSPORT_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-3 text-xs font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
-                    {translatePlanning(locale, "Abrir Pluggy Passport")} <ExternalLink aria-hidden="true" className="size-3.5 text-[var(--text-brand)]" />
-                  </a>
-                </div>
-              ) : selectedPath?.id === "existing_app" ? (
-                <ol className="list-decimal space-y-1 pl-5">
-                  <li>{translatePlanning(locale, "Abra o Pluggy Passport e confirme que seu banco aparece como conectado.")}</li>
-                  <li>{translatePlanning(locale, "Se precisar, conecte um novo banco por lá antes de continuar.")}</li>
-                  <li>{translatePlanning(locale, "Mantenha a aba aberta para copiar suas chaves no próximo passo.")}</li>
-                </ol>
-              ) : (
-                <p>{translatePlanning(locale, "Selecione uma opção no passo 1.")}</p>
-              )
+                <a href={PLUGGY_PASSPORT_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-3 text-sm font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+                  {translatePlanning(locale, "Abrir Pluggy Passport")} <ExternalLink aria-hidden="true" className="size-4 text-[var(--text-brand)]" />
+                </a>
+              ) : undefined
             }
-            whyItMatters={translatePlanning(locale, "Conectar o banco primeiro no Pluggy Passport garante que seus dados já estejam autorizados quando você vincular tudo no Mutano Contas.")}
           />
         </div> : null}
 
         {step === 3 ? <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "3. Gere seu Client ID e Client Secret no Passport")}</h4>
+          <h4 className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "3. Gere seu Client ID e Client Secret")}</h4>
           <StepGuidance
-            locale={locale}
-            whatToDo={translatePlanning(locale, "Na área Acesso API do Pluggy Passport, gere o seu par de chaves (Client ID e Client Secret).")}
-            howToDo={
-              <ol className="list-decimal space-y-1 pl-5">
-                <li>{translatePlanning(locale, "No Pluggy Passport, abra a área Acesso API (passport.pluggy.ai/acesso-api).")}</li>
-                <li>{translatePlanning(locale, "Clique para gerar as chaves e copie o Client ID (o identificador da sua conta).")}</li>
-                <li>{translatePlanning(locale, "Copie o Client Secret (a senha secreta de acesso) e salve-o em um lugar seguro.")}</li>
-              </ol>
-            }
-            whyItMatters={translatePlanning(locale, "Client ID e Client Secret são as chaves que dão permissão para o Mutano Contas buscar os dados do seu Pluggy Passport. Sem esse par, a integração não funciona.")}
+            goal={translatePlanning(locale, "Crie suas chaves de acesso na área Acesso API do Pluggy Passport.")}
+            steps={[
+              translatePlanning(locale, "No Pluggy Passport, abra a área Acesso API."),
+              translatePlanning(locale, "Gere suas chaves e copie o Client ID."),
+              translatePlanning(locale, "Copie e salve o Client Secret em um local seguro."),
+            ]}
           />
-          <div className="flex items-start gap-2 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-xs leading-relaxed text-[var(--text)]">
+          <div className="flex items-start gap-2.5 rounded-lg border border-amber-500/30 bg-amber-500/10 p-3 text-sm leading-relaxed text-[var(--text)]">
             <ShieldAlert aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-amber-700 dark:text-amber-300" />
-            <p>{localizedPLUGGY_SECURITY_NOTICE(locale)} {translatePlanning(locale, "Se você perder o Client Secret, pode gerar um novo no Pluggy Passport — mas o antigo para de funcionar na hora.")}</p>
+            <p>{localizedPLUGGY_SECURITY_NOTICE(locale)}</p>
           </div>
         </div> : null}
 
         {step === 4 ? <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "4. Cole e valide as chaves no Mutano Contas")}</h4>
+          <h4 className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "4. Cole e valide as chaves aqui")}</h4>
           <StepGuidance
-            locale={locale}
-            whatToDo={translatePlanning(locale, "Cole o Client ID e o Client Secret no formulário desta página e salve.")}
-            howToDo={
-              <ol className="list-decimal space-y-1 pl-5">
-                <li>{translatePlanning(locale, "Role até os campos de Client ID e Client Secret nesta mesma página.")}</li>
-                <li>{translatePlanning(locale, "Cole somente os códigos, sem aspas, espaços extras ou palavras antes do código.")}</li>
-                <li>{translatePlanning(locale, "Clique para salvar e validar. Por segurança, o Client Secret não aparece de novo depois de salvo.")}</li>
-              </ol>
-            }
-            whyItMatters={translatePlanning(locale, "Validar as chaves confirma que o Mutano Contas conseguiu se autenticar no seu Pluggy Passport antes de tentar puxar qualquer dado bancário.")}
+            goal={translatePlanning(locale, "Preencha o formulário desta página com as chaves que você copiou.")}
+            steps={[
+              translatePlanning(locale, "Role até os campos Client ID e Client Secret nesta página."),
+              translatePlanning(locale, "Cole os dois códigos sem espaços extras."),
+              translatePlanning(locale, "Clique para salvar e validar a conexão."),
+            ]}
           />
-          <p className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 text-xs text-[var(--text)]">
-            {translatePlanning(locale, "Apareceu a mensagem \"Chaves não autorizadas\"? Confira se o Client ID e o Client Secret são do mesmo par gerado no Pluggy Passport e se não sobrou espaço ao colar.")}
-          </p>
         </div> : null}
 
         {step === 5 ? <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "5. Conecte sua conta ou cole o itemId")}</h4>
+          <h4 className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "5. Conecte sua conta ou cole o itemId")}</h4>
           <StepGuidance
-            locale={locale}
-            whatToDo={translatePlanning(locale, "Traga a conexão do seu banco para o Mutano Contas usando o código itemId do Pluggy Passport ou o botão \"Conectar conta\".")}
-            howToDo={
-              <ol className="list-decimal space-y-1 pl-5">
-                <li>{translatePlanning(locale, "Se você já autorizou seu banco no Pluggy Passport no Passo 2, copie lá na lista de conexões do Passport o itemId (o código identificador da conexão do seu banco).")}</li>
-                <li>{translatePlanning(locale, "Cole esse código no campo \"Ou vincule pelo itemId do Passport / Meu Pluggy\" e clique em \"Vincular itemId\" — assim você não precisa conectar o banco de novo.")}</li>
-                <li>{translatePlanning(locale, "Se preferir conectar um banco na hora sem sair desta tela, clique em \"Conectar conta\" para abrir a janela de autorização do banco.")}</li>
-              </ol>
-            }
-            whyItMatters={translatePlanning(locale, "O itemId funciona como o endereço da conexão do seu banco no Pluggy Passport. Sem vincular pelo itemId ou pelo botão \"Conectar conta\", o Mutano Contas não sabe qual banco deve importar.")}
+            goal={translatePlanning(locale, "Traga seu banco para o Mutano Contas usando o itemId ou o botão abaixo.")}
+            steps={[
+              translatePlanning(locale, "Se já conectou no Passo 2, copie o itemId no Pluggy Passport."),
+              translatePlanning(locale, "Cole o código e clique em \"Vincular itemId\"."),
+              translatePlanning(locale, "Ou clique em \"Conectar conta\" para autorizar direto por aqui."),
+            ]}
           />
-          <p className="rounded-lg border border-[var(--line)] bg-[var(--surface)] p-3 text-xs text-[var(--text)]">
-            {translatePlanning(locale, "Ver \"Conexão autorizada\" significa que o banco liberou o acesso. No próximo passo você escolhe onde cada conta vai cair e sincroniza.")}
-          </p>
         </div> : null}
 
         {step === 6 ? <div className="space-y-3">
-          <h4 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "6. Vincule as contas e sincronize seus dados")}</h4>
+          <h4 className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "6. Vincule as contas e sincronize")}</h4>
           <StepGuidance
-            locale={locale}
-            whatToDo={translatePlanning(locale, "Abra \"Contas vinculadas\", ligue cada conta do banco à conta certa no Mutano Contas, clique em \"Salvar vínculo\" e rode \"Sincronizar agora\".")}
-            howToDo={
-              <ol className="list-decimal space-y-1 pl-5">
-                <li>{translatePlanning(locale, "Na seção da conexão criada, clique em \"Contas vinculadas\".")}</li>
-                <li>{translatePlanning(locale, "Selecione a conta correspondente no Mutano Contas para cada conta bancária (corrente ou cartão) e clique em \"Salvar vínculo\".")}</li>
-                <li>{translatePlanning(locale, "Feche o painel e clique em \"Sincronizar agora\", depois confira o status de cada conta.")}</li>
-              </ol>
-            }
-            whyItMatters={translatePlanning(locale, "Vincular contas garante que compras no cartão, PIX e saldos entrem na conta correta do Mutano Contas sem misturar nada.")}
+            goal={translatePlanning(locale, "Ligue cada conta do banco à conta certa no Mutano Contas.")}
+            steps={[
+              translatePlanning(locale, "Na conexão criada, abra \"Contas vinculadas\"."),
+              translatePlanning(locale, "Escolha a conta correspondente e clique em \"Salvar vínculo\"."),
+              translatePlanning(locale, "Clique em \"Sincronizar agora\" para importar seus dados."),
+            ]}
           />
-          <ul className="list-disc space-y-1 pl-5 text-xs leading-relaxed text-[var(--text-muted)]">
-            <li><strong>{translatePlanning(locale, "Chaves não autorizadas:")}</strong> {translatePlanning(locale, "confira se o Client ID e o Client Secret são do mesmo par gerado no Pluggy Passport.")}</li>
-            <li><strong>{translatePlanning(locale, "Autorização pendente no banco:")}</strong> {translatePlanning(locale, "conclua a confirmação no app ou site oficial do banco.")}</li>
-            <li><strong>{translatePlanning(locale, "Conexão expirada:")}</strong> {translatePlanning(locale, "renove o acesso no Pluggy Passport ou abra a janela de autorização novamente.")}</li>
-            <li><strong>{translatePlanning(locale, "Instabilidade ou limite:")}</strong> {translatePlanning(locale, "aguarde alguns minutos antes de clicar em sincronizar de novo.")}</li>
-          </ul>
-          <p className="text-xs text-[var(--text-muted)]">{translatePlanning(locale, "Tudo pronto! Depois, revise suas categorias e orçamentos para organizar os lançamentos importados.")}</p>
         </div> : null}
       </div>
 
@@ -315,8 +278,8 @@ export function PluggyCredentialsGuide() {
       <OnboardingMediaSlot key={video.src} type="video" src={video.src} mobileSrc={video.mobileSrc} alt={video.alt} caption={video.caption} transcript={video.transcript} />
 
       <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
-        <button type="button" disabled={step === 1} onClick={() => setStep((value) => Math.max(1, value - 1))} className="inline-flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-xs font-medium text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">{translatePlanning(locale, "Voltar")}</button>
-        <button type="button" onClick={() => setStep((value) => Math.min(6, value + 1))} disabled={step === 6 || (step === 1 && !path)} className="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[var(--acento)] px-4 text-xs font-semibold text-[var(--on-acento)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">{step === 6 ? translatePlanning(locale, "Assistente concluído") : translatePlanning(locale, "Próximo passo")}</button>
+        <button type="button" disabled={step === 1} onClick={() => setStep((value) => Math.max(1, value - 1))} className="inline-flex min-h-11 cursor-pointer items-center rounded-lg px-3 text-sm font-medium text-[var(--text-muted)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">{translatePlanning(locale, "Voltar")}</button>
+        <button type="button" onClick={() => setStep((value) => Math.min(6, value + 1))} disabled={step === 6 || (step === 1 && !path)} className="inline-flex min-h-11 cursor-pointer items-center rounded-xl bg-[var(--acento)] px-4 text-sm font-semibold text-[var(--on-acento)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">{step === 6 ? translatePlanning(locale, "Assistente concluído") : translatePlanning(locale, "Próximo passo")}</button>
       </div>
     </section>
   );
