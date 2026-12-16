@@ -20,6 +20,7 @@ import {
   goals as goalsTable,
   transactions as txTable,
   users as usersTable,
+  telegramLinks,
 } from "@/db/schema";
 import { monthRange, monthRefToParam, monthShortLabel, lastNMonths, shiftMonth, type MonthRef } from "@/lib/dates";
 import type { MonthSummary } from "@/lib/finance";
@@ -1727,3 +1728,9 @@ export async function getCreditCardsOverview(
 }
 
 export * from "./split-queries";
+
+/** Só o booleano: chatId nunca sai do servidor. */
+export async function isTelegramLinked(userId: string) {
+  const rows = await db.select({ one: sql`1` }).from(telegramLinks).where(eq(telegramLinks.userId, userId)).limit(1);
+  return rows.length > 0;
+}

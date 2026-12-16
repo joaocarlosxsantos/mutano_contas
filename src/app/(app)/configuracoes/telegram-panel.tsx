@@ -2,7 +2,8 @@
 
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { useLocale } from "@/lib/i18n/context";
-import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, useTransition } from "react";
 import { Button } from "@/components/ui/button";
 import { createTelegramLink, disconnectTelegram, type TelegramState } from "@/server/actions/telegram";
 import { TelegramPreferencesPanel } from "./telegram-preferences";
@@ -12,6 +13,15 @@ export function TelegramPanel() {
   const [state, setState] = useState<TelegramState>({});
   const [preferenceVersion, setPreferenceVersion] = useState(0);
   const [pending, startTransition] = useTransition();
+  const router = useRouter();
+
+  // O vínculo se conclui no Telegram, fora do app: atualiza o resumo quando o usuário volta.
+  useEffect(() => {
+    if (!state.url) return;
+    const refresh = () => router.refresh();
+    window.addEventListener("focus", refresh, { once: true });
+    return () => window.removeEventListener("focus", refresh);
+  }, [state.url, router]);
 
   function run(action: () => Promise<TelegramState>) {
     setState({});
@@ -19,7 +29,10 @@ export function TelegramPanel() {
       try {
         const result = await action();
         setState(result);
-        if (result.disconnected) setPreferenceVersion((value) => value + 1);
+        if (result.disconnected) {
+          setPreferenceVersion((value) => value + 1);
+          router.refresh();
+        }
       }
       catch { setState({ error: translatePlanning(locale, "Não foi possível concluir. Entre no app novamente e tente outra vez.") }); }
     });

@@ -121,7 +121,7 @@ export function OnboardingMediaSlot({
               type="button"
               aria-pressed={activeDevice === "desktop"}
               onClick={() => setManualDevice("desktop")}
-              className={`min-h-11 sm:min-h-8 cursor-pointer rounded-md px-2.5 text-[0.6875rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+              className={`min-h-11 sm:min-h-8 cursor-pointer rounded-md px-2.5 text-[0.6875rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)] ${
                 activeDevice === "desktop"
                   ? "bg-[var(--acento)] text-[var(--on-acento)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -133,7 +133,7 @@ export function OnboardingMediaSlot({
               type="button"
               aria-pressed={activeDevice === "mobile"}
               onClick={() => setManualDevice("mobile")}
-              className={`min-h-11 sm:min-h-8 cursor-pointer rounded-md px-2.5 text-[0.6875rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${
+              className={`min-h-11 sm:min-h-8 cursor-pointer rounded-md px-2.5 text-[0.6875rem] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)] ${
                 activeDevice === "mobile"
                   ? "bg-[var(--acento)] text-[var(--on-acento)]"
                   : "text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -146,7 +146,7 @@ export function OnboardingMediaSlot({
       </figcaption>
       {transcript ? (
         <details className="border-t border-[var(--line)] px-3 py-2 text-xs text-[var(--text-muted)]">
-          <summary className="cursor-pointer font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+          <summary className="cursor-pointer font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)]">
             {t("Ver resumo e transcrição do vídeo")}
           </summary>
           <p className="mt-2 leading-relaxed">{transcript}</p>

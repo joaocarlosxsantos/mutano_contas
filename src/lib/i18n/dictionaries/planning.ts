@@ -1118,7 +1118,20 @@ export const ptBR = {
   "Importar selecionados ({0})": "Importar selecionados ({0})",
   "Importando...": "Importando...",
   "{0} empréstimo(s) importado(s) com sucesso.": "{0} empréstimo(s) importado(s) com sucesso.",
-  "Atualizar lista": "Atualizar lista"
+  "Atualizar lista": "Atualizar lista",
+  "Suas conexões": "Suas conexões",
+  "Open Finance (Pluggy)": "Open Finance (Pluggy)",
+  "Apple Pay": "Apple Pay",
+  "Telegram": "Telegram",
+  "MCP / token externo": "MCP / token externo",
+  "Importe contas, cartões e lançamentos do seu banco.": "Importe contas, cartões e lançamentos do seu banco.",
+  "Registre compras pelo Atalhos do iPhone.": "Registre compras pelo Atalhos do iPhone.",
+  "Lance gastos e receba alertas pelo bot.": "Lance gastos e receba alertas pelo bot.",
+  "Conecte assistentes de IA aos seus dados.": "Conecte assistentes de IA aos seus dados.",
+  "Ativo": "Ativo",
+  "Configurar": "Configurar",
+  "Ver conexão": "Ver conexão",
+  "Guia de configuração Pluggy": "Guia de configuração Pluggy"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -2239,7 +2252,20 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Importar selecionados ({0})": "Import selected ({0})",
   "Importando...": "Importing...",
   "{0} empréstimo(s) importado(s) com sucesso.": "{0} loan(s) imported successfully.",
-  "Atualizar lista": "Refresh list"
+  "Atualizar lista": "Refresh list",
+  "Suas conexões": "Your connections",
+  "Open Finance (Pluggy)": "Open Finance (Pluggy)",
+  "Apple Pay": "Apple Pay",
+  "Telegram": "Telegram",
+  "MCP / token externo": "MCP / external token",
+  "Importe contas, cartões e lançamentos do seu banco.": "Import accounts, cards and transactions from your bank.",
+  "Registre compras pelo Atalhos do iPhone.": "Log purchases with iPhone Shortcuts.",
+  "Lance gastos e receba alertas pelo bot.": "Log expenses and get alerts from the bot.",
+  "Conecte assistentes de IA aos seus dados.": "Connect AI assistants to your data.",
+  "Ativo": "Active",
+  "Configurar": "Set up",
+  "Ver conexão": "View connection",
+  "Guia de configuração Pluggy": "Pluggy setup guide"
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }

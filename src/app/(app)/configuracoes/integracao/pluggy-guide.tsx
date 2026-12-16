@@ -3,7 +3,7 @@
 import type { Locale } from "@/lib/i18n/config";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { useLocale } from "@/lib/i18n/context";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { ExternalLink, ShieldAlert } from "lucide-react";
 import { OnboardingMediaSlot } from "@/components/onboarding/media-slot";
 
@@ -100,19 +100,20 @@ function StepGuidance({
 
 export function PluggyCredentialsGuide() {
   const locale = useLocale();
+  const titleId = useId();
   const [step, setStep] = useState(1);
   const [path, setPath] = useState<ReturnType<typeof localizedpaths>[number]["id"] | null>(null);
   const selectedPath = localizedpaths(locale).find((item) => item.id === path);
   const video = localizedstepVideos(locale)[step - 1];
 
   return (
-    <section className="space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface-2)] p-4" aria-labelledby="pluggy-wizard-title">
+    <section className="space-y-4 rounded-2xl border border-[var(--line)] bg-[var(--surface-2)] p-4" aria-labelledby={titleId}>
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h3 id="pluggy-wizard-title" className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "Assistente de configuração Pluggy")}</h3>
+          <h3 id={titleId} className="text-base font-semibold text-[var(--text)]">{translatePlanning(locale, "Assistente de configuração Pluggy")}</h3>
           <p className="mt-1 text-sm leading-relaxed text-[var(--text-muted)]">{translatePlanning(locale, "Passo")} {step} {translatePlanning(locale, "de 6 · Um passo por vez. Suas chaves não ficam salvas neste guia.")}</p>
         </div>
-        <a href={PLUGGY_PASSPORT_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+        <a href={PLUGGY_PASSPORT_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface)] px-3 text-sm font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)]">
           {translatePlanning(locale, "Abrir Pluggy Passport")} <ExternalLink aria-hidden="true" className="size-4 text-[var(--text-brand)]" />
         </a>
       </div>
@@ -139,7 +140,7 @@ export function PluggyCredentialsGuide() {
                 type="button"
                 aria-pressed={path === item.id}
                 onClick={() => setPath(item.id)}
-                className={`min-h-20 cursor-pointer rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)] ${path === item.id ? "border-[var(--acento)] bg-[var(--surface)]" : "border-[var(--line)] bg-[var(--surface)] hover:border-[var(--line-strong)]"}`}
+                className={`min-h-20 cursor-pointer rounded-xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)] ${path === item.id ? "border-[var(--acento)] bg-[var(--surface)]" : "border-[var(--line)] bg-[var(--surface)] hover:border-[var(--line-strong)]"}`}
               >
                 <span className="block text-sm font-semibold text-[var(--text)]">{item.label}</span>
                 <span className="mt-1 block text-sm leading-relaxed text-[var(--text-muted)]">{item.description}</span>
@@ -177,7 +178,7 @@ export function PluggyCredentialsGuide() {
             }
             action={
               selectedPath?.id === "personal" ? (
-                <a href={PLUGGY_PASSPORT_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-3 text-sm font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]">
+                <a href={PLUGGY_PASSPORT_URL} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center justify-center gap-2 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-3 text-sm font-medium text-[var(--text)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--acento)]">
                   {translatePlanning(locale, "Abrir Pluggy Passport")} <ExternalLink aria-hidden="true" className="size-4 text-[var(--text-brand)]" />
                 </a>
               ) : undefined

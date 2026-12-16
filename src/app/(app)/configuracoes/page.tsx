@@ -6,7 +6,7 @@ import { ThemeToggle } from "@/components/theme-toggle";
 import { canUseCapability } from "@/lib/usage-profile";
 import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 import { requireUserId } from "@/lib/auth";
-import { getAccountsWithStats, getCategories, getUser } from "@/server/queries";
+import { getAccountsWithStats, getCategories, getUser, isTelegramLinked } from "@/server/queries";
 import { getOpenFinanceSetup } from "@/server/actions/open-finance";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
@@ -19,6 +19,8 @@ import { ApplePayPanel } from "./apple-pay-panel";
 import { BackupButton } from "./backup-button";
 import { FeedbackPanel } from "@/components/feedback/feedback-panel";
 import { IntegrationPanel } from "./integracao/panel";
+import { ConnectionsOverview } from "./connections-overview";
+import { connectionStatuses } from "./connections-status";
 import { resolveSettingsSection } from "./settings-sections-model";
 import { SettingsSections, type SettingsSectionItem } from "./settings-sections";
 import Link from "next/link";
@@ -38,7 +40,8 @@ export default async function SettingsPage({
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const initialSection = resolveSettingsSection(resolvedSearchParams?.secao);
 
-  const [user, accounts, categories] = await Promise.all([
+  const [telegramLinked, user, accounts, categories] = await Promise.all([
+    isTelegramLinked(userId),
     getUser(userId),
     getAccountsWithStats(userId),
     getCategories(userId),
@@ -46,6 +49,12 @@ export default async function SettingsPage({
 
   const canIntegrate = canUseCapability(user.usageProfile, "integration");
   const openFinanceSetup = canIntegrate ? await getOpenFinanceSetup() : null;
+  const connections = connectionStatuses({
+    canIntegrate,
+    credentialConfigured: openFinanceSetup?.credentialConfigured ?? false,
+    connections: openFinanceSetup?.connections ?? [],
+    telegramLinked,
+  });
 
   const sections: SettingsSectionItem[] = [
     {
@@ -104,6 +113,10 @@ export default async function SettingsPage({
       label: translatePlanning(locale, "Conexões"),
       content: (
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <div className="min-w-0 lg:col-span-2">
+            <ConnectionsOverview items={connections} locale={locale} />
+          </div>
+
           {openFinanceSetup && (
             <Card id="open-finance" className="min-w-0 scroll-mt-20 lg:col-span-2">
               <CardHeader

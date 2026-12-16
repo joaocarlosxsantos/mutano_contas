@@ -38,6 +38,8 @@ import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useUsageProfile } from "@/components/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
 import { PluggyCredentialsGuide } from "./pluggy-guide";
+import { PluggyGuideDisclosure } from "./pluggy-guide-disclosure";
+import { isOpenFinanceActive } from "../connections-status";
 
 type Setup = Awaited<ReturnType<typeof import("@/server/actions/open-finance").getOpenFinanceSetup>>;
 type Remote = { id: string; name: string; type: "BANK" | "CREDIT" | "INVESTMENT"; currency: string };
@@ -357,7 +359,7 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
             </div>
           </div>
 
-          <PluggyCredentialsGuide key={userId} />
+          <PluggyGuideDisclosure key={userId} defaultOpen />
 
           <form
             onSubmit={async (e) => {
@@ -442,6 +444,8 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                 {translatePlanning(locale, "Remover")} </Button>
             </div>
           </section>
+
+          <PluggyGuideDisclosure key={userId} defaultOpen={!isOpenFinanceActive(setup.credentialConfigured, setup.connections)} />
 
           {hasConnections && activeConnection ? (
             <>
