@@ -16,9 +16,11 @@ export class PluggyHttpError extends Error {
 function safeEndpoint(path: string): string {
   const pathname = new URL(path, BASE).pathname;
   if (/^\/items\/[^/]+$/.test(pathname)) return "/items/:id";
+  if (/^\/items\/[^/]+\/resources$/.test(pathname)) return "/items/:id/resources";
+  if (/^\/accounts\/[^/]+\/balance$/.test(pathname)) return "/accounts/:id/balance";
   if (pathname === "/investments") return pathname;
   if (/^\/investments\/[^/]+\/transactions$/.test(pathname)) return "/investments/:id/transactions";
-  if (pathname === "/auth" || pathname === "/connect_token" || pathname === "/accounts" || pathname === "/bills" || pathname === "/v2/transactions") return pathname;
+  if (pathname === "/auth" || pathname === "/connect_token" || pathname === "/accounts" || pathname === "/bills" || pathname === "/loans" || pathname === "/v2/transactions") return pathname;
   return "/unknown";
 }
 
@@ -30,6 +32,10 @@ function safeProviderError(body: unknown, status: number, path: string, apiKey?:
   const url = new URL(path, BASE);
   const privateValues = [apiKey, ...[...url.searchParams.entries()].filter(([key]) => /item.?id|account.?id/i.test(key)).map(([, value]) => value)];
   if (/^\/items\/[^/]+$/.test(url.pathname)) privateValues.push(decodeURIComponent(url.pathname.slice("/items/".length)));
+  const itemResourcesPath = url.pathname.match(/^\/items\/([^/]+)\/resources$/);
+  if (itemResourcesPath) privateValues.push(decodeURIComponent(itemResourcesPath[1]!));
+  const accountBalancePath = url.pathname.match(/^\/accounts\/([^/]+)\/balance$/);
+  if (accountBalancePath) privateValues.push(decodeURIComponent(accountBalancePath[1]!));
   const investmentPath = url.pathname.match(/^\/investments\/([^/]+)\/transactions$/);
   if (investmentPath) privateValues.push(decodeURIComponent(investmentPath[1]!));
   for (const source of [record, requestBody && typeof requestBody === "object" ? requestBody as Record<string, unknown> : {}]) {
@@ -77,6 +83,12 @@ async function request(path: string, apiKey?: string, body?: unknown, signal?: A
 }
 
 const PLUGGY_ERROR_MESSAGES: Record<string, string> = {
+  "401:CLIENT_SECRET_EXPIRED": "O Client Secret da Pluggy expirou (validade de 180 dias). Gere um novo secret no painel da Pluggy e salve novamente nas configurações.",
+  "400:BALANCE_INVALID_REQUEST": "Não foi possível consultar o saldo em tempo real desta conta.",
+  "403:BALANCE_CONSENT_ERROR": "O consentimento para saldo em tempo real não está ativo. Reconecte sua conta no Open Finance.",
+  "404:BALANCE_NOT_FOUND": "Conta não encontrada na Pluggy para consulta de saldo em tempo real.",
+  "429:BALANCE_OPEN_FINANCE_RATE_LIMIT": "Limite de consultas de saldo em tempo real atingido. Aguarde alguns instantes.",
+  "503:BALANCE_INSTITUTION_RATE_LIMITED": "O banco limitou temporariamente as consultas de saldo. Tente novamente em instantes.",
   "403:LIST_ITEMS_FEATURE_NOT_ENABLED": "Esse item n\u00e3o pertence \u00e0 sua aplica\u00e7\u00e3o ou s\u00f3 existe em Demo. Confira a aplica\u00e7\u00e3o e o item selecionado.",
   "403": "A Pluggy recusou o acesso (403). Confira a aplica\u00e7\u00e3o e as permiss\u00f5es do item.",
   "404": "Item ou conta n\u00e3o encontrado na Pluggy. Confira o item e o v\u00ednculo da conta.",
@@ -121,6 +133,8 @@ export async function getPluggyItem(apiKey: string, itemId: string, signal?: Abo
     status: z.string().max(80),
     executionStatus: z.string().max(80).nullable().optional(),
     consentExpiresAt: z.string().nullable().optional(),
+    hasResourcesPendingAuthorization: z.boolean().nullable().optional(),
+    resourcesCollectedAt: z.string().nullable().optional(),
     error: z.object({
       code: z.string().max(80).nullable().optional(),
     }).nullable().optional(),
@@ -132,8 +146,38 @@ export async function getPluggyItem(apiKey: string, itemId: string, signal?: Abo
     status: known.has(item.status) ? item.status : "UNKNOWN",
     executionStatus: item.executionStatus ?? null,
     consentExpiresAt: item.consentExpiresAt ?? null,
+    hasResourcesPendingAuthorization: item.hasResourcesPendingAuthorization ?? null,
+    resourcesCollectedAt: item.resourcesCollectedAt ?? null,
     errorCode: item.error?.code ?? null,
   };
+}
+
+const pluggyItemResourceSchema = z.object({
+  id: z.string().min(1).max(200).optional(),
+  type: z.string().min(1).max(80),
+  status: z.string().min(1).max(80),
+}).passthrough();
+
+export async function getPluggyItemResources(apiKey: string, itemId: string, status?: string, signal?: AbortSignal) {
+  const params = new URLSearchParams({ page: "1", pageSize: "500" });
+  if (status) params.set("status", status);
+  const rows = await collect(`/items/${encodeURIComponent(itemId)}/resources?${params}`, apiKey, "page", signal);
+  return z.array(pluggyItemResourceSchema).parse(rows);
+}
+
+const pluggyAccountBalanceSchema = z.object({
+  balance: z.number().finite(),
+  blockedBalance: z.number().finite().nullable().optional(),
+  automaticallyInvestedBalance: z.number().finite().nullable().optional(),
+  closingBalance: z.number().finite().nullable().optional(),
+  currencyCode: z.string().length(3),
+  updateDateTime: z.string().min(1),
+});
+
+export async function getPluggyAccountBalance(apiKey: string, accountId: string, signal?: AbortSignal) {
+  return pluggyAccountBalanceSchema.parse(
+    await request(`/accounts/${encodeURIComponent(accountId)}/balance`, apiKey, undefined, signal),
+  );
 }
 
 export async function getPluggyItemStatus(apiKey: string, itemId: string, signal?: AbortSignal) {
@@ -188,6 +232,45 @@ export async function getPluggyBills(apiKey: string, accountId: string, signal?:
   const params = new URLSearchParams({ accountId, page: "1", pageSize: "500" });
   const rows = await collect(`/bills?${params}`, apiKey, "page", signal);
   return z.array(z.object({ id: z.string(), dueDate: z.string(), totalAmount: z.number().finite().nullable().optional(), totalAmountCurrencyCode: z.string(), minimumPaymentAmount: z.number().finite().nullable().optional() })).parse(rows);
+}
+
+const pluggyLoanInterestRateSchema = z.object({
+  taxType: z.string().max(80).nullable().optional(),
+  interestRateType: z.string().max(80).nullable().optional(),
+  calculationType: z.string().max(80).nullable().optional(),
+  preFixedRate: z.number().finite().nullable().optional(),
+  postFixedRate: z.number().finite().nullable().optional(),
+}).passthrough();
+
+const pluggyLoanSchema = z.object({
+  id: z.string().min(1).max(200),
+  itemId: z.string().min(1).max(200).optional(),
+  contractNumber: z.string().max(120).nullable().optional(),
+  productName: z.string().max(200).nullable().optional(),
+  type: z.string().max(100).nullable().optional(),
+  currencyCode: z.string().length(3).nullable().optional(),
+  dueDate: z.string().nullable().optional(),
+  firstInstallmentDueDate: z.string().nullable().optional(),
+  contractAmount: z.number().finite().nullable().optional(),
+  CET: z.number().finite().nullable().optional(),
+  interestRates: z.array(pluggyLoanInterestRateSchema).nullable().optional(),
+  installments: z.object({
+    totalNumberOfInstallments: z.number().int().nullable().optional(),
+    paidInstallments: z.number().int().nullable().optional(),
+    contractRemainingNumber: z.number().int().nullable().optional(),
+  }).passthrough().nullable().optional(),
+  payments: z.object({
+    contractOutstandingBalance: z.number().finite().nullable().optional(),
+    installmentAmount: z.number().finite().nullable().optional(),
+  }).passthrough().nullable().optional(),
+}).passthrough();
+
+export type PluggyLoan = z.infer<typeof pluggyLoanSchema>;
+
+export async function getPluggyLoans(apiKey: string, itemId: string, signal?: AbortSignal): Promise<PluggyLoan[]> {
+  const params = new URLSearchParams({ itemId, page: "1", pageSize: "500" });
+  const rows = await collect(`/loans?${params}`, apiKey, "page", signal);
+  return z.array(pluggyLoanSchema).parse(rows);
 }
 
 export const investmentRemoteId = (connectionId: string) => `investments:${connectionId}`;

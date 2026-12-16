@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({ sync: vi.fn(), findConnection: vi.fn(), markError: vi.fn().mockResolvedValue(undefined), dispatch: vi.fn(), owner: vi.fn().mockResolvedValue([]), select: vi.fn(), where: vi.fn(), decrypt: vi.fn(), update: vi.fn(), repair: vi.fn().mockResolvedValue(undefined) }));
@@ -349,5 +350,98 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
       const logs = JSON.stringify(log.mock.calls);
       for (const value of [candidate.id, candidate.userId, candidate.itemIdEnvelope, "private-item", "different-item", "private-invalid-envelope"]) expect(logs).not.toContain(value);
     } finally { log.mockRestore(); }
+  });
+});
+
+describe("webhook Pluggy: assinatura HMAC X-Pluggy-Signature", () => {
+  const currentSecret = "signing-current-secret";
+  const previousSecret = "signing-previous-secret";
+  const fixedNowMs = 1_700_000_000_000;
+  const fixedNowSec = Math.floor(fixedNowMs / 1000);
+
+  function signPayload(rawBody: string, signingSecret: string, timestampSec: number = fixedNowSec): string {
+    const v1 = createHmac("sha256", signingSecret).update(`${timestampSec}.${rawBody}`).digest("hex");
+    return `t=${timestampSec},v1=${v1}`;
+  }
+
+  function hmacRequest(body: unknown, signature?: string) {
+    const rawBody = JSON.stringify(body);
+    return new Request("https://app.test/api/open-finance/webhook", {
+      method: "POST",
+      headers: signature ? { "x-pluggy-signature": signature } : {},
+      body: rawBody,
+    });
+  }
+
+  it("aceita assinatura válida, agenda sync e aceita rotação com secret anterior", async () => {
+    mocks.findConnection.mockResolvedValue({ id: "conn-hmac", userId: "owner-1" });
+    const payload1 = updated("hmac-ok-1");
+    const sig1 = signPayload(JSON.stringify(payload1), currentSecret);
+    const res1 = await handlePluggyWebhook(
+      hmacRequest(payload1, sig1),
+      { webhookSecret: secret, signingSecrets: [currentSecret, previousSecret] },
+      { ...deps, now: () => fixedNowMs },
+    );
+    expect(res1.status).toBe(202);
+    expect(scheduled).toHaveLength(1);
+
+    const payload2 = updated("hmac-ok-prev");
+    const sig2 = signPayload(JSON.stringify(payload2), previousSecret);
+    const res2 = await handlePluggyWebhook(
+      hmacRequest(payload2, sig2),
+      { webhookSecret: secret, signingSecrets: [currentSecret, previousSecret] },
+      { ...deps, now: () => fixedNowMs },
+    );
+    expect(res2.status).toBe(202);
+    expect(scheduled).toHaveLength(2);
+  });
+
+  it("rejeita assinatura ausente, inválida ou expirada (> 5 min) mesmo com x-webhook-secret", async () => {
+    const payload = updated("hmac-bad");
+    const rawBody = JSON.stringify(payload);
+    const config = { webhookSecret: secret, signingSecrets: [currentSecret] };
+
+    const missing = await handlePluggyWebhook(
+      new Request("https://app.test/api/open-finance/webhook", {
+        method: "POST",
+        headers: { "x-webhook-secret": secret },
+        body: rawBody,
+      }),
+      config,
+      { ...deps, now: () => fixedNowMs },
+    );
+    expect(missing.status).toBe(401);
+
+    const invalid = await handlePluggyWebhook(
+      hmacRequest(payload, `t=${fixedNowSec},v1=${"0".repeat(64)}`),
+      config,
+      { ...deps, now: () => fixedNowMs },
+    );
+    expect(invalid.status).toBe(401);
+
+    const expired = await handlePluggyWebhook(
+      hmacRequest(payload, signPayload(rawBody, currentSecret, fixedNowSec - 301)),
+      config,
+      { ...deps, now: () => fixedNowMs },
+    );
+    expect(expired.status).toBe(401);
+
+    const futureExpired = await handlePluggyWebhook(
+      hmacRequest(payload, signPayload(rawBody, currentSecret, fixedNowSec + 301)),
+      config,
+      { ...deps, now: () => fixedNowMs },
+    );
+    expect(futureExpired.status).toBe(401);
+    expect(mocks.findConnection).not.toHaveBeenCalled();
+  });
+
+  it("sem signing secrets configurados mantém fallback via x-webhook-secret", async () => {
+    mocks.findConnection.mockResolvedValue({ id: "conn-fallback", userId: "owner-1" });
+    const res = await handlePluggyWebhook(
+      request(updated("fallback-ok")),
+      { webhookSecret: secret, signingSecrets: [undefined, ""] },
+      deps,
+    );
+    expect(res.status).toBe(202);
   });
 });

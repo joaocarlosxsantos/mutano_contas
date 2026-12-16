@@ -68,6 +68,20 @@ export const removeOpenFinanceConnectionSchema = z.object({
   deleteImported: z.boolean(),
 }).strict();
 
+export const refreshOpenFinanceAccountBalanceSchema = z.object({
+  accountId: localEntityIdSchema,
+}).strict();
+
+export const importPluggyLoansSchema = z.array(z.object({
+  name: z.string().trim().min(2).max(100).refine(value => !/[\u0000-\u001f\u007f]/.test(value)),
+  creditor: z.string().trim().max(100).refine(value => !/[\u0000-\u001f\u007f]/.test(value)).nullable().optional(),
+  kind: z.enum(["PERSONAL_LOAN", "FINANCING", "OVERDRAFT", "OTHER"]),
+  balanceCents: z.number().int().positive().max(MAX_CENTS),
+  monthlyRateBps: z.number().int().min(0).max(1_000_000),
+  minimumPaymentCents: z.number().int().min(0).max(MAX_CENTS),
+  dueDay: z.number().int().min(1).max(31),
+}).strict()).min(1).max(50);
+
 export function amountToCents(amount: number | null | undefined): number | null {
   if (amount == null) return null;
   if (!Number.isFinite(amount)) throw new Error("Valor monetário inválido.");
