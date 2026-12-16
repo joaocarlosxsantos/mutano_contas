@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { clearFailures, isRateLimited, recordFailure } from "@/lib/rate-limit";
+import { touchUserLastAccess } from "@/server/user-activity";
 
 // Hash fictício: e-mail inexistente também paga o custo do bcrypt (sem pista por tempo de resposta).
 const DUMMY_HASH = bcrypt.hashSync("senha-inexistente", 10);
@@ -82,5 +83,6 @@ export async function requireUserId(): Promise<string> {
   const session = await auth();
   const id = (session?.user as { id?: string } | undefined)?.id;
   if (!id) redirect("/login");
+  await touchUserLastAccess(id);
   return id;
 }

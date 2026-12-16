@@ -11,6 +11,7 @@ import { SiteChat } from "@/components/site-chat";
 import { Sidebar } from "@/components/sidebar";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
 import { getAccounts, getCategories } from "@/server/queries";
+import { touchUserLastAccess } from "@/server/user-activity";
 import { SectionTour } from "@/components/onboarding/section-tour";
 import type { Viewport } from "next";
 
@@ -24,7 +25,12 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!userId) redirect("/login");
 
   const [user] = await db
-    .select({ name: users.name, usageProfile: users.usageProfile, onboardedAt: users.onboardedAt })
+    .select({
+      name: users.name,
+      usageProfile: users.usageProfile,
+      onboardedAt: users.onboardedAt,
+      lastLoginAt: users.lastLoginAt,
+    })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
@@ -33,7 +39,11 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!user) redirect("/sessao-invalida");
   if (!user.onboardedAt) redirect("/onboarding");
 
-  const [accounts, categories] = await Promise.all([getAccounts(userId), getCategories(userId)]);
+  const [accounts, categories] = await Promise.all([
+    getAccounts(userId),
+    getCategories(userId),
+    touchUserLastAccess(userId, { lastKnownAt: user.lastLoginAt }),
+  ]);
 
   return (
     <UsageProfileProvider profile={user.usageProfile}><ConfirmProvider>
