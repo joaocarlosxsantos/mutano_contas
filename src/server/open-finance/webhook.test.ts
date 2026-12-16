@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ sync: vi.fn(), findConnection: vi.fn(), dispatch: vi.fn(), owner: vi.fn().mockResolvedValue([]), select: vi.fn(), where: vi.fn(), decrypt: vi.fn(), update: vi.fn(), repair: vi.fn().mockResolvedValue(undefined) }));
+const mocks = vi.hoisted(() => ({ sync: vi.fn(), findConnection: vi.fn(), markError: vi.fn().mockResolvedValue(undefined), dispatch: vi.fn(), owner: vi.fn().mockResolvedValue([]), select: vi.fn(), where: vi.fn(), decrypt: vi.fn(), update: vi.fn(), repair: vi.fn().mockResolvedValue(undefined) }));
 vi.mock("@/db", () => ({ db: { select: (...args: unknown[]) => {
   mocks.select(...args);
-  return { from: () => ({ where: (predicate: unknown) => { mocks.where(predicate); return { limit: mocks.owner }; }, limit: mocks.owner }) };
+  const query = { limit: mocks.owner, orderBy: () => query };
+  return { from: () => ({ where: (predicate: unknown) => { mocks.where(predicate); return query; }, limit: mocks.owner, orderBy: () => query }) };
 }, update: (...args: unknown[]) => { mocks.update(...args); return { set: (values: unknown) => ({ where: (predicate: unknown) => mocks.repair(values, predicate) }) }; } } }));
 vi.mock("./crypto", () => ({ decryptSecret: mocks.decrypt, secretFingerprint: (value: string) => `hash:${value}` }));
 vi.mock("./sync", () => ({ syncOpenFinanceForUser: mocks.sync }));
@@ -13,7 +14,7 @@ import { handlePluggyWebhook, pickOpenFinanceConnection } from "./webhook";
 
 const secret = "pluggy-secret";
 const scheduled: Array<() => Promise<void>> = [];
-const deps = { findConnection: mocks.findConnection, schedule: (task: () => Promise<void>) => { scheduled.push(task); } };
+const deps = { findConnection: mocks.findConnection, markConnectionError: mocks.markError, schedule: (task: () => Promise<void>) => { scheduled.push(task); } };
 const request = (body: unknown, headers: Record<string, string> = { "x-webhook-secret": secret }) =>
   new Request("https://app.test/api/open-finance/webhook", { method: "POST", headers, body: JSON.stringify(body) });
 const updated = (eventId: string, itemId = "item-1", clientUserId = "owner-1") => ({
@@ -49,10 +50,16 @@ describe("webhook Pluggy item/updated", () => {
     expect(mocks.dispatch).toHaveBeenCalledWith(expect.objectContaining({ userId: "owner-1", category: "syncAlerts", type: "pluggy_sync_updated" }));
   });
 
-  it("ignora eventos que não sejam item/updated e item desconhecido", async () => {
-    const ignored = await handlePluggyWebhook(request({ event: "item/error", eventId: "e-error", itemId: "item-1" }), secret, deps);
+  it("trata item/error atualizando status/lastErrorCode e ignora eventos desconhecidos", async () => {
+    mocks.findConnection.mockResolvedValueOnce({ id: "conn-err", userId: "owner-1" });
+    const errRes = await handlePluggyWebhook(request({ event: "item/error", eventId: "e-error", itemId: "item-1", error: { code: "USER_AUTHORIZATION_EXPIRED" } }), secret, deps);
+    expect(errRes.status).toBe(200);
+    expect(mocks.markError).toHaveBeenCalledWith("conn-err", "owner-1", "LOGIN_ERROR", "webhook:PLUGGY_ITEM_LOGIN_ERROR_USER_AUTHORIZATION_EXPIRED");
+
+    const ignored = await handlePluggyWebhook(request({ event: "item/waiting_user_input", eventId: "e-wait", itemId: "item-1" }), secret, deps);
     expect(ignored.status).toBe(200);
-    expect(mocks.findConnection).not.toHaveBeenCalled();
+    expect(await ignored.json()).toMatchObject({ ignored: true });
+
     mocks.findConnection.mockResolvedValue(null);
     const unknown = await handlePluggyWebhook(request(updated("e-unknown", "outro-item")), secret, deps);
     expect(unknown.status).toBe(200);
@@ -220,9 +227,9 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
       }
       expect((await handlePluggyWebhook(makeRequest(privateBody, { ...auth, "content-length": "20000" }), secret, deps)).status).toBe(413);
       expect(warn).toHaveBeenLastCalledWith("[pluggy-webhook]", { status: "invalid_request", httpStatus: 413 });
-      await handlePluggyWebhook(request({ event: "item/error", eventId: "123456789012-private-tail", itemId: privateItem, extra: privateBody }), secret, deps);
-      expect(info).toHaveBeenCalledWith("[pluggy-webhook]", { status: "received", event: "item/error", eventId: "123456789012" });
-      expect(info).toHaveBeenCalledWith("[pluggy-webhook]", { status: "ignored", event: "item/error" });
+      await handlePluggyWebhook(request({ event: "item/waiting_user_input", eventId: "123456789012-private-tail", itemId: privateItem, extra: privateBody }), secret, deps);
+      expect(info).toHaveBeenCalledWith("[pluggy-webhook]", { status: "received", event: "item/waiting_user_input", eventId: "123456789012" });
+      expect(info).toHaveBeenCalledWith("[pluggy-webhook]", { status: "ignored", event: "item/waiting_user_input" });
       mocks.findConnection.mockResolvedValue(null);
       await handlePluggyWebhook(request(updated("received-ok-event", privateItem)), secret, deps);
       expect(info).toHaveBeenCalledWith("[pluggy-webhook]", { status: "received", event: "item/updated", eventId: "received-ok-" });
@@ -289,8 +296,8 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
       if (failRepair) mocks.repair.mockRejectedValueOnce(new Error("private-repair-error"));
       const body = { event: "item/updated", eventId: `fallback-${failRepair}`, itemId: "private-item" };
       expect((await handlePluggyWebhook(request(body), secret, fallbackDeps)).status).toBe(202);
-      expect(mocks.owner).toHaveBeenNthCalledWith(2, 50);
-      expect(mocks.where).toHaveBeenCalledTimes(1);
+      expect(mocks.owner).toHaveBeenNthCalledWith(2, 100);
+      expect(mocks.where).toHaveBeenCalledTimes(2);
       expect(mocks.decrypt).toHaveBeenCalledWith(candidate.itemIdEnvelope, candidate.userId, "itemId");
       expect(mocks.repair).toHaveBeenCalledWith({ itemIdHash: "hash:private-item" }, expect.anything());
       const { PgDialect } = await import("drizzle-orm/pg-core");
@@ -305,7 +312,21 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
     mocks.decrypt.mockImplementationOnce(() => { throw new Error("invalid-envelope-secret"); }).mockReturnValueOnce("private-item");
     expect((await handlePluggyWebhook(request(updated("invalid-then-match", "private-item", "foreign-owner")), secret, fallbackDeps)).status).toBe(202);
     expect(mocks.decrypt).toHaveBeenCalledTimes(2);
-    expect(mocks.where).toHaveBeenCalledTimes(1);
+    expect(mocks.where).toHaveBeenCalledTimes(2);
+  });
+  it("percorre todos os lotes ordenados quando ha mais de 100 conexoes", async () => {
+    const firstBatch = Array.from({ length: 100 }, (_, i) => ({
+      id: `conn-${String(i).padStart(3, "0")}`,
+      userId: "other-owner",
+      itemIdEnvelope: `env-${i}`,
+    }));
+    const secondBatch = [candidate];
+    mocks.owner.mockResolvedValueOnce([]).mockResolvedValueOnce(firstBatch).mockResolvedValueOnce(secondBatch);
+    mocks.decrypt.mockImplementation((env: string) => (env === candidate.itemIdEnvelope ? "private-item" : "other-item"));
+    const res = await handlePluggyWebhook(request(updated("multi-batch", "private-item")), secret, fallbackDeps);
+    expect(res.status).toBe(202);
+    expect(mocks.owner).toHaveBeenCalledTimes(3);
+    expect(mocks.decrypt).toHaveBeenCalledTimes(101);
   });
   it("clientUserId estrangeiro não impede achar o dono único pelo envelope", () => {
     expect(pickOpenFinanceConnection([{ userId: "owner" }], "foreign")).toEqual({ userId: "owner" });

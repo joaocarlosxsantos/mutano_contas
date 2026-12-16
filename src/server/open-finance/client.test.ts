@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authenticatePluggy, getPluggyAccounts, getPluggyBills, getPluggyInvestmentSnapshot, investmentRemoteId, getPluggyItem, getPluggyItemStatus, getPluggyTransactions, PluggyHttpError, pluggyErrorForUser } from "./client";
+import { authenticatePluggy, createPluggyConnectToken, getPluggyAccounts, getPluggyBills, getPluggyInvestmentSnapshot, investmentRemoteId, getPluggyItem, getPluggyItemStatus, getPluggyTransactions, PluggyHttpError, pluggyErrorForUser } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -190,14 +190,39 @@ describe("Pluggy client", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.pluggy.ai/items/item-id");
   });
 
-  it("lê status do item sem campo connector", async () => {
-    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({
-      id: "item-id", status: "UPDATED", executionStatus: "SUCCESS",
-    }), { status: 200 }));
+  it("lê status do item sem campo connector, incluindo consentExpiresAt e errorCode", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({
+      id: "item-id",
+      status: "LOGIN_ERROR",
+      executionStatus: "ERROR",
+      consentExpiresAt: "2027-01-15T12:00:00.000Z",
+      error: { code: "USER_AUTHORIZATION_EXPIRED", message: "consent expired" },
+    }), { status: 200 })));
     vi.stubGlobal("fetch", fetchMock);
     const item = await getPluggyItem("api-key", "item-id");
-    expect(item.status).toBe("UPDATED");
-    expect(item.executionStatus).toBe("SUCCESS");
+    expect(item.status).toBe("LOGIN_ERROR");
+    expect(item.executionStatus).toBe("ERROR");
+    expect(item.consentExpiresAt).toBe("2027-01-15T12:00:00.000Z");
+    expect(item.errorCode).toBe("USER_AUTHORIZATION_EXPIRED");
+    expect(await getPluggyItemStatus("api-key", "item-id")).toEqual({
+      status: "LOGIN_ERROR",
+      executionStatus: "ERROR",
+      errorCode: "USER_AUTHORIZATION_EXPIRED",
+    });
+  });
+
+  it("createPluggyConnectToken envia clientUserId e avoidDuplicates dentro de options", async () => {
+    const fetchMock = vi.fn().mockResolvedValue(new Response(JSON.stringify({ accessToken: "connect-tok" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const token = await createPluggyConnectToken("api-key", { clientUserId: "user-123" });
+    expect(token).toBe("connect-tok");
+    expect(fetchMock).toHaveBeenCalledWith(
+      "https://api.pluggy.ai/connect_token",
+      expect.objectContaining({
+        method: "POST",
+        body: JSON.stringify({ options: { clientUserId: "user-123", avoidDuplicates: true } }),
+      }),
+    );
   });
 
   it("preserves sanitized 403 code/message without credentials or IDs and maps it for the UI", async () => {

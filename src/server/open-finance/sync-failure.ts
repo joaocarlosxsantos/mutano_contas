@@ -4,11 +4,23 @@ import { PluggyHttpError } from "./client";
 export type SyncStage = "load" | "lock" | "credentials" | "auth" | "item" | "accounts" | "investments" | "bills" | "transactions" | "persist" | "finalize";
 
 const OWN_CODE = /^PLUGGY_[A-Z_]{1,100}$/;
-const EXECUTION_STATUSES = new Set(["CREATED", "PROCESSING", "SUCCESS", "PARTIAL_SUCCESS", "ERROR"]);
+const EXECUTION_STATUSES = new Set([
+  "CREATED",
+  "PROCESSING",
+  "SUCCESS",
+  "PARTIAL_SUCCESS",
+  "ERROR",
+  "USER_AUTHORIZATION_EXPIRED",
+  "LOGIN_ERROR",
+]);
 
-export function pluggyItemFailure(status: string, executionStatus: string | null): Error {
-  const execution = executionStatus && EXECUTION_STATUSES.has(executionStatus) ? executionStatus : "UNKNOWN";
-  return new Error(`PLUGGY_ITEM_${status}_${execution}`);
+export function pluggyItemFailure(status: string, executionStatus: string | null, errorCode?: string | null): Error {
+  const detail = errorCode && EXECUTION_STATUSES.has(errorCode)
+    ? errorCode
+    : executionStatus && EXECUTION_STATUSES.has(executionStatus)
+      ? executionStatus
+      : "UNKNOWN";
+  return new Error(`PLUGGY_ITEM_${status}_${detail}`);
 }
 
 const sqlState = (value: unknown): string | null => {

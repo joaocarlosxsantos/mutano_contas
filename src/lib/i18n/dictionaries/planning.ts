@@ -998,7 +998,9 @@ export const ptBR = {
   "Se você tiver 2 cartões do mesmo banco, coloque os últimos 4 dígitos no nome do cartão em Contas & Categorias (ex.: Itaú 4321) para evitar confusão.": "Se você tiver 2 cartões do mesmo banco, coloque os últimos 4 dígitos no nome do cartão em Contas & Categorias (ex.: Itaú 4321) para evitar confusão.",
   "O link direto do atalho para iPhone ainda não está disponível neste ambiente. Enquanto isso, você pode configurar a automação manualmente no app Atalhos usando o token gerado no card acima.": "O link direto do atalho para iPhone ainda não está disponível neste ambiente. Enquanto isso, você pode configurar a automação manualmente no app Atalhos usando o token gerado no card acima.",
   "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.": "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.",
-  "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).": "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda)."
+  "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).": "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).",
+  "Consentimento expirado em {0}": "Consentimento expirado em {0}",
+  "Validade do consentimento: {0}": "Validade do consentimento: {0}"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -1999,7 +2001,9 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Se você tiver 2 cartões do mesmo banco, coloque os últimos 4 dígitos no nome do cartão em Contas & Categorias (ex.: Itaú 4321) para evitar confusão.": "If you have 2 cards from the same bank, add the last 4 digits to the card name in Accounts & Categories (e.g., Itaú 4321) to avoid confusion.",
   "O link direto do atalho para iPhone ainda não está disponível neste ambiente. Enquanto isso, você pode configurar a automação manualmente no app Atalhos usando o token gerado no card acima.": "The direct iPhone shortcut link is not available in this environment yet. In the meantime, you can set up the automation manually in the Shortcuts app using the token generated in the card above.",
   "Vídeo demonstrativo mostrando como criar a automação de Transação do Apple Pay no app Atalhos do iPhone e selecionar um ou vários cartões.": "Demo video showing how to create the Apple Pay Transaction automation in the iPhone Shortcuts app and select one or multiple cards.",
-  "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).": "Demo video · Apple Pay automation in the iPhone Shortcuts app (on-demand playback)."
+  "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).": "Demo video · Apple Pay automation in the iPhone Shortcuts app (on-demand playback).",
+  "Consentimento expirado em {0}": "Consent expired on {0}",
+  "Validade do consentimento: {0}": "Consent valid until {0}"
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }

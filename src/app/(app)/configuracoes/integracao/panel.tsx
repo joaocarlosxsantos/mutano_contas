@@ -474,6 +474,20 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                         : translatePlanning(locale, "Nenhuma sincronização concluída")}
                     </p>
 
+                    {activeConnection.consentExpiresAt ? (
+                      <p
+                        className={`text-xs ${
+                          activeConnection.consentExpired
+                            ? "font-medium text-[var(--text-out)]"
+                            : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        {activeConnection.consentExpired
+                          ? translatePlanning(locale, "Consentimento expirado em {0}", new Date(activeConnection.consentExpiresAt).toLocaleDateString(locale === "en" ? "en-US" : "pt-BR"))
+                          : translatePlanning(locale, "Validade do consentimento: {0}", new Date(activeConnection.consentExpiresAt).toLocaleDateString(locale === "en" ? "en-US" : "pt-BR"))}
+                      </p>
+                    ) : null}
+
                     {setup.connections.length > 1 ? (
                       <div className="pt-2">
                         <label htmlFor="conn-selector" className="sr-only">{translatePlanning(locale, "Trocar conexão")}</label>

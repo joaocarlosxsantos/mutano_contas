@@ -403,6 +403,8 @@ export const ptBR = {
   "Informe sua senha atual.": "Informe sua senha atual.",
   "Muitas tentativas de confirmação.{0}": "Muitas tentativas de confirmação.{0}",
   "O nome não pode ultrapassar {0} caracteres.": "O nome não pode ultrapassar {0} caracteres.",
+  "O consentimento desta conexão expirou. Renove a autorização no Pluggy Passport ou reconecte sua conta.": "O consentimento desta conexão expirou. Renove a autorização no Pluggy Passport ou reconecte sua conta.",
+  "Erro de acesso no banco. Confira suas credenciais ou renove a autorização no Pluggy.": "Erro de acesso no banco. Confira suas credenciais ou renove a autorização no Pluggy.",
   "User not found": "User not found"
 };
 
@@ -809,6 +811,8 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Informe sua senha atual.": "Enter your current password.",
   "Muitas tentativas de confirmação.{0}": "Too many confirmation attempts.{0}",
   "O nome não pode ultrapassar {0} caracteres.": "Name cannot exceed {0} characters.",
+  "O consentimento desta conexão expirou. Renove a autorização no Pluggy Passport ou reconecte sua conta.": "This connection's consent has expired. Renew authorization in Pluggy Passport or reconnect your account.",
+  "Erro de acesso no banco. Confira suas credenciais ou renove a autorização no Pluggy.": "Bank sign-in error. Check your credentials or renew authorization in Pluggy.",
   "User not found": "User not found"
 };
 

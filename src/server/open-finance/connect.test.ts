@@ -6,7 +6,9 @@ const mocks = vi.hoisted(() => ({
   fetchMock: vi.fn(),
   dbCredentials: [] as unknown[],
   dbConnections: [] as unknown[],
+  dbUsers: [] as unknown[],
   dbAccounts: [] as unknown[],
+  txExecutes: [] as unknown[],
   insertedCredentials: [] as unknown[],
   insertedConnections: [] as unknown[],
 }));
@@ -27,40 +29,50 @@ vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
 }));
 
-vi.mock("@/db", () => ({
-  db: {
-    select: vi.fn().mockImplementation((fields) => {
-      // Diferencia seleção de credentials x connections
-      return {
-        from: vi.fn().mockImplementation((table) => {
-          const isCredentials = table?.tableName === "open_finance_credentials" || Boolean(fields?.clientIdEnvelope);
-          return {
-            where: vi.fn().mockImplementation(() => ({
-              limit: vi.fn().mockImplementation(() => {
-                if (isCredentials) {
-                  return Promise.resolve(mocks.dbCredentials);
-                }
-                return Promise.resolve(mocks.dbConnections);
-              }),
-            })),
-          };
-        }),
-      };
-    }),
-    insert: vi.fn().mockImplementation((table) => ({
-      values: vi.fn().mockImplementation((val) => {
-        if (table?.tableName === "open_finance_credentials" || val.clientIdEnvelope) {
-          mocks.insertedCredentials.push(val);
-        } else {
-          mocks.insertedConnections.push(val);
-        }
+vi.mock("@/db", () => {
+  const select = vi.fn().mockImplementation((fields) => {
+    return {
+      from: vi.fn().mockImplementation((table) => {
+        const isCredentials = table?.tableName === "open_finance_credentials" || Boolean(fields?.clientIdEnvelope);
+        const isUsers = Boolean(fields && Object.keys(fields).length === 1 && "id" in fields && !("status" in fields) && !("userId" in fields) && table?.[Symbol.for("drizzle:Name")] === "users");
+        const whereResult = (rows: unknown[]) => ({
+          limit: vi.fn().mockResolvedValue(rows),
+          then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows).then(resolve),
+        });
         return {
-          onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
+          where: vi.fn().mockImplementation(() => {
+            if (isCredentials) return whereResult(mocks.dbCredentials);
+            if (isUsers) return whereResult(mocks.dbUsers);
+            return whereResult(mocks.dbConnections);
+          }),
         };
       }),
-    })),
-  },
-}));
+    };
+  });
+  const insert = vi.fn().mockImplementation((table) => ({
+    values: vi.fn().mockImplementation((val) => {
+      if (table?.tableName === "open_finance_credentials" || val.clientIdEnvelope) {
+        mocks.insertedCredentials.push(val);
+      } else {
+        mocks.insertedConnections.push(val);
+      }
+      return {
+        onConflictDoUpdate: vi.fn().mockResolvedValue(undefined),
+      };
+    }),
+  }));
+  const execute = vi.fn().mockImplementation((query: unknown) => {
+    mocks.txExecutes.push(query);
+    return Promise.resolve([]);
+  });
+  const dbObj = {
+    select,
+    insert,
+    execute,
+    transaction: vi.fn().mockImplementation(async (callback: (tx: unknown) => Promise<unknown>) => callback(dbObj)),
+  };
+  return { db: dbObj };
+});
 
 import {
   saveOpenFinanceCredentials,
@@ -80,7 +92,9 @@ describe("Open Finance F14: Credenciais Pluggy por usuário (TDD)", () => {
     mocks.profile = "integracao_total";
     mocks.dbCredentials = [];
     mocks.dbConnections = [];
+    mocks.dbUsers = [];
     mocks.dbAccounts = [];
+    mocks.txExecutes = [];
     mocks.insertedCredentials = [];
     mocks.insertedConnections = [];
     process.env.APP_ENCRYPTION_KEY = Buffer.alloc(32, 1).toString("base64");
@@ -258,9 +272,12 @@ describe("Open Finance F14: Credenciais Pluggy por usuário (TDD)", () => {
         clientId: "user1-client-id",
         clientSecret: "user1-secret-key",
       });
-      // Validar que o connectToken foi criado para o clientUserId correto
+      // Validar que o connectToken foi criado para o clientUserId correto dentro de options
       expect(fetchCalls[1].body).toMatchObject({
-        clientUserId: "user-owner-1",
+        options: {
+          clientUserId: "user-owner-1",
+          avoidDuplicates: true,
+        },
       });
     });
 
@@ -319,7 +336,7 @@ describe("Open Finance F14: Credenciais Pluggy por usuário (TDD)", () => {
   });
 
   describe("connectPluggyItem (Anti-IDOR com credenciais do usuário)", () => {
-    it("rejeita itemId que não pertence ao clientUserId do usuário na Pluggy", async () => {
+    it("rejeita itemId quando clientUserId pertence a outro usuário do Mutano", async () => {
       const encryptedClient = encryptSecret("my-client", "user-owner-1", "clientId");
       const encryptedSecret = encryptSecret("my-secret", "user-owner-1", "clientSecret");
 
@@ -331,6 +348,7 @@ describe("Open Finance F14: Credenciais Pluggy por usuário (TDD)", () => {
           updatedAt: new Date(),
         },
       ];
+      mocks.dbUsers = [{ id: "victim-user-999" }];
 
       vi.stubGlobal(
         "fetch",
@@ -339,7 +357,7 @@ describe("Open Finance F14: Credenciais Pluggy por usuário (TDD)", () => {
             return new Response(JSON.stringify({ apiKey: "temp-api-key" }), { status: 200 });
           }
           if (url.includes("/items/")) {
-            // Item pertence a outro usuário
+            // Item pertence a outro usuário do Mutano
             return new Response(
               JSON.stringify({
                 id: "item-victim",
@@ -356,6 +374,28 @@ describe("Open Finance F14: Credenciais Pluggy por usuário (TDD)", () => {
       const res = await connectPluggyItem({ itemId: "item-victim" });
       expect(res.error).toBe("Item não autorizado para este usuário.");
       expect(mocks.insertedConnections).toHaveLength(0);
+      expect(mocks.txExecutes).toHaveLength(1);
+    });
+
+    it("aceita item do Passport/Dashboard com clientUserId próprio da Pluggy (não é usuário do Mutano)", async () => {
+      mocks.dbCredentials = [{
+        userId: "user-owner-1",
+        clientIdEnvelope: encryptSecret("my-client", "user-owner-1", "clientId"),
+        clientSecretEnvelope: encryptSecret("my-secret", "user-owner-1", "clientSecret"),
+        updatedAt: new Date(),
+      }];
+      mocks.dbUsers = [];
+      mocks.dbConnections = [];
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+        if (url.endsWith("/auth")) return new Response(JSON.stringify({ apiKey: "temp-api-key" }), { status: 200 });
+        if (url.includes("/items/")) return new Response(JSON.stringify({ id: "item-passport-uuid", clientUserId: "pluggy-passport-user-uuid", status: "UPDATED" }), { status: 200 });
+        return new Response("Not found", { status: 404 });
+      }));
+
+      const res = await connectPluggyItem({ itemId: "item-passport-uuid" });
+      expect(res.error).not.toBe("Item não autorizado para este usuário.");
+      expect(mocks.insertedConnections).toHaveLength(1);
+      expect(mocks.txExecutes).toHaveLength(1);
     });
 
     it("aceita item do Meu Pluggy/Passport sem clientUserId quando as credenciais do usuário leem o item", async () => {
@@ -394,6 +434,41 @@ describe("Open Finance F14: Credenciais Pluggy por usuário (TDD)", () => {
       const res = await connectPluggyItem({ itemId: "item-shared" });
       expect(res.error).toBe("Item não autorizado para este usuário.");
       expect(mocks.insertedConnections).toHaveLength(0);
+    });
+
+    it("getOpenFinanceSetup lê consentExpiresAt da Pluggy e traduz USER_AUTHORIZATION_EXPIRED", async () => {
+      mocks.dbCredentials = [{
+        userId: "user-owner-1",
+        clientIdEnvelope: encryptSecret("my-client", "user-owner-1", "clientId"),
+        clientSecretEnvelope: encryptSecret("my-secret", "user-owner-1", "clientSecret"),
+        updatedAt: new Date(),
+      }];
+      mocks.dbConnections = [{
+        id: "conn-exp",
+        itemIdEnvelope: encryptSecret("item-exp", "user-owner-1", "itemId"),
+        label: "Itaú",
+        status: "LOGIN_ERROR",
+        lastErrorCode: "item:PLUGGY_ITEM_LOGIN_ERROR_USER_AUTHORIZATION_EXPIRED",
+        lastAttemptAt: null,
+        lastSyncedAt: null,
+        importFromDate: new Date("2026-01-01"),
+      }];
+      vi.stubGlobal("fetch", vi.fn().mockImplementation(async (url: string) => {
+        if (url.endsWith("/auth")) return new Response(JSON.stringify({ apiKey: "temp-api-key" }), { status: 200 });
+        if (url.includes("/items/")) {
+          return new Response(JSON.stringify({
+            id: "item-exp",
+            status: "LOGIN_ERROR",
+            executionStatus: "ERROR",
+            consentExpiresAt: "2026-12-01T00:00:00.000Z",
+          }), { status: 200 });
+        }
+        return new Response("Not found", { status: 404 });
+      }));
+
+      const setup = await getOpenFinanceSetup();
+      expect(setup.connections[0]?.consentExpiresAt).toBe("2026-12-01T00:00:00.000Z");
+      expect(setup.connections[0]?.lastErrorMessage).toContain("consentimento desta conexão expirou");
     });
   });
 });
