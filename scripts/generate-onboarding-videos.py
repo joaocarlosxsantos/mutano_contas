@@ -263,8 +263,9 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
       display: flex; justify-content: space-between; align-items: flex-start; gap: 12px;
       flex-wrap: wrap;
     }
-    .h3 { font-size: 15px; font-weight: 700; }
-    .sub { font-size: 12px; color: var(--text-muted); margin-top: 2px; }
+    .h3 { font-size: 16px; font-weight: 600; }
+    .sub { font-size: 14px; line-height: 1.5; color: var(--text-muted); margin-top: 2px; }
+    .sub-xs { font-size: 12px; line-height: 1.45; color: var(--text-muted); margin-top: 2px; }
     .progress-track {
       height: 8px; border-radius: 999px; background: var(--surface-3); overflow: hidden;
     }
@@ -274,8 +275,11 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
     }
     .guidance {
       background: var(--surface); border: 1px solid var(--line);
-      border-radius: 12px; padding: 12px; font-size: 12.5px; line-height: 1.5;
-      display: flex; flex-direction: column; gap: 6px;
+      border-radius: 12px; padding: 14px; font-size: 14px; line-height: 1.6;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .guidance ol {
+      padding-left: 20px; display: flex; flex-direction: column; gap: 6px;
     }
     .grid-2 {
       display: grid; grid-template-columns: 1fr 1fr; gap: 12px;
@@ -294,8 +298,8 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
       box-shadow: 0 0 0 3px rgba(4, 120, 87, 0.16);
       background: #F6FBF9;
     }
-    .choice-title { font-size: 13px; font-weight: 700; margin-bottom: 4px; }
-    .choice-desc { font-size: 12px; color: var(--text-muted); line-height: 1.45; }
+    .choice-title { font-size: 14px; font-weight: 600; margin-bottom: 4px; }
+    .choice-desc { font-size: 14px; color: var(--text-muted); line-height: 1.5; }
     .notice {
       background: var(--warn-soft); border: 1px solid var(--warn-border);
       border-radius: 10px; padding: 10px 12px; font-size: 12px; line-height: 1.45;
@@ -483,28 +487,30 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
               <div class="wizard-head">
                 <div>
                   <div class="h3">Assistente de configuração Pluggy</div>
-                  <div class="sub">Passo 1 de 6 · Um passo por vez, sem pressa. Suas chaves não ficam salvas neste guia.</div>
+                  <div class="sub">Passo 1 de 6 · Um passo por vez. Suas chaves não ficam salvas neste guia.</div>
                 </div>
                 <div class="btn btn-outline">Abrir Pluggy Passport ↗</div>
               </div>
               <div class="progress-track"><div class="progress-fill" style="width: 16.6%;"></div></div>
-              <div class="h3">1. Escolha como você vai conectar seus bancos</div>
+              <div class="h3">1. Escolha como conectar seus bancos</div>
               <div class="guidance">
-                <div><strong>O que fazer:</strong> Escolha abaixo se você vai começar pelo Pluggy Passport ou se já tem suas chaves geradas.</div>
-                <div><strong>Como fazer:</strong> Clique em uma das duas opções abaixo para liberar o próximo passo.</div>
-                <div style="color:var(--text-muted)"><strong>Por que isso importa:</strong> O Pluggy Passport é o painel oficial onde você autoriza seus bancos com segurança.</div>
+                <p>Selecione abaixo se você vai começar do zero ou se já tem suas chaves.</p>
+                <ol>
+                  <li>Escolha uma das duas opções abaixo.</li>
+                  <li>Na dúvida, clique em "Meus próprios dados via Pluggy Passport".</li>
+                  <li>Clique em "Próximo passo" para continuar.</li>
+                </ol>
               </div>
               <div class="grid-2">
                 <div class="choice" id="opt-personal">
                   <div class="choice-title">Meus próprios dados via Pluggy Passport</div>
-                  <div class="choice-desc">Você conecta seus bancos no Pluggy Passport e gera seu Client ID e Client Secret lá dentro.</div>
+                  <div class="choice-desc">Conecte seus bancos e gere suas chaves no Pluggy Passport.</div>
                 </div>
                 <div class="choice" id="opt-existing">
                   <div class="choice-title">Já tenho Client ID e Client Secret</div>
-                  <div class="choice-desc">Use se você já gerou suas chaves no Pluggy Passport ou já tem uma aplicação liberada.</div>
+                  <div class="choice-desc">Use se você já gerou suas chaves antes.</div>
                 </div>
               </div>
-              <div class="notice">Você não precisa saber programar: a autorização do banco acontece direto no site ou app oficial do seu banco pelo Pluggy Passport.</div>
               <div class="footer-nav">
                 <div class="btn btn-ghost btn-disabled">Voltar</div>
                 <div class="btn btn-primary btn-disabled" id="btn-next">Próximo passo</div>
@@ -714,7 +720,16 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
             <div class="card" style="display:flex;flex-direction:column;gap:14px;">
               <div>
                 <div class="h3">Configurar Pluggy Open Finance</div>
-                <div class="sub">Passo 4 de 6 · Cole o Client ID e o Client Secret sem espaços extras</div>
+                <div class="sub-xs">Confira com a Pluggy se a modalidade da aplicação permite o uso pretendido.</div>
+              </div>
+              <div class="guidance" style="background:var(--surface-2);">
+                <div class="h3">4. Cole e valide as chaves aqui</div>
+                <p>Preencha o formulário desta página com as chaves que você copiou.</p>
+                <ol>
+                  <li>Role até os campos Client ID e Client Secret nesta página.</li>
+                  <li>Cole os dois códigos sem espaços extras.</li>
+                  <li>Clique para salvar e validar a conexão.</li>
+                </ol>
               </div>
               <div class="field">
                 <div class="label">Client ID</div>
@@ -727,7 +742,7 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
                 <div class="input" id="inp-sec"><span id="txt-sec" style="color:var(--text-muted)">Ex.: 00000000-0000-0000-0000-000000000000</span></div>
               </div>
               <div style="font-size:11.5px;color:var(--text-muted);">
-                🔒 Criptografia AES-256-GCM. O Client Secret é validado na Pluggy e nunca é devolvido ao navegador.
+                🔒 Criptografia AES-256-GCM com chave de ambiente. O Client Secret é validado na Pluggy e nunca é devolvido ao navegador nem exposto em logs.
               </div>
               <div>
                 <div class="btn btn-primary" id="btn-save-creds">Salvar e validar credenciais</div>
@@ -776,24 +791,24 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
         <div class="scroll-stage" id="stage">
           <div class="container">
             <div class="card" style="display:flex;flex-direction:column;gap:16px;text-align:center;">
-              <div style="margin:0 auto;width:44px;height:44px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);display:grid;place-items:center;font-size:20px;">💳</div>
+              <div style="margin:0 auto;width:48px;height:48px;border-radius:12px;background:var(--surface-2);border:1px solid var(--line);display:grid;place-items:center;font-size:20px;">💳</div>
               <div>
                 <div class="h3">Conectar ao Open Finance</div>
-                <div class="sub">Suas credenciais estão configuradas. Conecte pelo botão abaixo ou cole seu itemId.</div>
+                <div class="sub-xs">Suas credenciais estão configuradas. Conecte sua primeira conta ou cartão diretamente pelo Pluggy Connect.</div>
               </div>
               <div>
                 <div class="btn btn-primary" id="btn-connect-acc">+ Conectar conta</div>
               </div>
-              <div style="border-top:1px solid var(--line);padding-top:14px;text-align:left;display:flex;flex-direction:column;gap:8px;">
-                <div class="label">Ou vincule pelo itemId do Passport / Meu Pluggy</div>
-                <div class="hint">Cole o itemId copiado no painel do Pluggy (passport.pluggy.ai).</div>
+              <div style="border-top:1px solid var(--line);padding-top:16px;text-align:left;display:flex;flex-direction:column;gap:8px;">
+                <div style="font-size:14px;font-weight:500;color:var(--text);">Ou vincule pelo itemId do Passport / Meu Pluggy</div>
+                <div class="sub-xs">Cole o itemId copiado no painel do Pluggy (passport.pluggy.ai ou Dashboard Demo). Ele vincula a conexão à sua conta sem abrir o widget.</div>
                 <div style="display:flex;gap:8px;flex-wrap:wrap;">
                   <div class="input" id="inp-itemid" style="flex:1;min-width:200px;"><span id="txt-itemid" style="color:var(--text-muted)">Cole o itemId aqui</span></div>
                   <div class="btn btn-outline" id="btn-link-item">Vincular itemId</div>
                 </div>
               </div>
               <div class="banner-ok" id="conn-ok">
-                ✓ Conexão autorizada. Sincronize agora e confira o resultado por conta.
+                ✓ Conexão autorizada. Sincronize agora e confira o resultado por conta para confirmar a leitura dos dados.
               </div>
             </div>
           </div>
@@ -1007,23 +1022,23 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
                   <span class="h3">Banco Demo</span>
                   <span class="crumb" id="status-pill">Conectado</span>
                 </div>
-                <div class="sub" id="sync-sub">Pronto para vincular contas e sincronizar</div>
+                <div class="sub-xs" id="sync-sub">Pronto para vincular contas e sincronizar</div>
               </div>
               <div class="btn btn-primary" id="btn-sync-now">↻ Sincronizar agora</div>
             </div>
 
             <div class="card" style="padding:0;overflow:hidden;">
-              <div id="row-linked" style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;border-bottom:1px solid var(--line);transition:background 0.2s;">
+              <div id="row-linked" style="display:flex;justify-content:space-between;align-items:center;padding:16px;border-bottom:1px solid var(--line);transition:background 0.2s;">
                 <div>
-                  <div style="font-size:13.5px;font-weight:600;">Contas vinculadas</div>
-                  <div class="sub" id="linked-count">Associar contas da Pluggy às contas do Mutano Contas</div>
+                  <div style="font-size:14px;font-weight:500;">Contas vinculadas</div>
+                  <div class="sub-xs" id="linked-count">Nenhuma conta local associada à Pluggy</div>
                 </div>
                 <span style="font-size:16px;color:var(--text-muted);">›</span>
               </div>
-              <div style="display:flex;justify-content:space-between;align-items:center;padding:14px 16px;">
+              <div style="display:flex;justify-content:space-between;align-items:center;padding:16px;">
                 <div>
-                  <div style="font-size:13.5px;font-weight:600;">Histórico e faturas</div>
-                  <div class="sub">Detalhes e contadores da última leitura</div>
+                  <div style="font-size:14px;font-weight:500;">Histórico e faturas</div>
+                  <div class="sub-xs">Detalhes e contadores da última leitura</div>
                 </div>
                 <span style="font-size:16px;color:var(--text-muted);">›</span>
               </div>
@@ -1038,9 +1053,9 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
         <div class="modal-backdrop" id="accounts-modal">
           <div class="modal-box">
             <div class="h3">Contas vinculadas</div>
-            <div class="sub">Associe as contas descobertas na Pluggy às suas contas locais.</div>
-            <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;">
-              <div style="font-size:13px;font-weight:600;">Conta Principal · Conta Bancária</div>
+            <div class="sub-xs">Associe as contas descobertas na Pluggy às suas contas locais cadastradas.</div>
+            <div style="background:var(--surface-2);border:1px solid var(--line);border-radius:12px;padding:14px;display:flex;flex-direction:column;gap:8px;">
+              <div style="font-size:14px;font-weight:500;">Conta Principal · Conta Bancária</div>
               <div class="input" id="select-acc">
                 <span id="select-acc-txt">Selecione uma conta bancária</span>
                 <span>▾</span>
@@ -1068,7 +1083,7 @@ def build_scene_html(step: dict, is_mobile: bool, duration_s: float) -> str:
         schedule(0.64, () => {
           clickAt('#btn-save-link');
           document.getElementById('accounts-modal').classList.remove('show');
-          document.getElementById('linked-count').textContent = '1 conta em sincronização automática';
+          document.getElementById('linked-count').textContent = '1 conta(s) em sincronização automática';
         });
         schedule(0.75, () => moveTo('#btn-sync-now'));
         schedule(0.84, () => {
@@ -1218,7 +1233,12 @@ def main() -> int:
         help="IDs dos passos a gerar (ex.: v-apple-pay). Padrão: todos.",
     )
     args = parser.parse_args()
-    selected_steps = [s for s in STEPS if not args.only or s["id"] in args.only]
+    only_ids = (
+        {item.strip() for raw in args.only for item in raw.split(",") if item.strip()}
+        if args.only
+        else None
+    )
+    selected_steps = [s for s in STEPS if only_ids is None or s["id"] in only_ids]
     if not selected_steps:
         print(f"Nenhum passo encontrado para --only={args.only}", file=sys.stderr)
         return 1
@@ -1257,7 +1277,7 @@ def main() -> int:
                 final_dur = get_duration(ffmpeg_exe, out_mp4)
                 print(f"  -> {out_name}: {final_dur:.2f}s | {size_kb:.1f} KB")
 
-    print("\nConcluído! Todos os 12 vídeos foram gerados em public/onboarding/.")
+    print(f"\nConcluído! {len(selected_steps) * 2} vídeos gerados em public/onboarding/.")
     return 0
 
 

@@ -29,81 +29,46 @@ function localizedpaths(locale: Locale) {
   ] as const;
 }
 
-function localizedstepMedia(locale: Locale) {
-  return [
-    {
-      src: "/onboarding/02-meu-pluggy.webp",
-      alt: translatePlanning(locale, "Exemplo da tela do Pluggy Passport mostrando a conexão de um banco."),
-      caption: translatePlanning(locale, "Exemplo · Tela do Pluggy Passport para conectar seus bancos."),
-    },
-    {
-      src: "/onboarding/03-aplicacoes.webp",
-      alt: translatePlanning(locale, "Exemplo da área Acesso API do Pluggy Passport exibindo o Client ID."),
-      caption: translatePlanning(locale, "Exemplo · Onde gerar suas chaves no Pluggy Passport."),
-    },
-    {
-      src: "/onboarding/04-secret.webp",
-      alt: translatePlanning(locale, "Exemplo da geração do Client Secret com o código protegido na tela."),
-      caption: translatePlanning(locale, "Exemplo · Geração do Client Secret (mantenha esse código sempre em segredo)."),
-    },
-    {
-      src: "/onboarding/08-colar-validar.webp",
-      alt: translatePlanning(locale, "Exemplo dos campos de Client ID e Client Secret preenchidos no Mutano Contas."),
-      caption: translatePlanning(locale, "Exemplo · Campos para colar e validar suas chaves no Mutano Contas."),
-    },
-    {
-      src: "/onboarding/06-demo.webp",
-      alt: translatePlanning(locale, "Exemplo da conexão no Mutano Contas pela janela de autorização ou colando o itemId."),
-      caption: translatePlanning(locale, "Exemplo · Conexão do banco pela janela de autorização ou pelo itemId."),
-    },
-    {
-      src: "/onboarding/09-sync.webp",
-      alt: translatePlanning(locale, "Exemplo do resultado da sincronização de contas no Mutano Contas."),
-      caption: translatePlanning(locale, "Exemplo · Confirmação da sincronização das suas contas."),
-    },
-  ];
-}
-
 function localizedstepVideos(locale: Locale) {
   return [
     {
-      src: "/onboarding/v1-caminho-pluggy.mp4?v=2",
-      mobileSrc: "/onboarding/v1-caminho-pluggy-mobile.mp4?v=2",
+      src: "/onboarding/v1-caminho-pluggy.mp4?v=3",
+      mobileSrc: "/onboarding/v1-caminho-pluggy-mobile.mp4?v=3",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando a escolha entre Pluggy Passport (uso pessoal) e chaves já geradas."),
       caption: translatePlanning(locale, "Vídeo 1 · Como começar no Pluggy Passport (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 1: no Passo 1, escolha \"Meus próprios dados via Pluggy Passport\" se você está conectando seus bancos pela primeira vez. Se já gerou seu Client ID e Client Secret antes, escolha a segunda opção. Depois, clique em \"Próximo passo\"."),
     },
     {
-      src: "/onboarding/v2-passport-banco.mp4?v=2",
-      mobileSrc: "/onboarding/v2-passport-banco-mobile.mp4?v=2",
+      src: "/onboarding/v2-passport-banco.mp4?v=3",
+      mobileSrc: "/onboarding/v2-passport-banco-mobile.mp4?v=3",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como acessar o Pluggy Passport e conectar um banco com segurança."),
       caption: translatePlanning(locale, "Vídeo 2 · Como conectar seu banco no Pluggy Passport (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 2: clique em \"Abrir Pluggy Passport\" para abrir passport.pluggy.ai/acesso-api em uma nova aba, entre na sua conta, escolha seu banco e conclua a autorização oficial no ambiente do próprio banco. Depois, volte para esta página do Mutano Contas."),
     },
     {
-      src: "/onboarding/v3-passport-chaves.mp4?v=2",
-      mobileSrc: "/onboarding/v3-passport-chaves-mobile.mp4?v=2",
+      src: "/onboarding/v3-passport-chaves.mp4?v=3",
+      mobileSrc: "/onboarding/v3-passport-chaves-mobile.mp4?v=3",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando onde gerar e copiar o Client ID e o Client Secret no Pluggy Passport."),
       caption: translatePlanning(locale, "Vídeo 3 · Como gerar Client ID e Client Secret no Passport (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 3: no Pluggy Passport, acesse a área Acesso API, gere suas credenciais, copie o Client ID e salve o Client Secret em um gerenciador de senhas porque ele só aparece na hora da geração."),
     },
     {
-      src: "/onboarding/v4-colar-validar.mp4?v=2",
-      mobileSrc: "/onboarding/v4-colar-validar-mobile.mp4?v=2",
+      src: "/onboarding/v4-colar-validar.mp4?v=3",
+      mobileSrc: "/onboarding/v4-colar-validar-mobile.mp4?v=3",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como colar o Client ID e o Client Secret no Mutano Contas e validar."),
       caption: translatePlanning(locale, "Vídeo 4 · Como colar e validar suas chaves no Mutano Contas (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 4: role até o formulário de credenciais nesta página, cole o Client ID e o Client Secret sem espaços extras ou aspas e clique para salvar e validar."),
     },
     {
-      src: "/onboarding/v5-conectar-itemid.mp4?v=2",
-      mobileSrc: "/onboarding/v5-conectar-itemid-mobile.mp4?v=2",
+      src: "/onboarding/v5-conectar-itemid.mp4?v=3",
+      mobileSrc: "/onboarding/v5-conectar-itemid-mobile.mp4?v=3",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como conectar o banco pelo botão Conectar conta ou colando o itemId do Passport."),
       caption: translatePlanning(locale, "Vídeo 5 · Como conectar a conta ou colar o itemId (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 5: o itemId é o código que identifica a conexão do seu banco no Pluggy Passport. Se você já conectou o banco no Passo 2, copie o itemId lá no Passport, cole no campo \"Ou vincule pelo itemId do Passport / Meu Pluggy\" e clique em \"Vincular itemId\". Se preferir conectar na hora, clique em \"Conectar conta\"."),
     },
     {
-      src: "/onboarding/v6-sincronizar.mp4?v=2",
-      mobileSrc: "/onboarding/v6-sincronizar-mobile.mp4?v=2",
+      src: "/onboarding/v6-sincronizar.mp4?v=3",
+      mobileSrc: "/onboarding/v6-sincronizar-mobile.mp4?v=3",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como vincular contas do banco às contas do Mutano Contas e sincronizar."),
       caption: translatePlanning(locale, "Vídeo 6 · Como vincular contas e sincronizar seus dados (20–40s)."),
       transcript: translatePlanning(locale, "Resumo do vídeo 6: na conexão criada, abra \"Contas vinculadas\", selecione a conta correspondente no Mutano Contas, clique em \"Salvar vínculo\" e depois clique em \"Sincronizar agora\" para conferir o status."),
@@ -138,7 +103,6 @@ export function PluggyCredentialsGuide() {
   const [step, setStep] = useState(1);
   const [path, setPath] = useState<ReturnType<typeof localizedpaths>[number]["id"] | null>(null);
   const selectedPath = localizedpaths(locale).find((item) => item.id === path);
-  const media = localizedstepMedia(locale)[step - 1];
   const video = localizedstepVideos(locale)[step - 1];
 
   return (
@@ -274,7 +238,6 @@ export function PluggyCredentialsGuide() {
         </div> : null}
       </div>
 
-      <OnboardingMediaSlot key={media.src} src={media.src} alt={media.alt} caption={media.caption} />
       <OnboardingMediaSlot key={video.src} type="video" src={video.src} mobileSrc={video.mobileSrc} alt={video.alt} caption={video.caption} transcript={video.transcript} />
 
       <div className="flex items-center justify-between gap-2 border-t border-[var(--line)] pt-3">
