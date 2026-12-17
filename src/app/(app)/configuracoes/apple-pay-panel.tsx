@@ -7,7 +7,7 @@ import { useLocale } from "@/lib/i18n/context";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 
 export const DEFAULT_APPLE_SHORTCUT_URL =
-  "https://www.icloud.com/shortcuts/295da05f2ad84f1b869f4618093fad69";
+  "https://www.icloud.com/shortcuts/de5242516fbc4511b8c360c9aecd9472";
 
 /** Valida que a URL do atalho iCloud usa HTTPS antes de expô-la como link clicável. */
 export function resolveAppleShortcutUrl(rawUrl: string | undefined): string | null {
