@@ -68,6 +68,7 @@ export const users = pgTable("users", {
   name: text("name").notNull(),
   email: text("email").notNull().unique(),
   passwordHash: text("password_hash").notNull(),
+  sessionVersion: integer("session_version").notNull().default(1),
   externalTokenVersion: integer("external_token_version").notNull().default(1),
   usageProfile: text("usage_profile").$type<"integracao_total" | "hibrido" | "manual">().notNull().default("hibrido"),
 
@@ -82,7 +83,10 @@ export const users = pgTable("users", {
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-});
+}, (t) => [
+  index("users_created_at_idx").on(t.createdAt),
+  index("users_last_login_at_idx").on(t.lastLoginAt),
+]);
 
 export const rateLimits = pgTable("rate_limits", {
   key: text("key").primaryKey(),
@@ -352,6 +356,7 @@ export const transactions = pgTable(
   },
   (t) => [
     index("transactions_user_date_idx").on(t.userId, t.date),
+    index("transactions_created_at_idx").on(t.createdAt),
     index("transactions_account_idx").on(t.accountId),
     index("transactions_category_idx").on(t.categoryId),
     index("transactions_recurring_idx").on(t.recurringRuleId),

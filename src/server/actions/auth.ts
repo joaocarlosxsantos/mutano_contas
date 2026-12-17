@@ -9,7 +9,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { accounts, categories, users } from "@/db/schema";
-import { signIn, signOut } from "@/lib/auth";
+import { auth, revokeUserSessions, signIn, signOut } from "@/lib/auth";
 import { DEFAULT_CATEGORIES } from "@/lib/default-categories";
 import { checkSharedRateLimit, clearSharedFailures, isSharedRateLimited, recordSharedFailure } from "@/server/rate-limit";
 import { safeNameSchema } from "@/server/validation/sanitization";
@@ -167,5 +167,14 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
 }
 
 export async function logoutAction() {
+  try {
+    const session = await auth();
+    const userId = (session?.user as { id?: string } | undefined)?.id;
+    if (userId) {
+      await revokeUserSessions(userId);
+    }
+  } catch {
+    // Best-effort: não trava logout em erro transitório de sessão/banco.
+  }
   await signOut({ redirectTo: "/login" });
 }

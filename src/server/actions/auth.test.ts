@@ -7,6 +7,8 @@ vi.mock("next-auth", () => ({
 import { AuthError } from "next-auth";
 
 const mocks = vi.hoisted(() => ({
+  auth: vi.fn(),
+  revokeUserSessions: vi.fn(),
   signIn: vi.fn(),
   signOut: vi.fn(),
   redirect: vi.fn((url: string) => {
@@ -21,6 +23,8 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/auth", () => ({
+  auth: mocks.auth,
+  revokeUserSessions: mocks.revokeUserSessions,
   signIn: mocks.signIn,
   signOut: mocks.signOut,
 }));
@@ -48,7 +52,7 @@ vi.mock("@/db", () => ({
   db: { transaction: vi.fn() },
 }));
 
-import { loginAction } from "./auth";
+import { loginAction, logoutAction } from "./auth";
 
 function makeLoginForm(email: string, password: string) {
   const fd = new FormData();
@@ -99,5 +103,31 @@ describe("loginAction", () => {
     expect(mocks.clearSharedFailures).toHaveBeenCalledWith("login:ok@teste.com");
     expect(mocks.redirect).toHaveBeenCalledWith("/painel");
     expect(mocks.recordSharedFailure).not.toHaveBeenCalled();
+  });
+});
+
+describe("logoutAction", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mocks.signOut.mockResolvedValue(undefined);
+    mocks.revokeUserSessions.mockResolvedValue(undefined);
+  });
+
+  it("incrementa sessionVersion do usuário logado antes de chamar signOut", async () => {
+    mocks.auth.mockResolvedValueOnce({ user: { id: "usr_42" } });
+
+    await logoutAction();
+
+    expect(mocks.revokeUserSessions).toHaveBeenCalledWith("usr_42");
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectTo: "/login" });
+  });
+
+  it("não trava logout se revogação falhar de forma transitória", async () => {
+    mocks.auth.mockResolvedValueOnce({ user: { id: "usr_42" } });
+    mocks.revokeUserSessions.mockRejectedValueOnce(new Error("db timeout"));
+
+    await logoutAction();
+
+    expect(mocks.signOut).toHaveBeenCalledWith({ redirectTo: "/login" });
   });
 });

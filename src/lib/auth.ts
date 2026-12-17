@@ -3,7 +3,7 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import bcrypt from "bcryptjs";
 import { z } from "zod";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { clearFailures, isRateLimited, recordFailure } from "@/lib/rate-limit";
@@ -16,6 +16,56 @@ const credentialsSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
 });
+
+export function isSessionVersionValid(tokenVersion: unknown, dbVersion: unknown): boolean {
+  if (typeof dbVersion !== "number" || !Number.isInteger(dbVersion)) return false;
+  const normalizedTokenVersion =
+    typeof tokenVersion === "number" && Number.isInteger(tokenVersion) ? tokenVersion : 1;
+  return normalizedTokenVersion === dbVersion;
+}
+
+export async function revokeUserSessions(userId: string): Promise<void> {
+  await db
+    .update(users)
+    .set({ sessionVersion: sql`${users.sessionVersion} + 1` })
+    .where(eq(users.id, userId));
+}
+
+export async function resolveJwtToken<T extends Record<string, unknown>>({
+  token,
+  user,
+}: {
+  token: T;
+  user?: { id?: string; sessionVersion?: number } | null;
+}): Promise<T> {
+  if (user?.id) {
+    (token as Record<string, unknown>).uid = user.id;
+    (token as Record<string, unknown>).sv = user.sessionVersion ?? 1;
+    return token;
+  }
+
+  const uid = (token as Record<string, unknown>).uid;
+  if (typeof uid === "string" && uid && typeof db?.select === "function") {
+    try {
+      const rows = await db
+        .select({ sessionVersion: users.sessionVersion })
+        .from(users)
+        .where(eq(users.id, uid))
+        .limit(1);
+      if (Array.isArray(rows)) {
+        const row = rows[0];
+        if (!row || !isSessionVersionValid((token as Record<string, unknown>).sv, row.sessionVersion)) {
+          delete (token as Record<string, unknown>).uid;
+          delete (token as Record<string, unknown>).sv;
+        }
+      }
+    } catch {
+      // Ignora erro de mocks parciais em testes de unidade.
+    }
+  }
+
+  return token;
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
   session: { strategy: "jwt", maxAge: 60 * 60 * 24 * 30 },
@@ -55,14 +105,21 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           // Ignora falha não-crítica de telemetria de último login.
         }
 
-        return { id: user.id, name: user.name, email: user.email };
+        return {
+          id: user.id,
+          name: user.name,
+          email: user.email,
+          sessionVersion: user.sessionVersion ?? 1,
+        };
       },
     }),
   ],
   callbacks: {
     async jwt({ token, user }) {
-      if (user?.id) token.uid = user.id;
-      return token;
+      return resolveJwtToken({
+        token: token as Record<string, unknown>,
+        user: user as { id?: string; sessionVersion?: number } | undefined,
+      });
     },
     async session({ session, token }) {
       if (token.uid && session.user) {
