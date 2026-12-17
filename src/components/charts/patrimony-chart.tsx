@@ -15,6 +15,7 @@ import {
 import { useLocale } from "@/lib/i18n/context";
 import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 import { formatAxisCents, formatCents } from "@/lib/money";
+import { useHideValues } from "@/components/privacy-values";
 import { buildPatrimonyData, getMoneyScale } from "./chart-utils";
 import { VIZ } from "./palette";
 import { MoneyTooltip } from "./tooltip";
@@ -47,6 +48,7 @@ export function PatrimonyChart({
 }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const { hidden } = useHideValues();
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
 
   const data = buildPatrimonyData(
@@ -79,7 +81,7 @@ export function PatrimonyChart({
     <figure
       className="min-w-0 w-full max-w-full"
       aria-label={t("Composição patrimonial: patrimônio líquido de {total}.", {
-        total: formatCents(netWorthCents, locale),
+        total: hidden ? t("Valor oculto") : formatCents(netWorthCents, locale),
       })}
     >
       <div
@@ -100,7 +102,7 @@ export function PatrimonyChart({
               type="number"
               domain={scale.domain}
               ticks={scale.ticks}
-              tickFormatter={(value) => formatAxisCents(Number(value), locale).replace("-", "−")}
+              tickFormatter={(value) => (hidden ? "••••" : formatAxisCents(Number(value), locale).replace("-", "−"))}
               tickLine={false}
               axisLine={false}
               tick={axisTick}

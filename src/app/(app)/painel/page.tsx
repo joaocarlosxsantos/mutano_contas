@@ -21,7 +21,8 @@ import {
   getUser,
 } from "@/server/queries";
 import { monthRefFromParam, monthRefToParam, monthLabel } from "@/lib/dates";
-import { formatCents, pct } from "@/lib/money";
+import { pct } from "@/lib/money";
+import { SensitiveMoney } from "@/components/ui/money";
 import {
   balanceCents,
   emergencyTargetCents,
@@ -284,7 +285,7 @@ export default async function DashboardPage({
                 />
               </div>
               <p className="muted mt-0.5 hidden text-xs sm:block truncate">
-                {formatCents(summary.variableCents, locale)} {dict["variável"]}
+                <SensitiveMoney cents={summary.variableCents} locale={locale} /> {dict["variável"]}
               </p>
             </div>
 
@@ -468,15 +469,15 @@ export default async function DashboardPage({
                         height={8}
                       />
                       <p className="muted mt-2 text-xs leading-relaxed">
-                        {dict["Base de cálculo: custo de vida de "]}<strong>{formatCents(costBase, locale)}</strong>{dict[" por mês"]}
+                        {dict["Base de cálculo: custo de vida de "]}<strong><SensitiveMoney cents={costBase} locale={locale} /></strong>{dict[" por mês"]}
                         {avgCost > 0 ? dict[" (média real recente)"] : dict[" (estimado em 70% da renda)"]}
-                        {saved > emergencySaved ? `${dict[" · Total em metas: "]}${formatCents(saved, locale)}` : ""}.
+                        {saved > emergencySaved ? <>{dict[" · Total em metas: "]}<SensitiveMoney cents={saved} locale={locale} /></> : ""}.
                       </p>
                       <div className="mt-3">
                         <Hint tone={runway >= user.emergencyMonths ? "good" : "info"}>
                           {runway >= user.emergencyMonths
                             ? dict["Reserva completa. O excedente pode ir para investimentos de longo prazo."]
-                            : `${runway === 1 ? dict["Cobre 1 mês sem renda."] : `${dict["Cobre "]}${runway}${dict[" meses sem renda."]}`}${dict[" Faltam "]}${formatCents(Math.max(0, emergencyTarget - emergencySaved), locale)}${dict[" para a meta."]}`}
+                            : <>{runway === 1 ? dict["Cobre 1 mês sem renda."] : `${dict["Cobre "]}${runway}${dict[" meses sem renda."]}`}{dict[" Faltam "]}<SensitiveMoney cents={Math.max(0, emergencyTarget - emergencySaved)} locale={locale} />{dict[" para a meta."]}</>}
                         </Hint>
                       </div>
                     </div>

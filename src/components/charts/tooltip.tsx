@@ -5,6 +5,7 @@ import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 
 
 
+import { useHideValues } from "@/components/privacy-values";
 import { chartMoney } from "./chart-utils";
 
 type Item = { name?: string; value?: number; color?: string; dataKey?: string | number };
@@ -14,6 +15,7 @@ export function MoneyTooltip({ active, payload, label }: {
 }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const { hidden } = useHideValues();
 
   if (!active || !payload?.length) return null;
   return (
@@ -23,7 +25,7 @@ export function MoneyTooltip({ active, payload, label }: {
         {payload.map((item, index) => (
           <li key={item.dataKey ?? index} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
             <span>{item.name ? t(item.name) : item.name}</span>
-            <span className="tnum font-medium">{chartMoney(Number(item.value ?? 0), locale)}</span>
+            <span className="tnum font-medium">{hidden ? "••••" : chartMoney(Number(item.value ?? 0), locale)}</span>
           </li>
         ))}
       </ul>

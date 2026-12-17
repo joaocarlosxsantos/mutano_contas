@@ -58,6 +58,7 @@ try {
   var stored = localStorage.getItem('fin-theme');
   var dark = stored ? stored === 'dark' : window.matchMedia('(prefers-color-scheme: dark)').matches;
   if (dark) document.documentElement.classList.add('dark');
+  if (localStorage.getItem('fin-hide-values') === '1') document.documentElement.classList.add('hide-values');
 } catch (e) {}
 `;
 

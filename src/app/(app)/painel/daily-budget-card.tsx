@@ -1,10 +1,8 @@
 import { Card, CardHeader } from "@/components/ui/card";
-import { Money } from "@/components/ui/money";
+import { Money, SensitiveMoney } from "@/components/ui/money";
 import type { DailyBudgetResult } from "@/lib/daily-budget";
 import type { Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
-
-import { formatCents } from "@/lib/money";
 
 export function DailyBudgetCard({
   dailyBudget,
@@ -59,13 +57,13 @@ export function DailyBudgetCard({
           {availableBalanceCents !== null && availableBalanceCents !== undefined && (
             <span>
               {dict["Saldo:"]}{" "}
-              <strong className="font-medium text-[var(--text)]">{formatCents(availableBalanceCents, locale)}</strong>
+              <strong className="font-medium text-[var(--text)]"><SensitiveMoney cents={availableBalanceCents} locale={locale} /></strong>
             </span>
           )}
           {reservedCommitmentsCents !== undefined && (
             <span>
               {dict["Reservado:"]}{" "}
-              <strong className="font-medium text-[var(--text)]">{formatCents(reservedCommitmentsCents, locale)}</strong>
+              <strong className="font-medium text-[var(--text)]"><SensitiveMoney cents={reservedCommitmentsCents} locale={locale} /></strong>
             </span>
           )}
           <span>

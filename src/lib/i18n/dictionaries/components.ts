@@ -278,7 +278,10 @@ export const ptBR = {
   "Faturas / Dívidas": "Faturas / Dívidas",
   "Composição patrimonial: patrimônio líquido de {total}.": "Composição patrimonial: patrimônio líquido de {total}.",
   "Gráfico de composição patrimonial e compromissos": "Gráfico de composição patrimonial e compromissos",
-  "Valor": "Valor"
+  "Valor": "Valor",
+  "Ocultar valores": "Ocultar valores",
+  "Mostrar valores": "Mostrar valores",
+  "Valor oculto": "Valor oculto"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -559,7 +562,10 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Faturas / Dívidas": "Invoices / Debts",
   "Composição patrimonial: patrimônio líquido de {total}.": "Net worth composition: net worth of {total}.",
   "Gráfico de composição patrimonial e compromissos": "Net worth & commitments chart",
-  "Valor": "Amount"
+  "Valor": "Amount",
+  "Ocultar valores": "Hide values",
+  "Mostrar valores": "Show values",
+  "Valor oculto": "Hidden value"
 };
 
 export function getComponentsDict(locale: Locale) { return locale === "en" ? en : ptBR; }

@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { AlertTriangle } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
-import { formatCents } from "@/lib/money";
+import { SensitiveMoney } from "@/components/ui/money";
 import { monthRefToParam, type MonthRef } from "@/lib/dates";
 import type { BudgetOverview } from "@/server/queries";
 import { cn } from "@/lib/cn";
@@ -72,10 +72,10 @@ export function BudgetCard({
 
       <div className="mb-2 flex items-baseline justify-between gap-3">
         <span className="tnum font-mono text-xl font-semibold tracking-tight text-[var(--text)]">
-          {formatCents(overview.budgetedSpentCents, locale)}
+          <SensitiveMoney cents={overview.budgetedSpentCents} locale={locale} />
         </span>
         <span className="tnum font-mono text-xs text-[var(--text-muted)]">
-          {dict["de "]}{formatCents(overview.totalLimitCents, locale)}
+          {dict["de "]}<SensitiveMoney cents={overview.totalLimitCents} locale={locale} />
         </span>
       </div>
       <Progress
@@ -111,7 +111,7 @@ export function BudgetCard({
       {overview.unbudgetedSpentCents > 0 ? (
         <p className="mt-3 flex items-center gap-1.5 text-xs text-[var(--text-muted)]">
           <AlertTriangle className="size-3 shrink-0 text-[var(--text-warn)]" />
-          <span>{formatCents(overview.unbudgetedSpentCents, locale)}{dict[" em categorias sem limite."]}</span>
+          <span><SensitiveMoney cents={overview.unbudgetedSpentCents} locale={locale} />{dict[" em categorias sem limite."]}</span>
         </p>
       ) : null}
     </section>

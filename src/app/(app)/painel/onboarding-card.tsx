@@ -10,7 +10,7 @@ import { TOUR_REQUEST_EVENT } from "@/components/onboarding/section-tour";
 import { PWA_INSTALL_REQUEST_EVENT } from "@/components/pwa-install-banner";
 import { canUseCapability, type UsageProfile } from "@/lib/usage-profile";
 import { fiftyThirtyTwenty } from "@/lib/finance";
-import { formatCents } from "@/lib/money";
+import { SensitiveMoney } from "@/components/ui/money";
 import { useLocale } from "@/lib/i18n/context";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
@@ -87,20 +87,20 @@ export function OnboardingCard({
             <div className="mt-4 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3.5 sm:p-4">
               <p className="text-xs font-semibold text-[var(--text-brand)]">
                 {dict["Prévia 50/30/20 para sua renda de "]}
-                {formatCents(incomeCents, locale)}
+                <SensitiveMoney cents={incomeCents} locale={locale} />
               </p>
               <div className="mt-3 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
                 <div className="rounded-lg bg-[var(--surface)] p-2.5">
                   <p className="text-[0.6875rem] text-[var(--text-muted)]">{dict["Essenciais (50%)"]}</p>
-                  <p className="tnum mt-0.5 text-sm font-semibold text-[var(--text)]">{formatCents(split.necessitiesCents, locale)}</p>
+                  <p className="tnum mt-0.5 text-sm font-semibold text-[var(--text)]"><SensitiveMoney cents={split.necessitiesCents} locale={locale} /></p>
                 </div>
                 <div className="rounded-lg bg-[var(--surface)] p-2.5">
                   <p className="text-[0.6875rem] text-[var(--text-muted)]">{dict["Estilo de vida (30%)"]}</p>
-                  <p className="tnum mt-0.5 text-sm font-semibold text-[var(--text)]">{formatCents(split.wantsCents, locale)}</p>
+                  <p className="tnum mt-0.5 text-sm font-semibold text-[var(--text)]"><SensitiveMoney cents={split.wantsCents} locale={locale} /></p>
                 </div>
                 <div className="rounded-lg bg-[var(--surface)] p-2.5">
                   <p className="text-[0.6875rem] text-[var(--text-muted)]">{dict["Futuro (20%)"]}</p>
-                  <p className="tnum mt-0.5 text-sm font-semibold text-[var(--text)]">{formatCents(split.futureCents, locale)}</p>
+                  <p className="tnum mt-0.5 text-sm font-semibold text-[var(--text)]"><SensitiveMoney cents={split.futureCents} locale={locale} /></p>
                 </div>
               </div>
             </div>

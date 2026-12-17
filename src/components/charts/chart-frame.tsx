@@ -4,6 +4,7 @@ import { useLocale } from "@/lib/i18n/context";
 import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode, type PointerEvent } from "react";
+import { useHideValues } from "@/components/privacy-values";
 import { chartMoney } from "./chart-utils";
 import { MoneyTooltip } from "./tooltip";
 
@@ -64,11 +65,14 @@ export function ChartFrame({ title, data, series, empty, loading = false, childr
 }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const { hidden } = useHideValues();
 
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
   const last = data.at(-1);
   const summary = last
-    ? `${last.label}: ${series.map((item) => `${item.name} ${chartMoney(Number(last[item.key] ?? 0), locale)}`).join("; ")}.`
+    ? hidden
+      ? `${last.label}: ${t("Valor oculto")}.`
+      : `${last.label}: ${series.map((item) => `${item.name} ${chartMoney(Number(last[item.key] ?? 0), locale)}`).join("; ")}.`
     : t("Sem dados no período.");
   const busy = loading || !hydrated;
   const selected = interaction?.selection && data[interaction.selection.index];
@@ -85,7 +89,7 @@ export function ChartFrame({ title, data, series, empty, loading = false, childr
                   <svg aria-hidden="true" width="20" height="8"><path d="M0 4H20" stroke={item.color} strokeWidth={1.75} strokeDasharray={item.dash ?? (index ? "4 4" : undefined)} /></svg>
                   {item.name}
                 </span>{" "}
-                <span className="tnum sr-only text-[var(--text)] sm:not-sr-only sm:inline-block">{chartMoney(Number(last[item.key] ?? 0), locale)}</span>
+                <span className="tnum sr-only text-[var(--text)] sm:not-sr-only sm:inline-block">{hidden ? "••••" : chartMoney(Number(last[item.key] ?? 0), locale)}</span>
               </li>
             ))}
           </ul>
@@ -113,7 +117,7 @@ export function ChartFrame({ title, data, series, empty, loading = false, childr
             {data.map((row, index) => <div key={index}>
               <dt className="mb-1 font-medium">{row.label || t("Período {number}", { number: index + 1 })}</dt>
               {series.map((item) => <dd key={item.key} className="flex flex-wrap justify-between gap-x-3 gap-y-1">
-                <span>{item.name}</span><span className="tnum">{chartMoney(Number(row[item.key] ?? 0), locale)}</span>
+                <span>{item.name}</span><span className="tnum">{hidden ? "••••" : chartMoney(Number(row[item.key] ?? 0), locale)}</span>
               </dd>)}
             </div>)}
           </dl>
