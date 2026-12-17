@@ -1,7 +1,7 @@
 import { MessageCircle, UserCheck } from "lucide-react";
 import { formatCents } from "@/lib/money";
 import { buildWhatsAppLink } from "@/lib/whatsapp";
-import { Money } from "@/components/ui/money";
+import { Money, SensitiveMoney } from "@/components/ui/money";
 import type { PersonReceivable } from "@/server/split-queries";
 import type { Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
@@ -54,9 +54,17 @@ export function ReceivablesSection({
                   <p className="truncate font-medium text-[var(--text)]">{p.name}</p>
                   <p className="muted truncate text-xs">
                     {p.count} {p.count === 1 ? dict["despesa"] : dict["despesas"]}
-                    {p.splitCents > 0 && p.billCents > 0
-                      ? ` (${formatCents(p.splitCents, locale)} ${dict["lançamentos"]} + ${formatCents(p.billCents, locale)} ${dict["contas"]})`
-                      : ""}
+                    {p.splitCents > 0 && p.billCents > 0 ? (
+                      <>
+                        {" ("}
+                        <SensitiveMoney cents={p.splitCents} locale={locale} />
+                        {` ${dict["lançamentos"]} + `}
+                        <SensitiveMoney cents={p.billCents} locale={locale} />
+                        {` ${dict["contas"]})`}
+                      </>
+                    ) : (
+                      ""
+                    )}
                     {p.phone ? ` · ${p.phone}` : ""}
                   </p>
                 </div>
@@ -70,7 +78,7 @@ export function ReceivablesSection({
                       target="_blank"
                       rel="noopener noreferrer"
                       aria-label={`${dict["Cobrar "]}${p.name}${dict[" no WhatsApp"]}`}
-                      title={`${dict["Enviar cobrança de "]}${formatCents(p.totalCents, locale)}${dict[" no WhatsApp para "]}${p.name}`}
+                      title={`${dict["Cobrar "]}${p.name}${dict[" no WhatsApp"]}`}
                       className="cursor-pointer rounded-[var(--radius-xs)] p-1.5 text-[var(--text-in)] transition-colors hover:bg-[var(--color-money-in-soft)]"
                     >
                       <MessageCircle className="size-3.5" />

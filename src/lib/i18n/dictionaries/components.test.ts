@@ -20,6 +20,7 @@ import { chartMoney } from "@/components/charts/chart-utils";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { AtypicalSpendingBanner } from "@/components/atypical-spending-banner";
 import { RecurringBanner } from "@/components/recurring-banner";
+import { PrivacyValuesContext } from "@/components/privacy-values";
 import { SubscriptionAnnualSummary } from "@/components/subscription-annual-summary";
 import { UsageProfileFields } from "@/components/usage-profile-fields";
 import { OnboardingMediaSlot } from "@/components/onboarding/media-slot";
@@ -133,6 +134,44 @@ describe("localized shared UI", () => {
     expect(subscriptions).toContain("12.00/year");
     expect(subscriptions).toContain("Review subscriptions");
     expect(renderToStaticMarkup(createElement(SubscriptionAnnualSummary, { subscriptions: [] }))).toBe("");
+  });
+
+  it("masks RecurringBanner amounts when privacy mode is enabled in PT-BR and EN", () => {
+    const renderBanner = (locale: Locale, hidden: boolean) => {
+      language.value = locale;
+      return renderToStaticMarkup(
+        createElement(
+          PrivacyValuesContext.Provider,
+          { value: { hidden, hydrated: true, toggle: () => {}, setHidden: () => {} } },
+          createElement(RecurringBanner, {
+            count: 2,
+            monthRef: { year: 2026, month: 2 },
+            monthName: "fevereiro de 2026",
+            incomeCents: 123456,
+            expenseCents: 78900,
+          }),
+        ),
+      );
+    };
+
+    const hiddenPt = renderBanner("pt-BR", true);
+    expect(hiddenPt).toContain('data-sensitive-value="true"');
+    expect(hiddenPt).toContain('data-masked="true"');
+    expect(hiddenPt).toContain("Valor oculto");
+    expect(hiddenPt).toContain("R$ •••• a entrar · R$ •••• a sair");
+    expect(hiddenPt).not.toContain("1.234,56");
+    expect(hiddenPt).not.toContain("789,00");
+
+    const hiddenEn = renderBanner("en", true);
+    expect(hiddenEn).toContain("Hidden value");
+    expect(hiddenEn).toContain("R$ •••• expected income · R$ •••• expected expenses");
+    expect(hiddenEn).not.toContain("1,234.56");
+    expect(hiddenEn).not.toContain("789.00");
+
+    const visibleEn = renderBanner("en", false);
+    expect(visibleEn).toContain("1,234.56");
+    expect(visibleEn).toContain("789.00");
+    expect(visibleEn).not.toContain('data-masked="true"');
   });
 
   it("localizes the iOS installation instructions and keeps a stable chat obstacle marker", () => {

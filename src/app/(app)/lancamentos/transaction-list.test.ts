@@ -1,4 +1,4 @@
-import { createElement } from "react";
+import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -26,6 +26,7 @@ vi.mock("@/server/actions/edit-transaction", () => ({ editTransaction: vi.fn() }
 
 import { SplitDialog } from "./split-dialog";
 import { TransactionList } from "./transaction-list";
+import { PrivacyValuesContext } from "@/components/privacy-values";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import type { PlainTransaction } from "./types";
 
@@ -145,5 +146,77 @@ describe("TransactionList & SplitDialog", () => {
     expect(source).toContain("router.refresh()");
     expect(source).toContain("try {");
     expect(source).toContain("catch {");
+  });
+
+  it("hides card purchase, day total, split share and split tooltip values when privacy mode is enabled", () => {
+    const withPrivacy = (hidden: boolean, child: ReactNode) =>
+      createElement(
+        PrivacyValuesContext.Provider,
+        { value: { hidden, hydrated: true, toggle: () => {}, setHidden: () => {} } },
+        child,
+      );
+
+    const cardSplitTx: PlainTransaction = {
+      ...EXPENSE,
+      id: "tx-card-split",
+      description: "Restaurante",
+      amountCents: 45678,
+      accountName: "Cartão XP",
+      accountType: "CREDIT_CARD",
+      isCard: true,
+      splits: [{ id: "sp-1", name: "Ana", phone: null, amountCents: 12345 }],
+      myShareCents: 33333,
+    };
+
+    state.locale = "pt-BR";
+    const visibleHtml = renderToStaticMarkup(
+      withPrivacy(
+        false,
+        createElement(TransactionList, {
+          transactions: [cardSplitTx],
+          categories: [],
+          accounts: [],
+        }),
+      ),
+    );
+    expect(visibleHtml).toContain("456,78");
+    expect(visibleHtml).toContain("333,33");
+    expect(visibleHtml).toContain('title="Ana: R$\u00a0123,45"');
+    expect(visibleHtml).not.toContain('data-masked="true"');
+
+    const hiddenHtml = renderToStaticMarkup(
+      withPrivacy(
+        true,
+        createElement(TransactionList, {
+          transactions: [cardSplitTx],
+          categories: [],
+          accounts: [],
+        }),
+      ),
+    );
+    expect(hiddenHtml).toContain('data-sensitive-value="true"');
+    expect(hiddenHtml).toContain('data-masked="true"');
+    expect(hiddenHtml).toContain("Valor oculto");
+    expect(hiddenHtml).toContain('title="Dividido com 1 pessoa(s). Clique para editar"');
+    expect(hiddenHtml).not.toContain("456,78");
+    expect(hiddenHtml).not.toContain("333,33");
+    expect(hiddenHtml).not.toContain("123,45");
+
+    state.locale = "en";
+    const hiddenEn = renderToStaticMarkup(
+      withPrivacy(
+        true,
+        createElement(TransactionList, {
+          transactions: [cardSplitTx],
+          categories: [],
+          accounts: [],
+        }),
+      ),
+    );
+    expect(hiddenEn).toContain("Hidden value");
+    expect(hiddenEn).toContain('title="Split with 1 person(s). Click to edit"');
+    expect(hiddenEn).not.toContain("456.78");
+    expect(hiddenEn).not.toContain("333.33");
+    expect(hiddenEn).not.toContain("123.45");
   });
 });

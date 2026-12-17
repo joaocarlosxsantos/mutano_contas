@@ -15,7 +15,6 @@ import {
 } from "@/server/queries";
 import { monthRefFromParam, monthLabel } from "@/lib/dates";
 import { hasPossibleCardPaymentMatch } from "@/server/open-finance/schemas";
-import { formatCents } from "@/lib/money";
 import { PageHeader } from "@/components/page-header";
 import { RecurringBanner } from "@/components/recurring-banner";
 import { Card } from "@/components/ui/card";
@@ -286,9 +285,7 @@ export default async function TransactionsPage({
                   <CreditCard className="size-3.5" />
                   {dict["Cartão"]}
                 </span>
-                <span className="tnum font-mono font-semibold text-[var(--text-warn)]">
-                  {formatCents(cartaoCents, locale)}
-                </span>
+                <Money cents={cartaoCents} size="sm" className="font-semibold text-[var(--text-warn)]" />
               </li>
               <li className="mt-2 flex items-baseline justify-between gap-3 border-t border-[var(--line)] pt-2">
                 <span className="muted">{dict["Sobrou"]}</span>

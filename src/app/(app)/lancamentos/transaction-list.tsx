@@ -20,6 +20,8 @@ import { formatDayMonth } from "@/lib/dates";
 import { cn } from "@/lib/cn";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Button } from "@/components/ui/button";
+import { SensitiveMoney } from "@/components/ui/money";
+import { useHideValues } from "@/components/privacy-values";
 import { Sheet } from "@/components/sheet";
 import { Field, Select } from "@/components/ui/field";
 import { Hint } from "@/components/ui/hint";
@@ -142,7 +144,10 @@ export function TransactionList({
             <div key={date}>
               <div className="flex items-center justify-between border-y border-[var(--line)] bg-[var(--surface-2)] px-4 py-1.5 text-xs font-medium text-[var(--text-muted)]">
                 <span className="capitalize">{formatDayMonth(date, locale)}</span>
-                <span
+                <SensitiveMoney
+                  cents={Math.abs(dayTotalCents)}
+                  prefix={dayTotalCents > 0 ? "+ " : dayTotalCents < 0 ? "− " : ""}
+                  locale={locale}
                   className={cn(
                     "tnum font-mono text-xs font-semibold",
                     dayTotalCents > 0
@@ -151,10 +156,7 @@ export function TransactionList({
                         ? "text-[var(--text-out)]"
                         : "text-[var(--text-muted)]",
                   )}
-                >
-                  {dayTotalCents > 0 ? "+" : dayTotalCents < 0 ? "−" : ""}{" "}
-                  {formatCents(Math.abs(dayTotalCents), locale)}
-                </span>
+                />
               </div>
               <ul className="divide-y divide-[var(--line)]">
                 {items.map((t) => (
@@ -194,6 +196,7 @@ function Row({
   const locale = useLocale();
   const router = useRouter();
   const dict = getActivityDict(locale);
+  const { hidden } = useHideValues();
   const profile = useUsageProfile();
   const manualEntry = canUseCapability(profile, "manual-entry");
   const [pending, start] = useTransition();
@@ -435,7 +438,11 @@ function Row({
           {isSplit ? (
             <span
               className="inline-flex items-center gap-1 rounded-[var(--radius-xs)] bg-[var(--color-save-soft)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-brand)]"
-              title={tx.splits!.map((s) => `${s.name}: ${formatCents(s.amountCents, locale)}`).join(", ")}
+              title={
+                hidden
+                  ? `${dict["Dividido com "]}${tx.splits!.length}${dict[" pessoa(s). Clique para editar"]}`
+                  : tx.splits!.map((s) => `${s.name}: ${formatCents(s.amountCents, locale)}`).join(", ")
+              }
             >
               <Users className="size-3" />
               {dict["dividido com "]}{tx.splits!.length}
@@ -446,20 +453,18 @@ function Row({
       </div>
 
       <div className="shrink-0 text-right">
-        <span
-          className={cn(
-            "tnum font-mono block text-sm font-semibold",
-            valueColorClass,
-          )}
-        >
-          {valueSignal} {formatCents(tx.amountCents, locale)}
-        </span>
+        <SensitiveMoney
+          cents={tx.amountCents}
+          prefix={valueSignal ? `${valueSignal} ` : ""}
+          locale={locale}
+          className={cn("tnum font-mono block text-sm font-semibold", valueColorClass)}
+        />
         {isSplit ? (
           <span
             className="tnum font-mono block text-xs text-[var(--text-muted)]"
             title={dict["Sua parte nesta despesa"]}
           >
-            {dict["sua parte: "]}{formatCents(tx.myShareCents ?? tx.amountCents, locale)}
+            {dict["sua parte: "]}<SensitiveMoney cents={tx.myShareCents ?? tx.amountCents} locale={locale} />
           </span>
         ) : null}
       </div>
@@ -490,7 +495,13 @@ function Row({
       ) : null}
       {categoryOpen && <Sheet title={dict["Detalhes do lançamento"]} onClose={() => setCategoryOpen(false)}>
         <p className="mb-3 break-words text-sm">{tx.description}</p>
-        <p className={`tnum mb-4 text-display ${valueColorClass}`}>{valueSignal} {formatCents(tx.amountCents, locale)}</p>
+        <p className={`tnum mb-4 text-display ${valueColorClass}`}>
+          <SensitiveMoney
+            cents={tx.amountCents}
+            prefix={valueSignal ? `${valueSignal} ` : ""}
+            locale={locale}
+          />
+        </p>
         {manualEntry && tx.origin === "MANUAL" && !tx.transferGroupId && <EditTransactionForm transaction={tx} onSaved={() => setCategoryOpen(false)} />}
         {!tx.isTransfer || tx.origin === "PLUGGY" ? <Field label={dict["Categoria"]}>
           <Select value={tx.categoryId ?? ""} disabled={pending} onChange={(e) => chooseCategory(e.target.value)}>

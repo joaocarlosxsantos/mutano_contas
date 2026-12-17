@@ -8,8 +8,9 @@ import { useState, useTransition } from "react";
 import { CalendarClock } from "lucide-react";
 import { generateRecurring } from "@/server/actions/recurring";
 import { Button } from "@/components/ui/button";
-import { formatCents } from "@/lib/money";
+import { formatCents, formatCentsParts } from "@/lib/money";
 import { monthLabel, monthRefToParam, type MonthRef } from "@/lib/dates";
+import { useHideValues } from "@/components/privacy-values";
 
 /**
  * Aviso de recorrências que ainda não viraram lançamento no mês.
@@ -29,6 +30,8 @@ export function RecurringBanner({
 }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const { hidden } = useHideValues();
+  const maskedAmount = `${formatCentsParts(0, locale).currency} ••••`;
 
   const [busy, start] = useTransition();
   const [message, setMessage] = useState<string | null>(null);
@@ -46,7 +49,24 @@ export function RecurringBanner({
           {t(count === 1 ? "{count} recorrência ainda não lançada em {month}" : "{count} recorrências ainda não lançadas em {month}", { count, month: monthLabel(monthRef, locale) })}
         </p>
         <p className="muted mt-0.5 text-[0.8125rem]">
-          {t("{income} a entrar · {expense} a sair", { income: formatCents(incomeCents, locale), expense: formatCents(expenseCents, locale) })}
+          <span data-sensitive-value="true" data-masked={hidden ? "true" : undefined}>
+            {hidden ? (
+              <>
+                <span className="sr-only">{t("Valor oculto")}</span>
+                <span aria-hidden="true">
+                  {t("{income} a entrar · {expense} a sair", {
+                    income: maskedAmount,
+                    expense: maskedAmount,
+                  })}
+                </span>
+              </>
+            ) : (
+              t("{income} a entrar · {expense} a sair", {
+                income: formatCents(incomeCents, locale),
+                expense: formatCents(expenseCents, locale),
+              })
+            )}
+          </span>
           {message ? ` — ${message}` : ""}
         </p>
       </div>
