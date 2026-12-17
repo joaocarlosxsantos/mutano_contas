@@ -39,7 +39,7 @@ Este guia mostra como enviar automaticamente suas compras do **Apple Pay** no iP
 4. Em **Corpo da Solicitação** (*Request Body*), escolha **JSON** e adicione os campos usando as variáveis da entrada da automação **Transação**:
    - `amount` (Texto ou Número): variável **Valor** da Transação
    - `merchant` (Texto): variável **Comerciante** (*Merchant*) da Transação
-   - `cardName` (Texto): variável **Cartão ou Passe** (ou texto fixo, ex.: `"Itaú Black 1234"`)
+   - `cardName` (Texto): variável **Cartão ou Passe** (escolha exatamente **Cartão ou Passe** e **não** **Nome**, pois no iOS a variável **Nome** envia o nome da loja/transação em vez do cartão; ou texto fixo, ex.: `"Itaú Black 1234"`)
    - `last4` ou `cardLast4` (Texto, opcional, 4 dígitos): últimos 4 dígitos do cartão, quando disponíveis separadamente
 
 > Dica: opcionalmente você também pode enviar `date` no formato `YYYY-MM-DD`. Se não enviar, o sistema usa a data de hoje no fuso `America/Sao_Paulo`.

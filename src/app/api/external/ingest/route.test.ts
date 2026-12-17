@@ -113,4 +113,90 @@ describe("POST /api/external/ingest", () => {
       accountId: "acc_itau",
     });
   });
+
+  it("registra log diagnóstico sem PII nem segredo quando resultado é ignored=true", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.ingest.mockResolvedValueOnce({
+      ok: true,
+      ignored: true,
+      reason: "unmatched_card",
+    });
+
+    const bearerToken = "mutano_v1.segredo.supersecreto";
+    const merchant = "Padaria Super Secreta";
+    const cardName = "  padaria super secreta ";
+    const amount = "98,76";
+
+    const res = await POST(
+      new Request("https://app.test/api/external/ingest", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${bearerToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ amount, merchant, cardName }),
+      }),
+    );
+
+    expect(res.status).toBe(200);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      "[external/ingest]",
+      JSON.stringify({
+        outcome: "ignored",
+        reason: "unmatched_card",
+        hasCardName: true,
+        hasLast4: false,
+        cardEqualsMerchant: true,
+      }),
+    );
+
+    const logged = JSON.stringify(warnSpy.mock.calls);
+    expect(logged).not.toContain(bearerToken);
+    expect(logged).not.toContain("user_1");
+    expect(logged).not.toContain("Padaria");
+    expect(logged).not.toContain("padaria");
+    expect(logged).not.toContain(amount);
+
+    warnSpy.mockRestore();
+  });
+
+  it("registra log diagnóstico sem PII nem segredo quando ocorre IngestValidationError", async () => {
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    mocks.ingest.mockRejectedValueOnce(new IngestValidationError("Payload inválido."));
+
+    const bearerToken = "mutano_v1.segredo.validation";
+    const merchant = "Mercado Privado";
+    const cardName = "Itaucard";
+    const amount = "-42,10";
+    const last4 = "4321";
+
+    const res = await POST(
+      new Request("https://app.test/api/external/ingest", {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${bearerToken}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({ amount, merchant, cardName, last4 }),
+      }),
+    );
+
+    expect(res.status).toBe(400);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    expect(warnSpy).toHaveBeenCalledWith(
+      "[external/ingest]",
+      JSON.stringify({ outcome: "invalid_payload" }),
+    );
+
+    const logged = JSON.stringify(warnSpy.mock.calls);
+    expect(logged).not.toContain(bearerToken);
+    expect(logged).not.toContain("user_1");
+    expect(logged).not.toContain(merchant);
+    expect(logged).not.toContain(cardName);
+    expect(logged).not.toContain(amount);
+    expect(logged).not.toContain(last4);
+
+    warnSpy.mockRestore();
+  });
 });

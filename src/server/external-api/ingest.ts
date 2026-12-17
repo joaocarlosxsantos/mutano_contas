@@ -175,11 +175,31 @@ function normalizeCardLabel(value: string): string {
 
 const KNOWN_SHORT_BANK_TOKENS = new Set(["c6", "xp"]);
 
+const CARD_TOKEN_ALIASES: Record<string, readonly string[]> = {
+  itaucard: ["itau"],
+  uniclass: ["itau"],
+  personnalite: ["itau"],
+  bradescard: ["bradesco"],
+};
+
 function extractCardTokens(normalized: string): string[] {
-  return normalized
-    .split(" ")
-    .map((token) => token.trim())
-    .filter((token) => token.length >= 3 || KNOWN_SHORT_BANK_TOKENS.has(token));
+  const result = new Set<string>();
+  for (const rawToken of normalized.split(" ")) {
+    const token = rawToken.trim();
+    if (token.length < 3 && !KNOWN_SHORT_BANK_TOKENS.has(token)) {
+      continue;
+    }
+    result.add(token);
+    const aliases = CARD_TOKEN_ALIASES[token];
+    if (aliases) {
+      for (const alias of aliases) {
+        if (alias.length >= 3 || KNOWN_SHORT_BANK_TOKENS.has(alias)) {
+          result.add(alias);
+        }
+      }
+    }
+  }
+  return [...result];
 }
 
 function extractLast4Candidates(value: string | undefined): string[] {

@@ -361,18 +361,61 @@ describe("selectIngestAccount", () => {
     },
   ];
 
-  it("exige match exato ou palavra completa com >= 3 caracteres, rejeitando substrings curtas/ambíguas", () => {
+  it("exige match exato ou palavra completa com >= 3 caracteres, rejeitando substrings curtas/ambíguas e vales", () => {
     expect(selectIngestAccount(candidates, { cardName: "It" })).toEqual({
       ignoredReason: "unmatched_card",
     });
     expect(selectIngestAccount(candidates, { cardName: "au" })).toEqual({
       ignoredReason: "unmatched_card",
     });
-    expect(selectIngestAccount(candidates, { cardName: "Itaucard" })).toEqual({
-      ignoredReason: "unmatched_card",
-    });
     expect(selectIngestAccount(candidates, { cardName: "C9 Vale" })).toEqual({
       ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(candidates, { cardName: "Alelo" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(candidates, { cardName: "Sodexo" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(candidates, { cardName: "Ticket" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(candidates, { cardName: "Vale Alimentação" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+
+    expect(selectIngestAccount(candidates, { cardName: "Itaucard" })).toEqual({
+      account: candidates[0],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(candidates, { cardName: "Itaucard Click" })).toEqual({
+      account: candidates[0],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(candidates, { cardName: "Itaucard Visa" })).toEqual({
+      account: candidates[0],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(candidates, { cardName: "Uniclass" })).toEqual({
+      account: candidates[0],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(candidates, { cardName: "Personnalité" })).toEqual({
+      account: candidates[0],
+      matchedBy: "tokens",
+    });
+
+    const bradescoAccount = {
+      id: "acc_bradesco",
+      name: "Bradesco Elo",
+      type: "CREDIT_CARD",
+      institution: "Bradesco",
+      closingDay: 8,
+      dueDay: 15,
+    };
+    expect(selectIngestAccount([...candidates, bradescoAccount], { cardName: "Bradescard" })).toEqual({
+      account: bradescoAccount,
+      matchedBy: "tokens",
     });
 
     expect(selectIngestAccount(candidates, { cardName: "C6" })).toEqual({
@@ -382,6 +425,42 @@ describe("selectIngestAccount", () => {
     expect(selectIngestAccount(candidates, { cardName: "Cartão Itaú (1234)" })).toEqual({
       account: candidates[0],
       matchedBy: "tokens",
+    });
+  });
+
+  it("aliases de cartão priorizam CREDIT_CARD sobre CHECKING e retornam ambiguous_card em empate real", () => {
+    const itauCard = {
+      id: "acc_itau_card",
+      name: "Cartão Itaú",
+      type: "CREDIT_CARD",
+      institution: "Itaú",
+      closingDay: 10,
+      dueDay: 17,
+    };
+    const itauChecking = {
+      id: "acc_itau_checking",
+      name: "Conta Itaú",
+      type: "CHECKING",
+      institution: "Itaú",
+      closingDay: null,
+      dueDay: null,
+    };
+    const secondItauCard = {
+      id: "acc_itau_plat",
+      name: "Itaú Platinum",
+      type: "CREDIT_CARD",
+      institution: "Itaú",
+      closingDay: 12,
+      dueDay: 19,
+    };
+
+    expect(selectIngestAccount([itauChecking, itauCard], { cardName: "Itaucard Click" })).toEqual({
+      account: itauCard,
+      matchedBy: "tokens",
+    });
+
+    expect(selectIngestAccount([itauCard, secondItauCard], { cardName: "Itaucard" })).toEqual({
+      ignoredReason: "ambiguous_card",
     });
   });
 
