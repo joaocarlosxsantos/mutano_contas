@@ -18,13 +18,16 @@ vi.mock("@/server/queries", () => ({
   getBalances: async () => ({ accounts: [], availableCents: 0, debtBalanceCents: 0, netWorthCents: 0, investedCents: 0 }),
   getBillsForMonth: async () => [],
   getCreditCardsOverview: async () => [],
-  getAtypicalSpendingToday: async () => [], getDetectedSubscriptions: async () => [],
+  getAtypicalSpendingToday: spyAtypical, getDetectedSubscriptions: async () => [],
 }));
-vi.mock("@/server/dashboard-forecast", () => ({ getDashboardForecast: async () => ({}) }));
-vi.mock("@/server/telegram/spending-forecast", () => ({ loadSpendingForecast: async () => ({
+const spyForecast = vi.hoisted(() => vi.fn(async () => ({})));
+const spyDaily = vi.hoisted(() => vi.fn(async () => ({
   daily: { dailyAllowanceCents: 0, remainingTodayCents: 0, availableForRestOfMonthCents: 0, daysRemainingWithToday: 1, status: "exceeded" },
   spentTodayCents: 0, historyDays: 0,
-}) }));
+})));
+const spyAtypical = vi.hoisted(() => vi.fn(async () => []));
+vi.mock("@/server/dashboard-forecast", () => ({ getDashboardForecast: spyForecast }));
+vi.mock("@/server/telegram/spending-forecast", () => ({ loadSpendingForecast: spyDaily }));
 vi.mock("@/components/month-switcher", () => ({ MonthSwitcher: () => null }));
 vi.mock("@/components/recurring-banner", () => ({ RecurringBanner: () => null }));
 vi.mock("@/app/(app)/painel/auto-sync", () => ({ AutoSync: () => null }));
@@ -56,17 +59,32 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-03-31T12:00:00Z"));
   Object.assign(data, { income: 0, expense: 0, previousExpense: 0, comparisonExpense: 0, expectedIncome: 0 });
+  spyForecast.mockClear();
+  spyDaily.mockClear();
+  spyAtypical.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 const params = () => ({ searchParams: Promise.resolve({ m: "2026-03" }) });
 
 describe("cota diária nas páginas", () => {
   it.each([
-    [0, 0, 0, true], [0, 0, 100000, true], [1000, 0, 0, true],
+    [0, 0, 0, false], [0, 0, 100000, false], [1000, 0, 0, true],
     [1000, 0, 100000, true], [0, 100000, 0, true],
   ])("painel com despesa %i, entrada %i e renda cadastrada %i", async (expense, income, expectedIncome, visible) => {
     Object.assign(data, { expense, income, expectedIncome });
     expect(containsDailyBudget(await DashboardPage(params()))).toBe(visible);
+  });
+  it("pula previsões e atípicos quando !hasData e executa quando hasData", async () => {
+    await DashboardPage(params());
+    expect(spyForecast).not.toHaveBeenCalled();
+    expect(spyDaily).not.toHaveBeenCalled();
+    expect(spyAtypical).not.toHaveBeenCalled();
+
+    data.income = 500000;
+    await DashboardPage(params());
+    expect(spyForecast).toHaveBeenCalledTimes(1);
+    expect(spyDaily).toHaveBeenCalledTimes(1);
+    expect(spyAtypical).toHaveBeenCalledTimes(1);
   });
   it("insights não mostra a cota acima do estado vazio", async () => {
     expect(containsDailyBudget(await InsightsPage(params()))).toBe(false);

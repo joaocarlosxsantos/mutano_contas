@@ -11,7 +11,7 @@ import { useActionState, useMemo, useState } from "react";
 import { completeOnboarding, type ActionState } from "@/server/actions/settings";
 import { skipOnboardingCalibration } from "@/server/actions/onboarding";
 import { Field, MoneyInput, Select } from "@/components/ui/field";
-import { SubmitButton } from "@/components/ui/button";
+import { Button } from "@/components/ui/button";
 import { formatCents, formatCentsPlain, parseMoneyToCents } from "@/lib/money";
 import { fiftyThirtyTwenty } from "@/lib/finance";
 
@@ -27,6 +27,7 @@ export function OnboardingForm({
 
   const [state, formAction, pending] = useActionState(completeOnboarding, initial);
   const [skipState, skipFormAction, skipPending] = useActionState(skipOnboardingCalibration, initial);
+  const [usageProfile, setUsageProfile] = useState<UsageProfile>(defaults.usageProfile || "hibrido");
   const [income, setIncome] = useState(defaults.income ? formatCentsPlain(defaults.income, locale) : "");
   const [months, setMonths] = useState(String(defaults.emergencyMonths || 6));
   const [savePct, setSavePct] = useState(String(defaults.savingsTargetPct || 20));
@@ -37,8 +38,9 @@ export function OnboardingForm({
   const monthlySave = Math.round((cents * Number(savePct || 0)) / 100);
 
   return (
-    <form aria-busy={pending} action={formAction} className="space-y-6">
-      <UsageProfileFields defaultValue={defaults.usageProfile || "hibrido"} />
+    <div className="space-y-6">
+      <form aria-busy={pending} action={formAction} className="space-y-6">
+        <UsageProfileFields defaultValue={usageProfile} onChange={setUsageProfile} />
       <div className="card space-y-3 p-3 sm:space-y-5 sm:p-6 max-sm:border-0 max-sm:bg-transparent max-sm:p-0 max-sm:shadow-none">
         <Field className="max-sm:rounded-xl max-sm:border max-sm:bg-[var(--surface)] max-sm:p-3"
           label={t("Renda mensal líquida")}
@@ -115,17 +117,26 @@ export function OnboardingForm({
         </p>
       ) : null}
 
-      <SubmitButton className="min-h-11 min-w-11 w-full sm:w-auto" pendingLabel={t("Preparando seu painel...")}>
-        {t("Ir para o painel")}</SubmitButton>
-      {skipState.error ? <p role="alert" className="rounded-xl bg-[var(--color-money-out-soft)] px-3.5 py-2.5 text-[0.8125rem] text-[var(--text-out)]">{translateError(skipState.error, locale)}</p> : null}
-      <div className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+        <Button type="submit" disabled={pending || skipPending} className="min-h-11 min-w-11 w-full sm:w-auto">
+          {pending ? t("Preparando seu painel...") : t("Ir para o painel")}
+        </Button>
+      </form>
+
+      {skipState.error ? (
+        <p role="alert" className="rounded-xl bg-[var(--color-money-out-soft)] px-3.5 py-2.5 text-[0.8125rem] text-[var(--text-out)]">
+          {translateError(skipState.error, locale)}
+        </p>
+      ) : null}
+
+      <form aria-busy={skipPending} action={skipFormAction} className="rounded-xl border border-[var(--line)] bg-[var(--surface)] p-4">
+        <input type="hidden" name="usageProfile" value={usageProfile} />
         <p className="text-sm font-medium text-[var(--text)]">{t("Prefere começar sem informar sua renda?")}</p>
         <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">{t("Você pode escolher o modo acima e adiar a calibração. Sua renda e suas preferências atuais são preservadas; ajuste esses dados depois em Configurações.")}</p>
-        <button type="submit" formAction={skipFormAction} formNoValidate disabled={pending || skipPending} className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-[var(--line)] px-3.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)] disabled:opacity-50">
+        <button type="submit" disabled={pending || skipPending} className="mt-3 inline-flex min-h-11 items-center rounded-lg border border-[var(--line)] px-3.5 text-xs font-medium text-[var(--text)] hover:bg-[var(--surface-2)] disabled:opacity-50">
           {skipPending ? t("Abrindo seu painel…") : t("Pular calibração por agora")}
         </button>
-      </div>
-    </form>
+      </form>
+    </div>
   );
 }
 

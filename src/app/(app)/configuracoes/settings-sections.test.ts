@@ -2,9 +2,14 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { resolveSettingsSection, SETTINGS_SECTION_IDS } from "./settings-sections-model";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+}));
+
 import { SettingsSections } from "./settings-sections";
 
 describe("settings sections", () => {
@@ -81,5 +86,23 @@ describe("settings sections", () => {
     for (const id of ["open-finance", "telegram", "mcp", "apple-pay"]) {
       expect(pageSource).toMatch(new RegExp(`<Card[^>]*id="${id}"[^>]*scroll-mt-20`));
     }
+  });
+
+  it("renders accessible loading state when active section content is deferred", () => {
+    const html = renderToStaticMarkup(
+      createElement(SettingsSections, {
+        ariaLabel: "Seções de configurações",
+        initialSection: "conexoes",
+        sections: [
+          { id: "geral", label: "Geral", content: null },
+          { id: "conexoes", label: "Conexões", content: null },
+          { id: "contas", label: "Contas & Categorias", content: null },
+          { id: "dados", label: "Notificações & Dados", content: null },
+        ],
+      }),
+    );
+
+    expect(html).toContain('role="status"');
+    expect(html).toContain('aria-busy="true"');
   });
 });

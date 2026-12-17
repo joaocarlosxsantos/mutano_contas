@@ -54,7 +54,7 @@ describe("OnboardingCard", () => {
     expect(html).toContain("Por que vale a pena");
     expect(html).toContain("Turbine seu controle automático");
     expect(html).toContain("Instalar app na Tela Inicial");
-    expect(html).toContain("PC: ícone na barra de endereço");
+    expect(html).not.toContain("PC: ícone na barra de endereço");
     expect(html).toContain('/configuracoes?secao=conexoes#open-finance');
     expect(html).toContain('/configuracoes?secao=conexoes#apple-pay');
     expect(html).toContain('/configuracoes?secao=conexoes#telegram');
@@ -83,7 +83,7 @@ describe("OnboardingCard", () => {
     expect(html).toContain("Why it&#x27;s worth it");
     expect(html).toContain("Supercharge your automatic tracking");
     expect(html).toContain("Install app on Home Screen");
-    expect(html).toContain("Desktop: icon in address bar");
+    expect(html).not.toContain("Desktop: icon in address bar");
     expect(html).toContain("Connect Open Finance");
     expect(html).toContain("Apple Pay Shortcut");
     expect(html).toContain("Telegram Chat");

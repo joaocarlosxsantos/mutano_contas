@@ -30,7 +30,7 @@ import {
   monthsOfRunway,
   savingsRate,
 } from "@/lib/finance";
-import { forecastCalendar } from "@/lib/dashboard-forecast";
+import { dashboardForecast, forecastCalendar, type ForecastTotals } from "@/lib/dashboard-forecast";
 import { getDashboardForecast } from "@/server/dashboard-forecast";
 import { loadSpendingForecast } from "@/server/telegram/spending-forecast";
 import { AtypicalSpendingBanner } from "@/components/atypical-spending-banner";
@@ -179,17 +179,29 @@ export default async function DashboardPage({
 
   const calendar = forecastCalendar(ref, now);
   const isCurrentMonth = calendar.period === "current";
+  const emptyTotals: ForecastTotals = { incomeCents: 0, expenseCents: 0, variableCents: 0, count: 0 };
 
-  const forecast = await getDashboardForecast(userId, ref, {
-    now,
-    expectedIncomeCents: user.monthlyIncomeCents,
-    pendingRules: canUseCapability(user.usageProfile, "manual-entry") ? recurring.pending : [],
-  });
-
-  const [dailyAnalysis, atypicalSpending] = await Promise.all([
-    isCurrentMonth ? loadSpendingForecast(userId, undefined, now) : null,
-    isCurrentMonth ? getAtypicalSpendingToday(userId, now) : [],
-  ]);
+  const [forecast, dailyAnalysis, atypicalSpending] = hasData
+    ? await Promise.all([
+        getDashboardForecast(userId, ref, {
+          now,
+          expectedIncomeCents: user.monthlyIncomeCents,
+          pendingRules: canUseCapability(user.usageProfile, "manual-entry") ? recurring.pending : [],
+        }),
+        isCurrentMonth ? loadSpendingForecast(userId, undefined, now) : null,
+        isCurrentMonth ? getAtypicalSpendingToday(userId, now) : [],
+      ])
+    : [
+        dashboardForecast({
+          ref,
+          now,
+          expectedIncomeCents: user.monthlyIncomeCents,
+          realized: emptyTotals,
+          scheduled: emptyTotals,
+        }),
+        null,
+        [],
+      ];
 
   return (
     <>

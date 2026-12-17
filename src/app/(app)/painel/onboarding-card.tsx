@@ -13,6 +13,7 @@ import { fiftyThirtyTwenty } from "@/lib/finance";
 import { formatCents } from "@/lib/money";
 import { useLocale } from "@/lib/i18n/context";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
+import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 
 export function OnboardingCard({
   journey,
@@ -162,25 +163,29 @@ export function OnboardingCard({
         </>
       ) : null}
 
-      <div className="mt-4 grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
-          <p className="text-xs font-semibold text-[var(--text)]">{dict["O que você faz aqui"]}</p>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-            {dict["Centralize contas, cartões, gastos e metas em um só lugar, sem planilhas."]}
-          </p>
-        </div>
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
-          <p className="text-xs font-semibold text-[var(--text)]">{dict["Como funciona"]}</p>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-            {dict["Registre um gasto à mão, importe um extrato ou conecte seu banco para entrar sozinho."]}
-          </p>
-        </div>
-        <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
-          <p className="text-xs font-semibold text-[var(--text)]">{dict["Por que vale a pena"]}</p>
-          <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
-            {dict["Veja quanto pode gastar hoje, evite sustos na fatura e receba alertas antes do limite."]}
-          </p>
-        </div>
+      <div className="mt-4">
+        <MobileDisclosure label={dict["Como funciona"]}>
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
+              <p className="text-xs font-semibold text-[var(--text)]">{dict["O que você faz aqui"]}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                {dict["Centralize contas, cartões, gastos e metas em um só lugar, sem planilhas."]}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
+              <p className="text-xs font-semibold text-[var(--text)]">{dict["Como funciona"]}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                {dict["Registre um gasto à mão, importe um extrato ou conecte seu banco para entrar sozinho."]}
+              </p>
+            </div>
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-3">
+              <p className="text-xs font-semibold text-[var(--text)]">{dict["Por que vale a pena"]}</p>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--text-muted)]">
+                {dict["Veja quanto pode gastar hoje, evite sustos na fatura e receba alertas antes do limite."]}
+              </p>
+            </div>
+          </div>
+        </MobileDisclosure>
       </div>
 
       <section
@@ -208,9 +213,6 @@ export function OnboardingCard({
               </span>
               <span className="mt-0.5 block text-[0.6875rem] leading-relaxed text-[var(--text-muted)]">
                 {dict["Acesso rápido em 1 toque e alertas no celular."]}
-              </span>
-              <span className="mt-1 block text-[0.6875rem] leading-relaxed text-[var(--text-brand)]">
-                {dict["iPhone: Compartilhar → Tela de Início · Android: ⋮ → Instalar app · PC: ícone na barra de endereço"]}
               </span>
             </span>
           </button>

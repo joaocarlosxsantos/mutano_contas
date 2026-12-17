@@ -1,6 +1,7 @@
 "use client";
 
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
+import { useRouter } from "next/navigation";
 import { cn } from "@/lib/cn";
 import {
   resolveSettingsSection,
@@ -22,13 +23,32 @@ export function SettingsSections({
   ariaLabel: string;
   initialSection?: SettingsSectionId;
 }) {
-  const [activeId, setActiveId] = useState<SettingsSectionId>(resolveSettingsSection(initialSection));
+  const router = useRouter();
+  const resolvedInitial = resolveSettingsSection(initialSection);
+  const [activeId, setActiveId] = useState<SettingsSectionId>(resolvedInitial);
+  const [prevInitial, setPrevInitial] = useState<SettingsSectionId>(resolvedInitial);
+  const [isPending, startTransition] = useTransition();
   const tabRefs = useRef<Array<HTMLButtonElement | null>>([]);
+  const hasDadosContent = sections.some((section) => section.id === "dados" && section.content != null);
+
+  if (resolvedInitial !== prevInitial) {
+    setPrevInitial(resolvedInitial);
+    setActiveId(resolvedInitial);
+  }
 
   useEffect(() => {
     function syncFeedbackHash() {
       if (typeof window === "undefined" || window.location.hash !== "#feedback") return;
       setActiveId("dados");
+      if (!hasDadosContent) {
+        const url = new URL(window.location.href);
+        url.searchParams.set("secao", "dados");
+        url.hash = "#feedback";
+        startTransition(() => {
+          router.replace(`${url.pathname}${url.search}${url.hash}`, { scroll: false });
+        });
+        return;
+      }
       requestAnimationFrame(() => {
         const target = document.getElementById("feedback");
         if (!target) return;
@@ -40,7 +60,7 @@ export function SettingsSections({
     syncFeedbackHash();
     window.addEventListener("hashchange", syncFeedbackHash);
     return () => window.removeEventListener("hashchange", syncFeedbackHash);
-  }, []);
+  }, [hasDadosContent, router]);
 
   if (sections.length === 0) return null;
 
@@ -49,7 +69,14 @@ export function SettingsSections({
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.set("secao", id);
-      window.history.replaceState(null, "", url.toString());
+      const targetSection = sections.find((section) => section.id === id);
+      if (targetSection && targetSection.content == null) {
+        startTransition(() => {
+          router.replace(`${url.pathname}${url.search}`, { scroll: false });
+        });
+      } else {
+        window.history.replaceState(null, "", url.toString());
+      }
     }
   }
 
@@ -117,10 +144,17 @@ export function SettingsSections({
             role="tabpanel"
             id={`settings-panel-${section.id}`}
             aria-labelledby={`settings-tab-${section.id}`}
+            aria-busy={selected && (isPending || section.content == null) ? true : undefined}
             hidden={!selected}
             className={cn("min-w-0", selected && "t-panel-reveal")}
           >
-            {selected ? section.content : null}
+            {selected ? (
+              section.content ?? (
+                <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-sm text-[var(--text-muted)]">
+                  Carregando seção…
+                </div>
+              )
+            ) : null}
           </div>
         );
       })}

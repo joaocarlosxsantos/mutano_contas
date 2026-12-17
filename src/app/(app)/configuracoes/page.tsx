@@ -40,202 +40,203 @@ export default async function SettingsPage({
   const resolvedSearchParams = searchParams ? await searchParams : undefined;
   const initialSection = resolveSettingsSection(resolvedSearchParams?.secao);
 
-  const [telegramLinked, user, accounts, categories] = await Promise.all([
-    isTelegramLinked(userId),
-    getUser(userId),
-    getAccountsWithStats(userId),
-    getCategories(userId),
-  ]);
+  let geralContent: SettingsSectionItem["content"] = null;
+  let conexoesContent: SettingsSectionItem["content"] = null;
+  let contasContent: SettingsSectionItem["content"] = null;
+  let dadosContent: SettingsSectionItem["content"] = null;
 
-  const canIntegrate = canUseCapability(user.usageProfile, "integration");
-  const openFinanceSetup = canIntegrate ? await getOpenFinanceSetup() : null;
-  const connections = connectionStatuses({
-    canIntegrate,
-    credentialConfigured: openFinanceSetup?.credentialConfigured ?? false,
-    connections: openFinanceSetup?.connections ?? [],
-    telegramLinked,
-  });
+  if (initialSection === "geral") {
+    const user = await getUser(userId);
+    geralContent = (
+      <div className="space-y-4">
+        <OnboardingSettingsActions />
 
-  const sections: SettingsSectionItem[] = [
-    {
-      id: "geral",
-      label: translatePlanning(locale, "Geral"),
-      content: (
-        <div className="space-y-4">
-          <OnboardingSettingsActions />
-
-          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-            <Card className="min-w-0">
-              <CardHeader
-                title={translatePlanning(locale, "Idioma e tema")}
-                subtitle={translatePlanning(locale, "Escolha o idioma e a aparência do aplicativo.")}
-              />
-              <div className="divide-y divide-[var(--line)]">
-                <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--text)]">{translatePlanning(locale, "Idioma")}</p>
-                    <p className="text-xs leading-snug text-[var(--text-muted)]">{translatePlanning(locale, "Escolha o idioma do aplicativo.")}</p>
-                  </div>
-                  <LanguageToggle />
+        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+          <Card className="min-w-0">
+            <CardHeader
+              title={translatePlanning(locale, "Idioma e tema")}
+              subtitle={translatePlanning(locale, "Escolha o idioma e a aparência do aplicativo.")}
+            />
+            <div className="divide-y divide-[var(--line)]">
+              <div className="flex items-center justify-between gap-3 py-2.5 first:pt-0">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[var(--text)]">{translatePlanning(locale, "Idioma")}</p>
+                  <p className="text-xs leading-snug text-[var(--text-muted)]">{translatePlanning(locale, "Escolha o idioma do aplicativo.")}</p>
                 </div>
-                <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0">
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium text-[var(--text)]">{translatePlanning(locale, "Tema")}</p>
-                    <p className="text-xs leading-snug text-[var(--text-muted)]">{translatePlanning(locale, "Alterne entre claro e escuro.")}</p>
-                  </div>
-                  <ThemeToggle />
-                </div>
+                <LanguageToggle />
               </div>
-            </Card>
-
-            <Card className="min-w-0">
-              <CardHeader
-                title={translatePlanning(locale, "Perfil financeiro")}
-                subtitle={translatePlanning(locale, "Renda e objetivos de economia.")}
-              />
-              <MobileDisclosure label={translatePlanning(locale, "Editar perfil financeiro")}>
-                <ProfileForm
-                  defaults={{
-                    name: user.name,
-                    income: user.monthlyIncomeCents,
-                    emergencyMonths: user.emergencyMonths,
-                    savingsTargetPct: user.savingsTargetPct,
-                  }}
-                />
-              </MobileDisclosure>
-            </Card>
-          </div>
-        </div>
-      ),
-    },
-    {
-      id: "conexoes",
-      label: translatePlanning(locale, "Conexões"),
-      content: (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <div className="min-w-0 lg:col-span-2">
-            <ConnectionsOverview items={connections} locale={locale} />
-          </div>
-
-          {openFinanceSetup && (
-            <Card id="open-finance" className="min-w-0 scroll-mt-20 lg:col-span-2">
-              <CardHeader
-                title="Open Finance"
-                subtitle={translatePlanning(locale, "Conecte o Pluggy e escolha a fonte de cada conta.")}
-              />
-              <IntegrationPanel initial={openFinanceSetup} userId={userId} />
-            </Card>
-          )}
-
-          <Card id="telegram" className="min-w-0 scroll-mt-20">
-            <CardHeader title="Telegram" subtitle={translatePlanning(locale, "Vincule seu chat privado ao Mutano Contas.")} />
-            <TelegramPanel />
-          </Card>
-
-          <Card id="mcp" className="min-w-0 scroll-mt-20">
-            <CardHeader
-              title={translatePlanning(locale, "MCP (Consulta externa)")}
-              subtitle={translatePlanning(locale, "Conecte assistentes externos via Streamable HTTP e token Bearer.")}
-            />
-            <McpPanel />
-          </Card>
-
-          <Card id="apple-pay" className="min-w-0 scroll-mt-20 lg:col-span-2">
-            <CardHeader
-              title={translatePlanning(locale, "Apple Pay (Atalho do iPhone)")}
-              subtitle={translatePlanning(locale, "Registre compras do Apple Pay automaticamente sem duplicar com o Open Finance.")}
-            />
-            <ApplePayPanel />
-          </Card>
-        </div>
-      ),
-    },
-    {
-      id: "contas",
-      label: translatePlanning(locale, "Contas & Categorias"),
-      content: (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card className="min-w-0 lg:col-span-2">
-            <CardHeader
-              title={translatePlanning(locale, "Contas e cartões")}
-              subtitle={translatePlanning(locale, "Gerencie suas contas financeiras.")}
-            />
-            <AccountsPanel
-              accounts={accounts.map((a) => ({
-                id: a.id,
-                name: a.name,
-                type: a.type,
-                color: a.color,
-                institution: a.institution,
-                archived: a.archived,
-                transactionCount: a.transactionCount,
-                recurringCount: a.recurringCount,
-                closingDay: a.closingDay,
-                dueDay: a.dueDay,
-              }))}
-            />
-          </Card>
-
-          <Card className="min-w-0 lg:col-span-2">
-            <CardHeader
-              title={translatePlanning(locale, "Categorias")}
-              subtitle={translatePlanning(locale, "As palavras-chave são o que faz a importação adivinhar a categoria certa. Separe por vírgula.")}
-            />
-            <CategoriesPanel
-              categories={categories.map((c) => ({
-                id: c.id,
-                name: c.name,
-                kind: c.kind as "INCOME" | "EXPENSE",
-                nature: c.nature as "FIXED" | "VARIABLE",
-                color: c.color,
-                keywords: c.keywords,
-              }))}
-            />
-          </Card>
-        </div>
-      ),
-    },
-    {
-      id: "dados",
-      label: translatePlanning(locale, "Notificações & Dados"),
-      content: (
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <Card className="min-w-0 border-[var(--acento)]/30">
-            <CardHeader
-              title={translatePlanning(locale, "Notificações")}
-              subtitle={translatePlanning(locale, "Caixa de avisos no app, Web Push nativo (PWA) e preferências por canal.")}
-            />
-            <Link
-              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 py-2 text-sm font-semibold text-[var(--on-acento)] transition hover:opacity-90"
-              href="/notificacoes"
-            >
-              <Bell className="size-4" />
-              {translatePlanning(locale, "Abrir notificações")} <ArrowRight className="size-4" />
-            </Link>
+              <div className="flex items-center justify-between gap-3 py-2.5 last:pb-0">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[var(--text)]">{translatePlanning(locale, "Tema")}</p>
+                  <p className="text-xs leading-snug text-[var(--text-muted)]">{translatePlanning(locale, "Alterne entre claro e escuro.")}</p>
+                </div>
+                <ThemeToggle />
+              </div>
+            </div>
           </Card>
 
           <Card className="min-w-0">
             <CardHeader
-              title={translatePlanning(locale, "Backup / Exportação")}
-              subtitle={translatePlanning(locale, "Exporte um backup completo do seu perfil financeiro em JSON.")}
+              title={translatePlanning(locale, "Perfil financeiro")}
+              subtitle={translatePlanning(locale, "Renda e objetivos de economia.")}
             />
-            <BackupButton />
-          </Card>
-
-          <Card id="feedback" tabIndex={-1} className="min-w-0 scroll-mt-6 focus:outline-none lg:col-span-2">
-            <CardHeader
-              title={locale === "en" ? "Feedback & Suggestions" : "Feedback e sugestões"}
-              subtitle={
-                locale === "en"
-                  ? "Send bug reports or improvement suggestions to the app team."
-                  : "Envie relatos de bugs ou sugestões de melhoria para a equipe do aplicativo."
-              }
-            />
-            <FeedbackPanel />
+            <MobileDisclosure label={translatePlanning(locale, "Editar perfil financeiro")}>
+              <ProfileForm
+                defaults={{
+                  name: user.name,
+                  income: user.monthlyIncomeCents,
+                  emergencyMonths: user.emergencyMonths,
+                  savingsTargetPct: user.savingsTargetPct,
+                }}
+              />
+            </MobileDisclosure>
           </Card>
         </div>
-      ),
-    },
+      </div>
+    );
+  } else if (initialSection === "conexoes") {
+    const [telegramLinked, user, maybeOpenFinanceSetup] = await Promise.all([
+      isTelegramLinked(userId),
+      getUser(userId),
+      getOpenFinanceSetup().catch(() => null),
+    ]);
+    const canIntegrate = canUseCapability(user.usageProfile, "integration");
+    const openFinanceSetup = canIntegrate ? maybeOpenFinanceSetup : null;
+    const connections = connectionStatuses({
+      canIntegrate,
+      credentialConfigured: openFinanceSetup?.credentialConfigured ?? false,
+      connections: openFinanceSetup?.connections ?? [],
+      telegramLinked,
+    });
+    conexoesContent = (
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <div className="min-w-0 lg:col-span-2">
+          <ConnectionsOverview items={connections} locale={locale} />
+        </div>
+
+        {openFinanceSetup && (
+          <Card id="open-finance" className="min-w-0 scroll-mt-20 lg:col-span-2">
+            <CardHeader
+              title="Open Finance"
+              subtitle={translatePlanning(locale, "Conecte o Pluggy e escolha a fonte de cada conta.")}
+            />
+            <IntegrationPanel initial={openFinanceSetup} userId={userId} />
+          </Card>
+        )}
+
+        <Card id="telegram" className="min-w-0 scroll-mt-20">
+          <CardHeader title="Telegram" subtitle={translatePlanning(locale, "Vincule seu chat privado ao Mutano Contas.")} />
+          <TelegramPanel />
+        </Card>
+
+        <Card id="mcp" className="min-w-0 scroll-mt-20">
+          <CardHeader
+            title={translatePlanning(locale, "MCP (Consulta externa)")}
+            subtitle={translatePlanning(locale, "Conecte assistentes externos via Streamable HTTP e token Bearer.")}
+          />
+          <McpPanel />
+        </Card>
+
+        <Card id="apple-pay" className="min-w-0 scroll-mt-20 lg:col-span-2">
+          <CardHeader
+            title={translatePlanning(locale, "Apple Pay (Atalho do iPhone)")}
+            subtitle={translatePlanning(locale, "Registre compras do Apple Pay automaticamente sem duplicar com o Open Finance.")}
+          />
+          <ApplePayPanel />
+        </Card>
+      </div>
+    );
+  } else if (initialSection === "contas") {
+    const [accounts, categories] = await Promise.all([
+      getAccountsWithStats(userId),
+      getCategories(userId),
+    ]);
+    contasContent = (
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card className="min-w-0 lg:col-span-2">
+          <CardHeader
+            title={translatePlanning(locale, "Contas e cartões")}
+            subtitle={translatePlanning(locale, "Gerencie suas contas financeiras.")}
+          />
+          <AccountsPanel
+            accounts={accounts.map((a) => ({
+              id: a.id,
+              name: a.name,
+              type: a.type,
+              color: a.color,
+              institution: a.institution,
+              archived: a.archived,
+              transactionCount: a.transactionCount,
+              recurringCount: a.recurringCount,
+              closingDay: a.closingDay,
+              dueDay: a.dueDay,
+            }))}
+          />
+        </Card>
+
+        <Card className="min-w-0 lg:col-span-2">
+          <CardHeader
+            title={translatePlanning(locale, "Categorias")}
+            subtitle={translatePlanning(locale, "As palavras-chave são o que faz a importação adivinhar a categoria certa. Separe por vírgula.")}
+          />
+          <CategoriesPanel
+            categories={categories.map((c) => ({
+              id: c.id,
+              name: c.name,
+              kind: c.kind as "INCOME" | "EXPENSE",
+              nature: c.nature as "FIXED" | "VARIABLE",
+              color: c.color,
+              keywords: c.keywords,
+            }))}
+          />
+        </Card>
+      </div>
+    );
+  } else {
+    dadosContent = (
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        <Card className="min-w-0 border-[var(--acento)]/30">
+          <CardHeader
+            title={translatePlanning(locale, "Notificações")}
+            subtitle={translatePlanning(locale, "Caixa de avisos no app, Web Push nativo (PWA) e preferências por canal.")}
+          />
+          <Link
+            className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-[var(--acento)] px-4 py-2 text-sm font-semibold text-[var(--on-acento)] transition hover:opacity-90"
+            href="/notificacoes"
+          >
+            <Bell className="size-4" />
+            {translatePlanning(locale, "Abrir notificações")} <ArrowRight className="size-4" />
+          </Link>
+        </Card>
+
+        <Card className="min-w-0">
+          <CardHeader
+            title={translatePlanning(locale, "Backup / Exportação")}
+            subtitle={translatePlanning(locale, "Exporte um backup completo do seu perfil financeiro em JSON.")}
+          />
+          <BackupButton />
+        </Card>
+
+        <Card id="feedback" tabIndex={-1} className="min-w-0 scroll-mt-6 focus:outline-none lg:col-span-2">
+          <CardHeader
+            title={locale === "en" ? "Feedback & Suggestions" : "Feedback e sugestões"}
+            subtitle={
+              locale === "en"
+                ? "Send bug reports or improvement suggestions to the app team."
+                : "Envie relatos de bugs ou sugestões de melhoria para a equipe do aplicativo."
+            }
+          />
+          <FeedbackPanel />
+        </Card>
+      </div>
+    );
+  }
+
+  const sections: SettingsSectionItem[] = [
+    { id: "geral", label: translatePlanning(locale, "Geral"), content: geralContent },
+    { id: "conexoes", label: translatePlanning(locale, "Conexões"), content: conexoesContent },
+    { id: "contas", label: translatePlanning(locale, "Contas & Categorias"), content: contasContent },
+    { id: "dados", label: translatePlanning(locale, "Notificações & Dados"), content: dadosContent },
   ];
 
   return (
@@ -246,7 +247,6 @@ export default async function SettingsPage({
       />
 
       <SettingsSections
-        key={initialSection}
         sections={sections}
         ariaLabel={translatePlanning(locale, "Seções de configurações")}
         initialSection={initialSection}
