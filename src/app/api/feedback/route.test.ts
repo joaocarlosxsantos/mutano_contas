@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   requireUserId: vi.fn(),
-  checkRateLimit: vi.fn(),
+  isSharedRateLimited: vi.fn(),
+  recordSharedFailure: vi.fn(),
   boundedJson: vi.fn(),
   submitFeedback: vi.fn(),
 }));
@@ -11,8 +12,9 @@ vi.mock("@/lib/auth", () => ({
   requireUserId: mocks.requireUserId,
 }));
 
-vi.mock("@/lib/rate-limit", () => ({
-  checkRateLimit: mocks.checkRateLimit,
+vi.mock("@/server/rate-limit", () => ({
+  isSharedRateLimited: mocks.isSharedRateLimited,
+  recordSharedFailure: mocks.recordSharedFailure,
 }));
 
 vi.mock("@/server/notifications/http", () => ({
@@ -45,7 +47,8 @@ describe("POST /api/feedback", () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mocks.requireUserId.mockResolvedValue("user-123");
-    mocks.checkRateLimit.mockReturnValue({ allowed: true });
+    mocks.isSharedRateLimited.mockResolvedValue({ allowed: true });
+    mocks.recordSharedFailure.mockResolvedValue(undefined);
     mocks.boundedJson.mockResolvedValue({
       type: "enhancement",
       title: "Melhorar filtro de datas",
@@ -78,12 +81,21 @@ describe("POST /api/feedback", () => {
   });
 
   it("returns 429 when rate limit is exceeded", async () => {
-    mocks.checkRateLimit.mockReturnValue({ allowed: false, retryAfterSeconds: 300 });
+    mocks.isSharedRateLimited.mockResolvedValue({ allowed: false, retryAfterSeconds: 300 });
     const res = await POST(makeRequest());
     expect(res.status).toBe(429);
     expect(res.headers.get("Retry-After")).toBe("300");
     expect((await res.json()).code).toBe("rate_limited");
-    expect(mocks.checkRateLimit).toHaveBeenCalledWith("feedback:user-123", 5, expect.any(Number), 15 * 60 * 1000);
+    expect(mocks.isSharedRateLimited).toHaveBeenCalledWith("feedback:user-123", 5);
+    expect(mocks.recordSharedFailure).not.toHaveBeenCalled();
+    expect(mocks.submitFeedback).not.toHaveBeenCalled();
+  });
+
+  it("records shared rate limit hit when allowed", async () => {
+    const res = await POST(makeRequest());
+    expect(res.status).toBe(200);
+    expect(mocks.isSharedRateLimited).toHaveBeenCalledWith("feedback:user-123", 5);
+    expect(mocks.recordSharedFailure).toHaveBeenCalledWith("feedback:user-123", 15 * 60 * 1000);
   });
 
   it("returns 400 when boundedJson rejects invalid or oversized payload", async () => {

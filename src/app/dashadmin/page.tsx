@@ -89,6 +89,7 @@ export default async function DashAdminPage() {
         </div>
       </header>
 
+      <main className="space-y-6">
       <section aria-label="Indicadores principais" className="grid min-w-0 grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Card>
           <div className="flex items-start justify-between gap-2">
@@ -214,6 +215,7 @@ export default async function DashAdminPage() {
           loadError={metrics.userList.loadError}
         />
       </section>
+      </main>
     </div>
   );
 }

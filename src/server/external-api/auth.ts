@@ -41,9 +41,40 @@ export function internalErrorResponse(): Response {
   return jsonExternal({ error: "internal_error" }, 500);
 }
 
+function deriveExternalSigningSecret(authSecret: string): string {
+  return crypto
+    .createHmac("sha256", authSecret)
+    .update("mutano:external-api:token:v1")
+    .digest("hex");
+}
+
 export function getExternalSigningSecret(): string | null {
-  const secret = process.env.EXTERNAL_API_SECRET?.trim() || process.env.AUTH_SECRET?.trim();
-  return secret && validSecret(secret) ? secret : null;
+  const externalSecret = process.env.EXTERNAL_API_SECRET?.trim();
+  if (externalSecret && validSecret(externalSecret)) {
+    return externalSecret;
+  }
+
+  const authSecret = process.env.AUTH_SECRET?.trim();
+  if (authSecret && validSecret(authSecret)) {
+    return deriveExternalSigningSecret(authSecret);
+  }
+
+  return null;
+}
+
+function getExternalVerificationSecrets(): string[] {
+  const externalSecret = process.env.EXTERNAL_API_SECRET?.trim();
+  if (externalSecret && validSecret(externalSecret)) {
+    return [externalSecret];
+  }
+
+  const authSecret = process.env.AUTH_SECRET?.trim();
+  if (authSecret && validSecret(authSecret)) {
+    // Aceita chave derivada (novos tokens) e AUTH_SECRET cru legado (tokens já emitidos, ex.: Apple Pay).
+    return [deriveExternalSigningSecret(authSecret), authSecret];
+  }
+
+  return [];
 }
 
 export function timingSafeEqualStrings(a: string, b: string): boolean {
@@ -101,7 +132,11 @@ export function verifySignedExternalToken(
   return payload?.uid ?? null;
 }
 
-function verifyExternalPayload(token: string, secret: string, nowSeconds = Math.floor(Date.now() / 1000)): ExternalTokenPayload | null {
+function verifyExternalPayload(
+  token: string,
+  secretOrSecrets: string | string[],
+  nowSeconds = Math.floor(Date.now() / 1000),
+): ExternalTokenPayload | null {
   const parts = token.split(".");
   if (parts.length !== 3) return null;
 
@@ -109,8 +144,13 @@ function verifyExternalPayload(token: string, secret: string, nowSeconds = Math.
   if (prefix !== TOKEN_PREFIX || !payloadB64 || !sigB64) return null;
   if (!BASE64URL_RE.test(payloadB64) || !BASE64URL_RE.test(sigB64)) return null;
 
-  const expectedSig = signData(`${prefix}.${payloadB64}`, secret);
-  if (!timingSafeEqualStrings(sigB64, expectedSig)) return null;
+  const secrets = Array.isArray(secretOrSecrets) ? secretOrSecrets : [secretOrSecrets];
+  const signingInput = `${prefix}.${payloadB64}`;
+  const validSig = secrets.some((secret) => {
+    const expectedSig = signData(signingInput, secret);
+    return timingSafeEqualStrings(sigB64, expectedSig);
+  });
+  if (!validSig) return null;
 
   let parsed: unknown;
   try {
@@ -163,9 +203,9 @@ export async function authenticateExternalRequest(
   if (!token) return null;
 
   if (token.startsWith(`${TOKEN_PREFIX}.`)) {
-    const secret = getExternalSigningSecret();
-    if (!secret) return null;
-    const payload = verifyExternalPayload(token, secret);
+    const secrets = getExternalVerificationSecrets();
+    if (secrets.length === 0) return null;
+    const payload = verifyExternalPayload(token, secrets);
     if (!payload) return null;
     const version = await getExternalTokenVersion(payload.uid);
     if (version === null || payload.ver !== version) return null;

@@ -23,7 +23,7 @@ export default async function OnboardingPage() {
   return (
     <>
     <header className="flex justify-end px-4 pt-3"><LanguageToggle /></header>
-    <div className="mx-auto flex min-h-[calc(100dvh-3.5rem)] max-w-2xl flex-col justify-center px-4 py-8 sm:px-6 sm:py-14">
+    <main className="mx-auto flex min-h-[calc(100dvh-3.5rem)] max-w-2xl flex-col justify-center px-4 py-8 sm:px-6 sm:py-14">
       <div className="mb-8">
         <p className="text-[var(--text-brand)] mb-2 text-xs font-medium">
           {t("Passo 1 de 1")}</p>
@@ -41,7 +41,7 @@ export default async function OnboardingPage() {
           savingsTargetPct: user.savingsTargetPct,
         }}
       />
-    </div>
+    </main>
     </>
   );
 }

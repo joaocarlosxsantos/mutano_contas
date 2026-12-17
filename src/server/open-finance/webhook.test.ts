@@ -97,11 +97,12 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
   const urlRequest = (body: unknown, query: string) =>
     new Request(`https://app.test/api/open-finance/webhook${query}`, { method: "POST", headers: {}, body: JSON.stringify(body) });
 
-  it("aceita ?secret= quando o header não existe (painel Pluggy) e rejeita ?secret= errado", async () => {
+  it("rejeita ?secret= na query string quando o header x-webhook-secret não está presente", async () => {
     mocks.findConnection.mockResolvedValue({ id: "conn-q", userId: "owner-1" });
-    expect((await handlePluggyWebhook(urlRequest(updated("e-q1"), `?secret=${secret}`), secret, deps)).status).toBe(202);
+    expect((await handlePluggyWebhook(urlRequest(updated("e-q1"), `?secret=${secret}`), secret, deps)).status).toBe(401);
     expect((await handlePluggyWebhook(urlRequest(updated("e-q2"), "?secret=nope"), secret, deps)).status).toBe(401);
     expect((await handlePluggyWebhook(urlRequest(updated("e-q3"), ""), secret, deps)).status).toBe(401);
+    expect(mocks.findConnection).not.toHaveBeenCalled();
   });
 
   it("header com segredo errado não é salvo pelo ?secret= correto", async () => {
@@ -219,7 +220,7 @@ describe("webhook Pluggy: segredo na URL, eventos e dedupe estável", () => {
         const query = querySecretPresent ? `?secret=${wrongSecret}` : "";
         const response = await handlePluggyWebhook(makeRequest(privateBody, headers, query), secret, deps);
         expect(response.status).toBe(401);
-        expect(warn).toHaveBeenLastCalledWith("[pluggy-webhook]", { status: "unauthorized", headerSecretPresent, querySecretPresent });
+        expect(warn).toHaveBeenLastCalledWith("[pluggy-webhook]", { status: "unauthorized", headerSecretPresent });
       }
       const auth = { "x-webhook-secret": secret };
       for (const body of [privateBody, JSON.stringify({ event: 42, itemId: privateItem }), JSON.stringify({ event: "item/updated" })]) {

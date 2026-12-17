@@ -22,8 +22,17 @@ function getSecretKey(): string {
   return secret;
 }
 
-function sign(payload: string): string {
+function getDerivedSigningKey(): string {
   const secret = getSecretKey();
+  // Deriva chave criptograficamente isolada por finalidade para nunca assinar com AUTH_SECRET cru.
+  return crypto
+    .createHmac("sha256", secret)
+    .update("mutano:reauth:export-token:v1")
+    .digest("hex");
+}
+
+function sign(payload: string): string {
+  const secret = getDerivedSigningKey();
   return crypto.createHmac("sha256", secret).update(payload).digest("hex");
 }
 

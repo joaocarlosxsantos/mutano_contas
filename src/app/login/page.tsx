@@ -23,7 +23,7 @@ export default async function LoginPage({
   return (
     <>
     <header className="flex justify-end px-4 pt-3"><LanguageToggle /></header>
-    <div className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
+    <main className="flex min-h-[calc(100dvh-3.5rem)] items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
       <div className="min-w-0 w-full max-w-sm">
         <Link href="/" aria-label="Mutano Contas" className="mb-8 flex min-h-11 items-center justify-center">
           <Logo className="justify-center" />
@@ -47,7 +47,7 @@ export default async function LoginPage({
             {t("Criar conta")}</Link>
         </p>
       </div>
-    </div>
+    </main>
     </>
   );
 }

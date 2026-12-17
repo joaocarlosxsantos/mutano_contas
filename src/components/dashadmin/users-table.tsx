@@ -274,12 +274,12 @@ export function UsersTable({
                     {profileLabel(user.usageProfile)}
                   </span>
                   {user.hasOpenFinance ? (
-                    <span className="rounded-md bg-[var(--in-soft)] px-2 py-0.5 font-medium text-[var(--text-info)]">
+                    <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 font-medium text-[var(--text-info)]">
                       Pluggy
                     </span>
                   ) : null}
                   {user.hasTelegram ? (
-                    <span className="rounded-md bg-[var(--in-soft)] px-2 py-0.5 font-medium text-[var(--acento)]">
+                    <span className="rounded-md bg-[var(--surface-2)] px-2 py-0.5 font-medium text-[var(--acento)]">
                       Telegram
                     </span>
                   ) : null}

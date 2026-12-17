@@ -11,7 +11,7 @@ import { db } from "@/db";
 import { accounts, categories, users } from "@/db/schema";
 import { signIn, signOut } from "@/lib/auth";
 import { DEFAULT_CATEGORIES } from "@/lib/default-categories";
-import { checkSharedRateLimit, isSharedRateLimited, recordSharedFailure } from "@/server/rate-limit";
+import { checkSharedRateLimit, clearSharedFailures, isSharedRateLimited, recordSharedFailure } from "@/server/rate-limit";
 import { safeNameSchema } from "@/server/validation/sanitization";
 
 export type FormState = { error?: string; ok?: boolean };
@@ -131,8 +131,9 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
 
   const { email, password } = parsed.data;
   const clientIp = await getClientIp();
+  const emailKey = `login:${email}`;
 
-  const emailRateLimit = await isSharedRateLimited(`login:${email}`, 5);
+  const emailRateLimit = await isSharedRateLimited(emailKey, 5);
   if (!emailRateLimit.allowed) {
     const waitMsg = emailRateLimit.retryAfterSeconds
       ? translateServer(locale, " Tente novamente em {0} minuto(s).", Math.ceil(emailRateLimit.retryAfterSeconds / 60))
@@ -150,15 +151,19 @@ export async function loginAction(_prev: FormState, formData: FormData): Promise
   }
 
   try {
-    await signIn("credentials", { email, password, redirectTo: "/painel" });
+    await signIn("credentials", { email, password, redirect: false });
   } catch (error) {
     if (error instanceof AuthError) {
-      await recordSharedFailure(ipKey, 15 * 60_000);
+      await Promise.all([
+        recordSharedFailure(emailKey, 15 * 60_000),
+        recordSharedFailure(ipKey, 15 * 60_000),
+      ]);
       return { error: translateServer(locale, "E-mail ou senha incorretos.") };
     }
     throw error;
   }
-  return {};
+  await clearSharedFailures(emailKey);
+  redirect("/painel");
 }
 
 export async function logoutAction() {

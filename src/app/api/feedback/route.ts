@@ -1,5 +1,5 @@
 import { requireUserId } from "@/lib/auth";
-import { checkRateLimit } from "@/lib/rate-limit";
+import { isSharedRateLimited, recordSharedFailure } from "@/server/rate-limit";
 import { feedbackSchema, submitFeedback } from "@/server/feedback";
 import { boundedJson } from "@/server/notifications/http";
 
@@ -38,7 +38,8 @@ export async function POST(request: Request) {
     return errorResponse("invalid_origin", "Origem inválida.", 403);
   }
 
-  const limit = checkRateLimit(`feedback:${userId}`, MAX_FEEDBACK_PER_WINDOW, Date.now(), FIFTEEN_MINUTES_MS);
+  const rateKey = `feedback:${userId}`;
+  const limit = await isSharedRateLimited(rateKey, MAX_FEEDBACK_PER_WINDOW);
   if (!limit.allowed) {
     return errorResponse(
       "rate_limited",
@@ -47,6 +48,7 @@ export async function POST(request: Request) {
       limit.retryAfterSeconds ? { "Retry-After": String(limit.retryAfterSeconds) } : undefined,
     );
   }
+  await recordSharedFailure(rateKey, FIFTEEN_MINUTES_MS);
 
   let rawBody: unknown;
   try {

@@ -123,18 +123,44 @@ describe("external-api auth", () => {
     expect(await authenticateExternalRequest(new Request("https://app.test", { headers: { authorization: `Bearer mutano_v1.${payload}.${signature}` } }))).toBeNull();
   });
 
-  it("falls back to AUTH_SECRET when EXTERNAL_API_SECRET is not set", async () => {
+  it("falls back to AUTH_SECRET when EXTERNAL_API_SECRET is not set (deriving signing key and accepting legacy raw tokens)", async () => {
     delete process.env.EXTERNAL_API_SECRET;
-    process.env.AUTH_SECRET = "fallback-auth-secret-with-minimum-32-characters";
+    const authSecret = "fallback-auth-secret-with-minimum-32-characters";
+    process.env.AUTH_SECRET = authSecret;
     const token = createExternalApiToken("user_fallback");
-    mockDbSelectRows([{ id: "user_fallback", externalTokenVersion: 1 }]);
+    // Novo token não deve validar diretamente com AUTH_SECRET cru (separação de domínio)
+    expect(verifySignedExternalToken(token, authSecret)).toBeNull();
 
+    mockDbSelectRows([{ id: "user_fallback", externalTokenVersion: 1 }]);
     const auth = await authenticateExternalRequest(
       new Request("https://app.test/api/external/summary", {
         headers: { authorization: `Bearer ${token}` },
       }),
     );
     expect(auth).toEqual({ userId: "user_fallback" });
+
+    // Token legado assinado com AUTH_SECRET cru continua aceito quando EXTERNAL_API_SECRET não está definida
+    const legacyToken = createExternalApiToken("user_legacy", { secret: authSecret });
+    mockDbSelectRows([{ id: "user_legacy", externalTokenVersion: 1 }]);
+    const legacyAuth = await authenticateExternalRequest(
+      new Request("https://app.test/api/external/summary", {
+        headers: { authorization: `Bearer ${legacyToken}` },
+      }),
+    );
+    expect(legacyAuth).toEqual({ userId: "user_legacy" });
+  });
+
+  it("does not fall back to AUTH_SECRET when EXTERNAL_API_SECRET is set", async () => {
+    process.env.EXTERNAL_API_SECRET = "test-external-secret-32-chars-minimum";
+    process.env.AUTH_SECRET = "fallback-auth-secret-with-minimum-32-characters";
+    const legacyAuthToken = createExternalApiToken("user_legacy", { secret: process.env.AUTH_SECRET });
+
+    const auth = await authenticateExternalRequest(
+      new Request("https://app.test/api/external/summary", {
+        headers: { authorization: `Bearer ${legacyAuthToken}` },
+      }),
+    );
+    expect(auth).toBeNull();
   });
 
   it("authenticates static EXTERNAL_API_TOKEN with EXTERNAL_API_USER_ID", async () => {

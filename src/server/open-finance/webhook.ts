@@ -91,11 +91,9 @@ export function validPluggyWebhookSignature(
   return false;
 }
 
-/** Painel Pluggy não aceita header: o segredo também vem em ?secret=. Header tem precedência. */
+/** Lê o segredo apenas do header `x-webhook-secret` (nunca da query string). */
 export function presentedPluggyWebhookSecret(request: Request): string | null {
-  const header = request.headers.get("x-webhook-secret");
-  if (header !== null) return header;
-  return new URL(request.url).searchParams.get("secret");
+  return request.headers.get("x-webhook-secret");
 }
 
 /** Chave estável por entrega: eventId quando existe, senão hash do corpo (retentativas idênticas). */
@@ -212,7 +210,7 @@ const dependencies: PluggyWebhookDependencies = {
 
 /**
  * Recebe webhooks Pluggy (item/updated, transactions/created) autenticados por assinatura HMAC
- * (`X-Pluggy-Signature`, quando configurada) ou segredo legado (`x-webhook-secret` / `?secret=`).
+ * (`X-Pluggy-Signature`, quando configurada) ou segredo legado (`x-webhook-secret`).
  * Responde rápido e sincroniza depois.
  */
 export async function handlePluggyWebhook(
@@ -256,7 +254,6 @@ export async function handlePluggyWebhook(
       console.warn("[pluggy-webhook]", {
         status: "unauthorized",
         headerSecretPresent: request.headers.has("x-webhook-secret"),
-        querySecretPresent: new URL(request.url).searchParams.has("secret"),
       });
       return Response.json({ error: "unauthorized" }, { status: 401, headers });
     }

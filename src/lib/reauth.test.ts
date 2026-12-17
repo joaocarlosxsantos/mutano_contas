@@ -51,6 +51,15 @@ describe("reauth and export tokens", () => {
     expect(verifyExportToken(tampered, "user-123")).toBe(false);
   });
 
+  it("rejeita token assinado diretamente com AUTH_SECRET cru (separação de domínio)", () => {
+    const rawSecret = "auth-secret-para-teste-de-derivacao-hmac-32";
+    vi.stubEnv("AUTH_SECRET", rawSecret);
+    const payload = `user-123.${Date.now() + 60_000}`;
+    const rawSig = createHmac("sha256", rawSecret).update(payload).digest("hex");
+    const rawToken = Buffer.from(`${payload}.${rawSig}`).toString("base64url");
+    expect(verifyExportToken(rawToken, "user-123")).toBe(false);
+  });
+
   it("lança erro caso secret não esteja configurado fora de test", () => {
     vi.stubEnv("NODE_ENV", "production");
     vi.stubEnv("AUTH_SECRET", undefined);
