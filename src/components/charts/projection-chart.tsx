@@ -8,6 +8,7 @@ import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 import { useId } from "react";
 import { Area, AreaChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import { formatAxisCents } from "@/lib/money";
+import { useHideValues } from "@/components/privacy-values";
 import { MoneyTooltip } from "./tooltip";
 import { ChartFrame, useChartTouch, type ChartRow, type ChartSeries } from "./chart-frame";
 import { VIZ } from "./palette";
@@ -24,6 +25,7 @@ export function ProjectionChart({ data, series, title, area = true, loading = fa
 }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const { hidden } = useHideValues();
 
   const id = `projection-${useId()}`;
   const touch = useChartTouch(data.length);
@@ -48,7 +50,7 @@ export function ProjectionChart({ data, series, title, area = true, loading = fa
           </defs>
           <CartesianGrid stroke={VIZ.grid} strokeWidth={1} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tickLine={false} axisLine={false} ticks={tickLabels} interval="preserveStartEnd" minTickGap={8} tick={tick} />
-          <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={(value) => formatAxisCents(Number(value), locale).replace("-", "−")} tickLine={false} axisLine={false} width={76} tick={tick} />
+          <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={(value) => (hidden ? "••••" : formatAxisCents(Number(value), locale).replace("-", "−"))} tickLine={false} axisLine={false} width={76} tick={tick} />
           <Tooltip active={touch.active === undefined ? undefined : false} position={{ x: 0, y: 0 }} content={<MoneyTooltip />} isAnimationActive={false} wrapperStyle={{ maxWidth: "100%" }} cursor={{ stroke: VIZ.axis, strokeWidth: 1 }} />
           {inks.map((item, index) => (
             <Area key={item.key} type="monotone" dataKey={item.key} name={item.name}

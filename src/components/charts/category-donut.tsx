@@ -7,6 +7,7 @@ import { getIntlLocale } from "@/lib/i18n/config";
 import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 import { formatCents } from "@/lib/money";
 import type { CategorySlice } from "@/server/queries";
+import { useHideValues } from "@/components/privacy-values";
 import { buildCategoryDonutSlices } from "./chart-utils";
 import { MoneyTooltip } from "./tooltip";
 
@@ -27,6 +28,7 @@ export function CategoryDonutChart({
 }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const { hidden } = useHideValues();
   const intlLocale = getIntlLocale(locale);
   const hydrated = useSyncExternalStore(subscribe, () => true, () => false);
 
@@ -50,7 +52,7 @@ export function CategoryDonutChart({
     <figure
       className="min-w-0 w-full"
       aria-label={t("Despesas por categoria: {total} no total.", {
-        total: formatCents(totalCents, locale),
+        total: hidden ? t("Valor oculto") : formatCents(totalCents, locale),
       })}
     >
       <div className="grid min-w-0 grid-cols-1 items-center gap-4 sm:grid-cols-[minmax(0,180px)_minmax(0,1fr)]">
@@ -89,7 +91,7 @@ export function CategoryDonutChart({
               {t("Total")}
             </span>
             <span className="tnum mt-0.5 max-w-full truncate text-xs font-semibold text-[var(--text)]">
-              {formatCents(totalCents, locale)}
+              {hidden ? "••••" : formatCents(totalCents, locale)}
             </span>
           </div>
         </div>
@@ -107,7 +109,7 @@ export function CategoryDonutChart({
               </span>
               <span className="tnum flex shrink-0 items-baseline gap-2 whitespace-nowrap">
                 <span className="font-medium text-[var(--text)]">
-                  {formatCents(row.totalCents, locale)}
+                  {hidden ? "••••" : formatCents(row.totalCents, locale)}
                 </span>
                 <span className="text-[var(--text-muted)]">
                   {row.pct.toLocaleString(intlLocale)}%

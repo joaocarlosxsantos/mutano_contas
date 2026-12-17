@@ -9,10 +9,10 @@ import { saveOpeningBalance } from "@/server/actions/settings";
 import { refreshOpenFinanceAccountBalance } from "@/server/actions/open-finance";
 import { Button } from "@/components/ui/button";
 import { Field, Input } from "@/components/ui/field";
-import { formatCents, formatCentsPlain } from "@/lib/money";
+import { formatCentsPlain } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import { cn } from "@/lib/cn";
-import { Money } from "@/components/ui/money";
+import { Money, SensitiveMoney } from "@/components/ui/money";
 import { useLocale } from "@/lib/i18n/context";
 import type { Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
@@ -122,11 +122,11 @@ function Row({ account, allowManual, showIntegration, locale }: { account: Accou
 
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1 text-xs">
         {account.financeMode === "manual" ? <span className="muted">
-          {dict["Inicial "]}{formatCents(account.openingBalanceCents, locale)}
+          {dict["Inicial "]}<SensitiveMoney cents={account.openingBalanceCents} locale={locale} />
           {account.openingBalanceDate ? `${dict[" em "]}${formatDate(account.openingBalanceDate, locale)}` : ""}
         </span> : null}
         {account.financeMode === "manual" ? <span className="muted">
-          + {formatCents(account.incomeCents, locale)}{dict[" entraram · − "]}{formatCents(account.expenseCents, locale)}{" "}
+          <SensitiveMoney cents={account.incomeCents} prefix="+ " locale={locale} />{dict[" entraram · − "]}<SensitiveMoney cents={account.expenseCents} locale={locale} />{" "}
           {dict[" saíram"]}
         </span> : null}
         {saved ? (

@@ -1,6 +1,5 @@
 import { Card, CardHeader } from "@/components/ui/card";
-import { Money } from "@/components/ui/money";
-import { formatCents } from "@/lib/money";
+import { Money, SensitiveMoney } from "@/components/ui/money";
 import type { DashboardForecast } from "@/lib/dashboard-forecast";
 import type { Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
@@ -77,8 +76,8 @@ export function ForecastCard({ forecast, monthName, className, locale = "pt-BR" 
                 <div className="min-w-0">
                   <p className="text-xs font-medium text-[var(--text-muted)]">{dict["A receber / a pagar"]}</p>
                   <div className="tnum mt-0.5 flex flex-wrap gap-x-3 text-xs font-medium">
-                    <span className="text-[var(--text-in)]">+ {formatCents(forecast.receivableCents, locale)}</span>
-                    <span className="text-[var(--text-out)]">− {formatCents(forecast.payableCents, locale)}</span>
+                    <span className="text-[var(--text-in)]"><SensitiveMoney cents={forecast.receivableCents} prefix="+ " locale={locale} /></span>
+                    <span className="text-[var(--text-out)]"><SensitiveMoney cents={forecast.payableCents} prefix="− " locale={locale} /></span>
                   </div>
                 </div>
               )}
@@ -90,7 +89,7 @@ export function ForecastCard({ forecast, monthName, className, locale = "pt-BR" 
       {forecast.hasData && current && (
         <p className="tnum mt-4 border-t border-[var(--border)] pt-3 text-xs text-[var(--text-muted)]">
           {forecast.daysRemaining} {forecast.daysRemaining === 1 ? dict["dia restante"] : dict["dias restantes"]} · {dict["Ritmo:"]}{" "}
-          {formatCents(forecast.dailyAvgCents, locale)}{dict["/dia"]}
+          <SensitiveMoney cents={forecast.dailyAvgCents} suffix={dict["/dia"]} locale={locale} />
         </p>
       )}
     </Card>

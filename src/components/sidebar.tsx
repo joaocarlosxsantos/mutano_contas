@@ -14,6 +14,7 @@ import { getNavigationSections } from "@/components/navigation-model";
 import { useUsageProfile } from "@/components/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
 import { NotificationBell } from "@/components/notification-center";
+import { PrivacyToggle } from "@/components/privacy-values";
 import { Logo } from "@/components/brand/logo";
 import { BottomNav, QuickEntry } from "@/components/bottom-nav";
 import type { PlainAccount, PlainCategory } from "@/app/(app)/lancamentos/types";
@@ -36,6 +37,7 @@ export function Sidebar({ userName, accounts, categories }: {
     <header className="sticky top-0 z-40 flex h-[calc(4rem+env(safe-area-inset-top))] min-h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b bg-[var(--bg)] px-3 pt-[env(safe-area-inset-top)] lg:fixed lg:left-0 lg:top-0 lg:z-10 lg:w-[232px] lg:border-b-0 lg:px-2 lg:pt-4">
       {brand}
       <div className="flex shrink-0 items-center gap-1.5">
+        <PrivacyToggle mobileOnly />
         <NotificationBell mobileOnly />
       </div>
     </header>

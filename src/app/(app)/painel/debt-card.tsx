@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { TrendingDown } from "lucide-react";
-import { formatCents, pct } from "@/lib/money";
+import { SensitiveMoney } from "@/components/ui/money";
+import { pct } from "@/lib/money";
 import type { DebtOverview } from "@/server/queries";
 import { cn } from "@/lib/cn";
 import type { Locale } from "@/lib/i18n/config";
@@ -39,7 +40,7 @@ export function DebtCard({
             {dict["Saldo devedor"]}
           </p>
           <p className="tnum font-mono text-base font-semibold tracking-tight text-[var(--text)]">
-            {formatCents(overview.totalBalanceCents, locale)}
+            <SensitiveMoney cents={overview.totalBalanceCents} locale={locale} />
           </p>
         </div>
       </div>
@@ -49,7 +50,7 @@ export function DebtCard({
           {dict["Juros por mês"]}
         </p>
         <p className="tnum font-mono text-base font-semibold text-[var(--text-out)]">
-          {formatCents(overview.totalMonthlyInterestCents, locale)}
+          <SensitiveMoney cents={overview.totalMonthlyInterestCents} locale={locale} />
           {share > 0 ? (
             <span className="ml-1.5 text-xs font-normal text-[var(--text-muted)]">
               ({share}% {dict["da renda"]})

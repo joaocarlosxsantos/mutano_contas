@@ -244,6 +244,11 @@ html.dark {
   color-scheme: dark;
 }
 
+html.hide-values [data-sensitive-value="true"]:not([data-masked="true"]) {
+  filter: blur(8px);
+  user-select: none;
+}
+
 body {
   background: var(--bg);
   color: var(--text);

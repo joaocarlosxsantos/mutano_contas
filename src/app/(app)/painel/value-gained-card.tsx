@@ -10,9 +10,9 @@ import {
   TrendingUp,
 } from "lucide-react";
 import { Card, CardHeader } from "@/components/ui/card";
+import { SensitiveMoney } from "@/components/ui/money";
 import type { Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
-import { formatCents } from "@/lib/money";
 import type { PerceivedValueHighlight, PerceivedValueSummary } from "@/lib/perceived-value";
 import { cn } from "@/lib/cn";
 
@@ -26,7 +26,7 @@ function highlightMeta(
       return {
         href: "/lancamentos",
         icon: TrendingDown,
-        title: `${dict["Você economizou "]}${formatCents(highlight.amountCents ?? 0, locale)}`,
+        title: <>{dict["Você economizou "]}<SensitiveMoney cents={highlight.amountCents ?? 0} locale={locale} /></>,
         sub: `${highlight.percent ?? 0}%${dict[" vs. mês passado"]}`,
       };
     case "expense-on-track":
@@ -84,7 +84,7 @@ function highlightMeta(
       return {
         href: "/metas",
         icon: PiggyBank,
-        title: formatCents(highlight.amountCents ?? 0, locale),
+        title: <SensitiveMoney cents={highlight.amountCents ?? 0} locale={locale} />,
         sub:
           typeof highlight.percent === "number"
             ? `${dict["Reserva de emergência"]} · ${highlight.percent}${dict["% da meta"]}`

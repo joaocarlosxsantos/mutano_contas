@@ -10,6 +10,7 @@ import { useId } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ComposedChart, Line, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { SeriesPoint } from "@/server/queries";
 import { formatAxisCents } from "@/lib/money";
+import { useHideValues } from "@/components/privacy-values";
 import { MoneyTooltip } from "./tooltip";
 import { VIZ } from "./palette";
 import { ChartFrame, useChartTouch } from "./chart-frame";
@@ -29,6 +30,7 @@ const fixedSeries = [
 export function MonthlyFlowChart({ data: rawData, loading = false }: { data: SeriesPoint[]; loading?: boolean }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const { hidden } = useHideValues();
 
   const data = rawData.map(row => {
     const match = /^(\d{4})-(\d{2})$/.exec(row.key);
@@ -50,7 +52,7 @@ export function MonthlyFlowChart({ data: rawData, loading = false }: { data: Ser
           </defs>
           <CartesianGrid stroke={VIZ.grid} strokeWidth={1} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={12} tick={axisTick} />
-          <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={(value) => formatAxisCents(Number(value), locale).replace("-", "−")} tickLine={false} axisLine={false} width={76} tick={axisTick} />
+          <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={(value) => (hidden ? "••••" : formatAxisCents(Number(value), locale).replace("-", "−"))} tickLine={false} axisLine={false} width={76} tick={axisTick} />
           <Tooltip active={touch.active === undefined ? undefined : false} position={{ x: 0, y: 0 }} isAnimationActive={false} wrapperStyle={{ maxWidth: "100%" }} content={<MoneyTooltip />} cursor={{ stroke: VIZ.axis, strokeWidth: 1 }} />
           <Bar dataKey="entrou" name={t("Entrou")} fill={VIZ.in} maxBarSize={12} radius={[4, 4, 0, 0]} isAnimationActive={false}>
             {data.map((row, index) => <Cell key={row.key} className={index === data.length - 1 ? "opacity-100" : "dark:opacity-55"} />)}
@@ -68,6 +70,7 @@ export function MonthlyFlowChart({ data: rawData, loading = false }: { data: Ser
 export function FixedVariableChart({ data: rawData, loading = false }: { data: SeriesPoint[]; loading?: boolean }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
+  const { hidden } = useHideValues();
 
   const data = rawData.map(row => {
     const match = /^(\d{4})-(\d{2})$/.exec(row.key);
@@ -89,7 +92,7 @@ export function FixedVariableChart({ data: rawData, loading = false }: { data: S
           </defs>
           <CartesianGrid stroke={VIZ.grid} strokeWidth={1} strokeDasharray="3 3" vertical={false} />
           <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={12} tick={axisTick} />
-          <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={(value) => formatAxisCents(Number(value), locale)} tickLine={false} axisLine={false} width={76} tick={axisTick} />
+          <YAxis domain={scale.domain} ticks={scale.ticks} tickFormatter={(value) => (hidden ? "••••" : formatAxisCents(Number(value), locale))} tickLine={false} axisLine={false} width={76} tick={axisTick} />
           <Tooltip active={touch.active === undefined ? undefined : false} position={{ x: 0, y: 0 }} isAnimationActive={false} wrapperStyle={{ maxWidth: "100%" }} content={<MoneyTooltip />} cursor={{ stroke: VIZ.axis, strokeWidth: 1 }} />
           <Bar dataKey="fixo" stackId="expenses" name={t("Gasto fixo")} fill={`url(#${id})`} maxBarSize={12} isAnimationActive={false}>
             {data.map((row, index) => <Cell key={row.key} className={index === data.length - 1 ? "opacity-100" : "dark:opacity-55"} />)}

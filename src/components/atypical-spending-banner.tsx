@@ -7,7 +7,7 @@ import Link from "next/link";
 import { useSyncExternalStore } from "react";
 import { X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { formatCents } from "@/lib/money";
+import { SensitiveMoney } from "@/components/ui/money";
 
 export type AtypicalSpending = {
   id: string | null; name: string; day: string; todayCents: number;
@@ -40,7 +40,7 @@ function SpendingNotice({ item, userId }: { item: AtypicalSpending; userId: stri
       <div className="min-w-0 flex-1">
         <h2 className="text-sm font-semibold">{t("Gasto acima do usual em")} {item.name}</h2>
         <p className="muted mt-1 text-xs leading-relaxed">
-          {t("Hoje:")} {formatCents(item.todayCents, locale)}{t(". Média diária nos 30 dias anteriores:")} {formatCents(Math.round(item.historyCents / 30), locale)}.
+          {t("Hoje:")} <SensitiveMoney cents={item.todayCents} locale={locale} />{t(". Média diária nos 30 dias anteriores:")} <SensitiveMoney cents={Math.round(item.historyCents / 30)} locale={locale} />.
         </p>
         <Link className="mt-1 inline-flex min-h-11 items-center text-sm underline underline-offset-4" href={`/lancamentos?${params}#transaction-${item.transactionId}`}>
           {t("Ver lançamento")}</Link>

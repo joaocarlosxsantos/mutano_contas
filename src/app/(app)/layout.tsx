@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@/db";
 import { users } from "@/db/schema";
 import { NotificationBell } from "@/components/notification-center";
+import { PrivacyToggle, PrivacyValuesProvider } from "@/components/privacy-values";
 import { SiteChat } from "@/components/site-chat";
 import { Sidebar } from "@/components/sidebar";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -46,7 +47,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   ]);
 
   return (
-    <UsageProfileProvider profile={user.usageProfile}><ConfirmProvider>
+    <UsageProfileProvider profile={user.usageProfile}><ConfirmProvider><PrivacyValuesProvider>
       <div className="flex min-h-screen flex-col lg:flex-row">
         <a href="#conteudo" className="skip-link">
           {t("Pular para o conteúdo")}</a>
@@ -54,7 +55,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           accounts={accounts.filter((account) => account.financeMode === "manual").map(({ id, name }) => ({ id, name }))}
           categories={categories.map(({ id, name, kind, nature, color, keywords }) => ({ id, name, kind, nature, color, keywords }))} />
         <div className="min-w-0 flex-1">
-          <div className="mx-auto flex max-w-[1280px] justify-end px-4 pt-3 md:px-6 xl:px-8"><NotificationBell /></div>
+          <div className="mx-auto flex max-w-[1280px] items-center justify-end gap-2 px-4 pt-3 md:px-6 xl:px-8">
+            <PrivacyToggle />
+            <NotificationBell />
+          </div>
           <main id="conteudo" className="mx-auto min-w-0 max-w-[1280px] px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 lg:py-10 xl:px-8">
             <SectionTour userId={userId} />
             {children}
@@ -63,6 +67,6 @@ export default async function AppLayout({ children }: { children: React.ReactNod
         </div>
       </div>
       <SiteChat key={userId} />
-    </ConfirmProvider></UsageProfileProvider>
+    </PrivacyValuesProvider></ConfirmProvider></UsageProfileProvider>
   );
 }
