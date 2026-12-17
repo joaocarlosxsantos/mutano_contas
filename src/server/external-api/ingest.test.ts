@@ -464,6 +464,42 @@ describe("selectIngestAccount", () => {
     });
   });
 
+  it("não vaza aliases de cartão para contas CHECKING/SAVINGS quando não há CREDIT_CARD", () => {
+    const nonCardAccounts = [
+      {
+        id: "acc_itau_checking",
+        name: "Conta Itaú",
+        type: "CHECKING",
+        institution: "Itaú",
+        closingDay: null,
+        dueDay: null,
+      },
+      {
+        id: "acc_itau_savings",
+        name: "Poupança Itaú",
+        type: "SAVINGS",
+        institution: "Itaú",
+        closingDay: null,
+        dueDay: null,
+      },
+      {
+        id: "acc_bradesco_checking",
+        name: "Conta Bradesco",
+        type: "CHECKING",
+        institution: "Bradesco",
+        closingDay: null,
+        dueDay: null,
+      },
+    ];
+
+    expect(selectIngestAccount(nonCardAccounts, { cardName: "Itaucard" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(nonCardAccounts, { cardName: "Bradescard" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+  });
+
   it("faz match preciso por last4/cardName e retorna matchedBy adequado", () => {
     const multiCards = [
       {

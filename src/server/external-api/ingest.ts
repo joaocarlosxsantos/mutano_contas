@@ -186,9 +186,16 @@ function extractCardTokens(normalized: string): string[] {
   const result = new Set<string>();
   for (const rawToken of normalized.split(" ")) {
     const token = rawToken.trim();
-    if (token.length < 3 && !KNOWN_SHORT_BANK_TOKENS.has(token)) {
-      continue;
+    if (token.length >= 3 || KNOWN_SHORT_BANK_TOKENS.has(token)) {
+      result.add(token);
     }
+  }
+  return [...result];
+}
+
+function expandCreditCardTokens(normalized: string): string[] {
+  const result = new Set<string>();
+  for (const token of extractCardTokens(normalized)) {
     result.add(token);
     const aliases = CARD_TOKEN_ALIASES[token];
     if (aliases) {
@@ -235,6 +242,7 @@ function pickBestAccountMatch(
   target: string,
   targetLast4s: readonly string[],
   targetTokens: readonly string[],
+  tokenizeAccount: (normalized: string) => string[] = extractCardTokens,
 ):
   | { account: IngestAccountCandidate; matchedBy: IngestMatchedBy }
   | { ignoredReason: "ambiguous_card" }
@@ -254,8 +262,8 @@ function pickBestAccountMatch(
     const exactMatched =
       Boolean(target) && (nameNorm === target || (Boolean(instNorm) && instNorm === target));
     const accountTokens = new Set([
-      ...extractCardTokens(nameNorm),
-      ...extractCardTokens(instNorm),
+      ...tokenizeAccount(nameNorm),
+      ...tokenizeAccount(instNorm),
     ]);
     const tokenMatches = countMatchedTokens(accountTokens, targetTokens);
 
@@ -307,15 +315,26 @@ export function selectIngestAccount(
   const target = selector.cardName ? normalizeCardLabel(selector.cardName) : "";
 
   if (targetLast4s.length > 0 || target) {
-    const targetTokens = extractCardTokens(target);
     const creditCards = userAccounts.filter((acc) => acc.type === "CREDIT_CARD");
-    const creditCardMatch = pickBestAccountMatch(creditCards, target, targetLast4s, targetTokens);
+    const creditCardMatch = pickBestAccountMatch(
+      creditCards,
+      target,
+      targetLast4s,
+      expandCreditCardTokens(target),
+      expandCreditCardTokens,
+    );
     if (creditCardMatch) {
       return creditCardMatch;
     }
 
     const otherAccounts = userAccounts.filter((acc) => acc.type !== "CREDIT_CARD");
-    const fallbackMatch = pickBestAccountMatch(otherAccounts, target, targetLast4s, targetTokens);
+    const fallbackMatch = pickBestAccountMatch(
+      otherAccounts,
+      target,
+      targetLast4s,
+      extractCardTokens(target),
+      extractCardTokens,
+    );
     return fallbackMatch ?? { ignoredReason: "unmatched_card" };
   }
 
