@@ -18,7 +18,7 @@ export default async function LoginPage({
 
   const { sessao } = await searchParams;
   const session = await auth();
-  if (session?.user) redirect("/painel");
+  if ((session?.user as { id?: string } | undefined)?.id) redirect("/painel");
 
   return (
     <>

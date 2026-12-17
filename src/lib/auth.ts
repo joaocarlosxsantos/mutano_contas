@@ -37,7 +37,7 @@ export async function resolveJwtToken<T extends Record<string, unknown>>({
 }: {
   token: T;
   user?: { id?: string; sessionVersion?: number } | null;
-}): Promise<T> {
+}): Promise<T | null> {
   if (user?.id) {
     (token as Record<string, unknown>).uid = user.id;
     (token as Record<string, unknown>).sv = user.sessionVersion ?? 1;
@@ -45,26 +45,32 @@ export async function resolveJwtToken<T extends Record<string, unknown>>({
   }
 
   const uid = (token as Record<string, unknown>).uid;
-  if (typeof uid === "string" && uid && typeof db?.select === "function") {
-    try {
-      const rows = await db
-        .select({ sessionVersion: users.sessionVersion })
-        .from(users)
-        .where(eq(users.id, uid))
-        .limit(1);
-      if (Array.isArray(rows)) {
-        const row = rows[0];
-        if (!row || !isSessionVersionValid((token as Record<string, unknown>).sv, row.sessionVersion)) {
-          delete (token as Record<string, unknown>).uid;
-          delete (token as Record<string, unknown>).sv;
-        }
-      }
-    } catch {
-      // Ignora erro de mocks parciais em testes de unidade.
-    }
+  if (typeof uid !== "string" || !uid) {
+    return null;
   }
 
-  return token;
+  const allowMockFallback = process.env.NODE_ENV === "test" || !process.env.DATABASE_URL;
+  if (typeof db?.select !== "function") {
+    return allowMockFallback ? token : null;
+  }
+
+  try {
+    const rows = await db
+      .select({ sessionVersion: users.sessionVersion })
+      .from(users)
+      .where(eq(users.id, uid))
+      .limit(1);
+    if (Array.isArray(rows)) {
+      const row = rows[0];
+      if (!row || !isSessionVersionValid((token as Record<string, unknown>).sv, row.sessionVersion)) {
+        return null;
+      }
+      return token;
+    }
+    return allowMockFallback ? token : null;
+  } catch {
+    return allowMockFallback ? token : null;
+  }
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
@@ -122,7 +128,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       });
     },
     async session({ session, token }) {
-      if (token.uid && session.user) {
+      if (!token?.uid) return null as never;
+      if (session.user) {
         (session.user as { id?: string }).id = token.uid as string;
       }
       return session;

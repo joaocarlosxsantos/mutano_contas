@@ -76,26 +76,39 @@ describe("auth sessionVersion", () => {
     expect(mocks.select).toHaveBeenCalledTimes(1);
   });
 
-  it("invalida uid e sv quando sessionVersion no banco diverge", async () => {
+  it("retorna null quando sessionVersion no banco diverge", async () => {
     mocks.limit.mockResolvedValueOnce([{ sessionVersion: 4 }]);
 
     const token = await resolveJwtToken({
       token: { uid: "usr_1", sv: 3 },
     });
 
-    expect(token).toEqual({});
-    expect(token).not.toHaveProperty("uid");
-    expect(token).not.toHaveProperty("sv");
+    expect(token).toBeNull();
   });
 
-  it("invalida uid e sv quando usuário não existe mais no banco", async () => {
+  it("retorna null quando usuário não existe mais no banco", async () => {
     mocks.limit.mockResolvedValueOnce([]);
 
     const token = await resolveJwtToken({
       token: { uid: "usr_deleted", sv: 1 },
     });
 
-    expect(token).toEqual({});
+    expect(token).toBeNull();
+  });
+
+  it("retorna null em erro de banco fora de ambiente de teste (fail-closed)", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    vi.stubEnv("DATABASE_URL", "postgres://user:pass@localhost:5432/db");
+    mocks.limit.mockRejectedValueOnce(new Error("connection lost"));
+
+    try {
+      const token = await resolveJwtToken({
+        token: { uid: "usr_1", sv: 1 },
+      });
+      expect(token).toBeNull();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 
   it("incrementa sessionVersion ao revogar sessões do usuário", async () => {

@@ -13,7 +13,7 @@ export default async function RegisterPage() {
   const t = getTranslator(await getLocale());
 
   const session = await auth();
-  if (session?.user) redirect("/painel");
+  if ((session?.user as { id?: string } | undefined)?.id) redirect("/painel");
 
   return (
     <>
