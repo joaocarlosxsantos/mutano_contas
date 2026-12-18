@@ -5,7 +5,7 @@ import { useLocale } from "@/lib/i18n/context";
 import { useState, useTransition } from "react";
 import { Check, ChevronDown, ChevronUp, MessageCircle, Phone, Repeat, Trash2, UserPlus } from "lucide-react";
 import { addBillParticipant, deleteBill, removeBillParticipant, toggleBillPaid, toggleParticipantPaid, updateBillGrouping } from "@/server/actions/bills";
-import { getBillStatus } from "@/lib/bills";
+import { ESTIMATED_BILL_NOTE, getBillStatus } from "@/lib/bills";
 import { Input, Select } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -29,6 +29,7 @@ export type PlainBill = {
   totalCents: number;
   paid: boolean;
   dueDay: number | null;
+  note?: string | null;
   year: number;
   month: number;
   participants: PlainBillParticipant[];
@@ -189,6 +190,15 @@ export function BillItem({
             >
               {status === "PAGA" ? translatePlanning(locale, "Paga") : status === "VENCIDA" ? translatePlanning(locale, "Vencida") : translatePlanning(locale, "Pendente")}
             </span>
+
+            {bill.note === ESTIMATED_BILL_NOTE && !bill.paid && bill.totalCents > 0 ? (
+              <span
+                title={translatePlanning(locale, "Valor estimado com base no mês anterior")}
+                className="inline-flex shrink-0 items-center rounded bg-[var(--surface-2)] px-1.5 py-0.5 text-xs font-medium leading-none text-[var(--text-muted)] ring-1 ring-[var(--border)]"
+              >
+                {translatePlanning(locale, "Estimado")}
+              </span>
+            ) : null}
           </div>
 
           <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-muted)] pl-7">

@@ -4,7 +4,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
 import { db } from "@/db";
 import {
   billGroupings,
@@ -19,6 +19,7 @@ import { checkManualSplit, recalculateSplit, splitBillEqually } from "@/lib/bill
 import { shiftMonth } from "@/lib/dates";
 import { billMonthSchema } from "@/server/validation/bill-month";
 import { safeNameSchema, sanitizeFreeText } from "@/server/validation/sanitization";
+import { ESTIMATED_BILL_NOTE, ensureBillsForMonth } from "@/server/bills-auto";
 
 export type ActionState = { error?: string; ok?: boolean };
 
@@ -243,58 +244,9 @@ export async function generateBillsForMonth(
     const parsed = billMonthSchema.safeParse(input);
     if (!parsed.success) return { created: 0, error: translateServer(locale, parsed.error.issues[0]?.message ?? translateServer(locale, "Mês inválido. Use YYYY-MM.")) };
     const ref = parsed.data;
-    const { getBillRulesStatus } = await import("@/server/queries");
 
-    const status = await getBillRulesStatus(userId, ref);
-    const target = ruleId ? status.pending.filter((r) => r.id === ruleId) : status.pending;
-    if (!target.length) return { created: 0, error: translateServer(locale, "Nada pendente para gerar neste mês.") };
-
-    let created = 0;
-    await db.transaction(async (tx) => {
-      const inserted = await tx
-        .insert(bills)
-        .values(
-          target.map((rule) => ({
-            userId,
-            ruleId: rule.id,
-            groupingId: rule.groupingId,
-            name: rule.name,
-            type: rule.type,
-            year: ref.year,
-            month: ref.month,
-            totalCents: 0,
-            dueDay: rule.dueDay ?? null,
-            paid: false,
-          })),
-        )
-        // Uma geração por regra por mês (índice único) — clicar duas vezes não duplica.
-        .onConflictDoNothing()
-        .returning({ id: bills.id, ruleId: bills.ruleId });
-
-      created = inserted.length;
-      if (!inserted.length) return;
-
-      const ruleById = new Map(target.map((r) => [r.id, r]));
-      const participantValues: Array<typeof billParticipants.$inferInsert> = [];
-      for (const bill of inserted) {
-        if (!bill.ruleId) continue;
-        const rule = ruleById.get(bill.ruleId);
-        if (rule?.type === "GROUP" && rule.participants.length) {
-          for (const p of rule.participants) {
-            participantValues.push({
-              billId: bill.id,
-              name: p.name,
-              phone: p.phone,
-              amountCents: 0,
-            });
-          }
-        }
-      }
-
-      if (participantValues.length > 0) {
-        await tx.insert(billParticipants).values(participantValues);
-      }
-    });
+    const { created } = await ensureBillsForMonth(userId, ref, ruleId);
+    if (created === 0) return { created: 0, error: translateServer(locale, "Nada pendente para gerar neste mês.") };
 
     refresh();
     return { created };
@@ -541,9 +493,10 @@ export async function updateBillAmount(_prev: ActionState, formData: FormData): 
     if (totalCents <= 0) return { error: translateServer(locale, "O valor total precisa ser maior que zero.") };
     if (totalCents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
 
-    const billUpdates: { totalCents: number; updatedAt: Date; dueDay?: number | null } = {
+    const billUpdates: { totalCents: number; updatedAt: Date; dueDay?: number | null; note: SQL } = {
       totalCents,
       updatedAt: new Date(),
+      note: sql`case when ${bills.note} = ${ESTIMATED_BILL_NOTE} then null else ${bills.note} end`,
     };
     if (nextDueDay !== undefined) {
       billUpdates.dueDay = nextDueDay;

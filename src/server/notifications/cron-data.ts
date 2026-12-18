@@ -10,6 +10,7 @@ import { loadMonthlyReport } from "@/server/telegram/monthly-report";
 import { notificationDispatcher } from "./dispatcher";
 import { notificationDrivers } from "./drivers";
 import { loadAlertEvents } from "./alerts";
+import { ensureBillsForMonth } from "@/server/bills-auto";
 import { eventSchema, type NotificationEvent } from "./policy";
 import { dailyFinancialEvent, financialInsightEvents } from "./financial-content";
 import { notificationWindow, type NotificationCronDependencies, type NotificationCronMode } from "./cron";
@@ -18,7 +19,13 @@ export async function sourceEvents(userId: string, mode: NotificationCronMode, n
   const key = notificationWindow(mode, now);
   if (!key) return [];
   const prefs = await notificationDrivers.preferences(userId);
-  if (mode === "alerts") return loadAlertEvents(userId, now);
+  if (mode === "alerts") {
+    const day = todayRef(now);
+    const year = Number(day.slice(0, 4));
+    const month = Number(day.slice(5, 7));
+    await ensureBillsForMonth(userId, { year, month }).catch(() => undefined);
+    return loadAlertEvents(userId, now);
+  }
   if (mode === "daily" || mode === "monthly") {
     if (!prefs.summary) return [];
     const weekly = mode === "daily" && getNowInSaoPaulo(now).getDay() === 1;

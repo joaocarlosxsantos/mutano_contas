@@ -10,6 +10,8 @@
 import { splitInstallments } from "./installments";
 import { getNowInSaoPaulo } from "./dates";
 
+export const ESTIMATED_BILL_NOTE = "__estimated_from_previous__";
+
 /** Divide o valor entre N pessoas sem perder centavo. */
 export function splitBillEqually(totalCents: number, count: number): number[] {
   return splitInstallments(totalCents, count);

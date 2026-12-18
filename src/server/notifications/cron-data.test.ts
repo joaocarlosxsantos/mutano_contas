@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ analysis: vi.fn(), preferences: vi.fn(), insights: vi.fn() }));
+const mocks = vi.hoisted(() => ({ analysis: vi.fn(), preferences: vi.fn(), insights: vi.fn(), ensureBills: vi.fn(), loadAlerts: vi.fn() }));
 vi.mock("@/db", () => ({ db: {} }));
 vi.mock("@/server/queries", () => ({ getBalances: async () => ({ availableCents: 100000,
   investedCents: 20000, netWorthCents: 120000, totalIncomplete: false }) }));
@@ -8,6 +8,8 @@ vi.mock("@/server/telegram/spending-forecast", () => ({ loadSpendingForecast: (.
 vi.mock("@/server/telegram/insight-data", () => ({ loadInsightData: (...args: unknown[]) => mocks.insights(...args) }));
 vi.mock("@/server/telegram/monthly-report", () => ({ loadMonthlyReport: async () => "Fechamento do mês anterior" }));
 vi.mock("./drivers", () => ({ notificationDrivers: { preferences: (...args: unknown[]) => mocks.preferences(...args) } }));
+vi.mock("@/server/bills-auto", () => ({ ensureBillsForMonth: (...args: unknown[]) => mocks.ensureBills(...args) }));
+vi.mock("./alerts", () => ({ loadAlertEvents: (...args: unknown[]) => mocks.loadAlerts(...args) }));
 import { sourceEvents } from "./cron-data";
 
 beforeEach(() => {
@@ -15,6 +17,8 @@ beforeEach(() => {
   mocks.preferences.mockResolvedValue({ summary: true, spending: true });
   mocks.analysis.mockResolvedValue({ historyDays: 40, spentTodayCents: 1000, forecast: { projectedBalanceCents: 50000 }, daily: { dailyAllowanceCents: 6000, remainingTodayCents: 5000 } });
   mocks.insights.mockResolvedValue({ categories: [], subscriptions: [], forecast: { balanceCents: -99999 }, due: [], budgets: [] });
+  mocks.ensureBills.mockResolvedValue({ created: 0, estimatedCount: 0 });
+  mocks.loadAlerts.mockResolvedValue([]);
 });
 describe("Resumo de produção com previsão robusta", () => {
   it("inclui comparativos e teto já descontando compromissos na entrega efetiva", async () => {
@@ -45,5 +49,33 @@ describe("Resumo de produção com previsão robusta", () => {
     const monthly = await sourceEvents("owner", "monthly", new Date("2027-02-01T11:00Z"));
     expect(monthly).toHaveLength(1); expect(monthly[0].dedupeKey).toBe("summary:2027-02-01");
     expect(monthly[0].body).toContain("Projeção mensal"); expect(monthly[0].body).toContain("Fechamento do mês anterior");
+  });
+
+  it("chama ensureBillsForMonth antes de loadAlertEvents no modo alerts e tolera falha (best-effort)", async () => {
+    const callOrder: string[] = [];
+    const fakeAlert = {
+      userId: "owner",
+      type: "DUE_BILL_TODAY",
+      dedupeKey: "bill:1",
+      title: "Conta",
+      body: "Vence hoje",
+    };
+    mocks.ensureBills.mockImplementation(async () => {
+      callOrder.push("ensureBills");
+      return { created: 1, estimatedCount: 1 };
+    });
+    mocks.loadAlerts.mockImplementation(async () => {
+      callOrder.push("loadAlerts");
+      return [fakeAlert];
+    });
+
+    const events = await sourceEvents("owner", "alerts", new Date("2026-12-18T12:00:00Z"));
+    expect(mocks.ensureBills).toHaveBeenCalledWith("owner", { year: 2026, month: 12 });
+    expect(callOrder).toEqual(["ensureBills", "loadAlerts"]);
+    expect(events).toEqual([fakeAlert]);
+
+    mocks.ensureBills.mockRejectedValueOnce(new Error("db temporary failure"));
+    const fallbackEvents = await sourceEvents("owner", "alerts", new Date("2026-12-18T12:00:00Z"));
+    expect(fallbackEvents).toEqual([fakeAlert]);
   });
 });
