@@ -3,9 +3,11 @@ import { getTranslator } from "@/lib/i18n/dictionaries";
 import { UsageProfileProvider } from "@/components/usage-profile";
 import { redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { eq } from "drizzle-orm";
+import { eq, max } from "drizzle-orm";
 import { db } from "@/db";
-import { users } from "@/db/schema";
+import { openFinanceConnections, users } from "@/db/schema";
+import { canUseCapability } from "@/lib/usage-profile";
+import { OpenFinanceSyncBanner } from "@/components/open-finance-sync-banner";
 import { NotificationBell } from "@/components/notification-center";
 import { PrivacyToggle, PrivacyValuesProvider } from "@/components/privacy-values";
 import { SiteChat } from "@/components/site-chat";
@@ -40,11 +42,24 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   if (!user) redirect("/sessao-invalida");
   if (!user.onboardedAt) redirect("/onboarding");
 
-  const [accounts, categories] = await Promise.all([
+  const canIntegrate = canUseCapability(user.usageProfile, "integration");
+  const [accounts, categories, syncRows] = await Promise.all([
     getAccounts(userId),
     getCategories(userId),
+    canIntegrate
+      ? db
+          .select({ lastSyncedAt: max(openFinanceConnections.lastSyncedAt) })
+          .from(openFinanceConnections)
+          .where(eq(openFinanceConnections.userId, userId))
+      : Promise.resolve([]),
     touchUserLastAccess(userId, { lastKnownAt: user.lastLoginAt }),
   ]);
+  const rawLastSyncedAt = syncRows[0]?.lastSyncedAt;
+  const initialLastSyncedAt = rawLastSyncedAt instanceof Date
+    ? rawLastSyncedAt.toISOString()
+    : rawLastSyncedAt
+      ? new Date(rawLastSyncedAt).toISOString()
+      : null;
 
   return (
     <UsageProfileProvider profile={user.usageProfile}><ConfirmProvider><PrivacyValuesProvider>
@@ -61,6 +76,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </div>
           <main id="conteudo" className="mx-auto min-w-0 max-w-[1280px] px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 lg:py-10 xl:px-8">
             <SectionTour userId={userId} />
+            {canIntegrate ? <OpenFinanceSyncBanner initialLastSyncedAt={initialLastSyncedAt} /> : null}
             {children}
             <div aria-hidden="true" className="h-16" />
           </main>

@@ -133,6 +133,7 @@ export async function getPluggyItem(apiKey: string, itemId: string, signal?: Abo
     status: z.string().max(80),
     executionStatus: z.string().max(80).nullable().optional(),
     consentExpiresAt: z.string().nullable().optional(),
+    lastUpdatedAt: z.string().nullable().optional(),
     hasResourcesPendingAuthorization: z.boolean().nullable().optional(),
     resourcesCollectedAt: z.string().nullable().optional(),
     error: z.object({
@@ -146,6 +147,7 @@ export async function getPluggyItem(apiKey: string, itemId: string, signal?: Abo
     status: known.has(item.status) ? item.status : "UNKNOWN",
     executionStatus: item.executionStatus ?? null,
     consentExpiresAt: item.consentExpiresAt ?? null,
+    lastUpdatedAt: item.lastUpdatedAt ?? null,
     hasResourcesPendingAuthorization: item.hasResourcesPendingAuthorization ?? null,
     resourcesCollectedAt: item.resourcesCollectedAt ?? null,
     errorCode: item.error?.code ?? null,
@@ -185,6 +187,7 @@ export async function getPluggyItemStatus(apiKey: string, itemId: string, signal
   return {
     status: item.status,
     executionStatus: item.executionStatus,
+    ...(item.lastUpdatedAt ? { lastUpdatedAt: item.lastUpdatedAt } : {}),
     ...(item.errorCode ? { errorCode: item.errorCode } : {}),
   };
 }

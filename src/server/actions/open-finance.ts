@@ -609,40 +609,6 @@ export async function removeOpenFinanceConnection(input: unknown) {
   }
 }
 
-// Chamado pelo painel a cada visita: só sincroniza se a última tentativa tem 5+ min.
-export async function autoSyncOpenFinance(): Promise<{ synced: boolean; error?: string }> {
-  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
-  const restriction = await getProfileRestriction(userId, "integration");
-  if (restriction) return { synced: false, error: translateServer(locale, restriction) };
-  let synced = false;
-  let failed = false;
-  try {
-    const rows = await db.select({ id: openFinanceConnections.id }).from(openFinanceConnections).where(eq(openFinanceConnections.userId, userId));
-    for (const row of rows) {
-      try {
-        const result = await syncOpenFinance(row.id, "auto");
-        if (!result || ("skipped" in result && result.skipped)) continue;
-        if ("error" in result && result.error) failed = true;
-        else synced = true;
-      } catch {
-        failed = true;
-        console.error("Open Finance auto sync failed", { code: "AUTO_SYNC_FAILED" });
-        try {
-          await db.update(openFinanceConnections).set({ status: "ERROR", lastErrorCode: "AUTO_SYNC_FAILED" })
-            .where(and(eq(openFinanceConnections.id, row.id), eq(openFinanceConnections.userId, userId)));
-        } catch {
-          console.error("Open Finance auto sync error could not be saved", { code: "AUTO_SYNC_ERROR_WRITE_FAILED" });
-        }
-      }
-    }
-  } catch {
-    failed = true;
-    console.error("Open Finance auto sync unavailable", { code: "AUTO_SYNC_UNAVAILABLE" });
-  }
-  return { synced, ...(failed ? { error: translateServer(locale, "Não foi possível concluir a sincronização automática. Confira as integrações e tente novamente.") } : {}) };
-}
-
 export async function syncOpenFinance(input: unknown, mode: "manual" | "auto" = "manual") {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();

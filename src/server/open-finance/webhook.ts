@@ -7,6 +7,7 @@ import { todayRef } from "@/lib/dates";
 import { decryptSecret, secretFingerprint } from "./crypto";
 import { syncOpenFinanceForUser } from "./sync";
 import { notificationDispatcher } from "@/server/notifications/dispatcher";
+import { checkSharedRateLimit } from "@/server/rate-limit";
 
 export const MAX_PLUGGY_WEBHOOK_BODY_BYTES = 16_384;
 /** Mesmo eventId pode ser entregue a várias URLs; evita sync repetido na mesma instância. */
@@ -32,11 +33,13 @@ export type PluggyWebhookConnection = { id: string; userId: string };
 export type PluggyWebhookAuthConfig = {
   webhookSecret?: string;
   signingSecrets?: Array<string | undefined>;
+  allowCallbackVerify?: boolean;
 };
 
 export type PluggyWebhookDependencies = {
-  findConnection(itemId: string, clientUserId: string | null): Promise<PluggyWebhookConnection | null>;
+  findConnection(itemId: string, clientUserId: string | null, options?: { allowEnvelopeScan?: boolean }): Promise<PluggyWebhookConnection | null>;
   markConnectionError(connectionId: string, userId: string, status: string, lastErrorCode: string): Promise<void>;
+  checkRateLimit?: (key: string, limit: number, windowMs: number) => Promise<{ allowed: boolean; retryAfterSeconds?: number }>;
   schedule(task: () => Promise<void>): void;
   wait(ms: number): Promise<void>;
   now(): number;
@@ -150,7 +153,7 @@ export function pickOpenFinanceConnection<T extends { userId: string }>(rows: T[
 }
 
 const dependencies: PluggyWebhookDependencies = {
-  async findConnection(itemId, clientUserId) {
+  async findConnection(itemId, clientUserId, options) {
     const itemIdHash = secretFingerprint(itemId);
     const rows = await db
       .select({ id: openFinanceConnections.id, userId: openFinanceConnections.userId })
@@ -158,6 +161,7 @@ const dependencies: PluggyWebhookDependencies = {
       .where(eq(openFinanceConnections.itemIdHash, itemIdHash))
       .limit(10);
     if (rows.length > 0) return pickOpenFinanceConnection(rows, clientUserId);
+    if (options?.allowEnvelopeScan === false) return null;
     const expected = Buffer.from(itemId);
     const matches: Array<{ id: string; userId: string }> = [];
     let lastId: string | null = null;
@@ -202,6 +206,7 @@ const dependencies: PluggyWebhookDependencies = {
   },
   wait: (ms) => new Promise(resolve => setTimeout(resolve, ms)),
   now: () => Date.now(),
+  checkRateLimit: checkSharedRateLimit,
   schedule(task) {
     void task;
     throw new Error("PLUGGY_WEBHOOK_SCHEDULER_MISSING");
@@ -227,13 +232,16 @@ export async function handlePluggyWebhook(
     .map((value) => value?.trim())
     .filter((value): value is string => Boolean(value));
   const webhookSecret = authConfig.webhookSecret?.trim() || undefined;
+  const allowCallbackVerify = authConfig.allowCallbackVerify === true;
+  const checkRateLimit = deps.checkRateLimit ?? checkSharedRateLimit;
 
-  if (signingSecrets.length === 0 && !webhookSecret) {
+  if (signingSecrets.length === 0 && !webhookSecret && !allowCallbackVerify) {
     console.warn("[pluggy-webhook]", { status: "unavailable", httpStatus: 503 });
     return Response.json({ error: "unavailable" }, { status: 503, headers });
   }
 
   let rawBody: string;
+  let verifiedByCallback = false;
   if (signingSecrets.length > 0) {
     try {
       rawBody = await boundedBody(request);
@@ -249,11 +257,11 @@ export async function handlePluggyWebhook(
       });
       return Response.json({ error: "unauthorized" }, { status: 401, headers });
     }
-  } else {
+  } else if (request.headers.has("x-webhook-secret")) {
     if (!validPluggyWebhookSecret(presentedPluggyWebhookSecret(request), webhookSecret)) {
       console.warn("[pluggy-webhook]", {
         status: "unauthorized",
-        headerSecretPresent: request.headers.has("x-webhook-secret"),
+        headerSecretPresent: true,
       });
       return Response.json({ error: "unauthorized" }, { status: 401, headers });
     }
@@ -263,6 +271,38 @@ export async function handlePluggyWebhook(
       console.warn("[pluggy-webhook]", { status: "invalid_request", httpStatus: 413 });
       return Response.json({ error: "invalid_request" }, { status: 413, headers });
     }
+  } else if (allowCallbackVerify) {
+    verifiedByCallback = true;
+    const forwardedFor = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+    const realIp = request.headers.get("x-real-ip")?.trim();
+    const clientIp = forwardedFor || realIp || "unknown";
+    const ipHash = createHash("sha256").update(clientIp).digest("hex").slice(0, 16);
+    const ipRate = await checkRateLimit(`pluggy-webhook:ip:${ipHash}`, 30, 60_000);
+    if (!ipRate.allowed) {
+      console.warn("[pluggy-webhook]", { status: "rate_limited", scope: "ip", httpStatus: 429 });
+      return Response.json(
+        { error: "rate_limited" },
+        {
+          status: 429,
+          headers: {
+            ...headers,
+            ...(ipRate.retryAfterSeconds !== undefined ? { "Retry-After": String(ipRate.retryAfterSeconds) } : {}),
+          },
+        },
+      );
+    }
+    try {
+      rawBody = await boundedBody(request);
+    } catch {
+      console.warn("[pluggy-webhook]", { status: "invalid_request", httpStatus: 413 });
+      return Response.json({ error: "invalid_request" }, { status: 413, headers });
+    }
+  } else {
+    console.warn("[pluggy-webhook]", {
+      status: "unauthorized",
+      headerSecretPresent: false,
+    });
+    return Response.json({ error: "unauthorized" }, { status: 401, headers });
   }
 
   let raw: unknown;
@@ -299,12 +339,22 @@ export async function handlePluggyWebhook(
 
   let connection: PluggyWebhookConnection | null;
   try {
-    connection = await deps.findConnection(parsed.data.itemId, parsed.data.clientUserId ?? null);
+    connection = verifiedByCallback
+      ? await deps.findConnection(parsed.data.itemId, parsed.data.clientUserId ?? null, { allowEnvelopeScan: false })
+      : await deps.findConnection(parsed.data.itemId, parsed.data.clientUserId ?? null);
   } catch {
     console.error("[pluggy-webhook]", { event: parsed.data.event, status: "lookup_failed" });
     return Response.json({ error: "unavailable" }, { status: 500, headers });
   }
   if (!connection) {
+    if (verifiedByCallback) {
+      console.info("[pluggy-webhook]", {
+        event: parsed.data.event,
+        status: "item_unknown",
+        mode: "callback_verify",
+      });
+      return Response.json({ ok: true, ignored: true }, { status: 200, headers });
+    }
     let owner: { userId: string } | undefined;
     try {
       [owner] = await db.select({ userId: openFinanceConnections.userId })
@@ -326,7 +376,29 @@ export async function handlePluggyWebhook(
   }
 
   const found = connection;
+  if (verifiedByCallback) {
+    const connRate = await checkRateLimit(`pluggy-webhook:conn:${found.id}`, 3, 60_000);
+    if (!connRate.allowed) {
+      console.info("[pluggy-webhook]", { event: parsed.data.event, status: "rate_limited", scope: "connection" });
+      return Response.json({ ok: true, ignored: true }, { status: 200, headers });
+    }
+  }
+
   if (isErrorEvent) {
+    if (verifiedByCallback) {
+      deps.schedule(async () => {
+        try {
+          const result = await syncOpenFinanceForUser(found.userId, found.id, "webhook");
+          if (!("skipped" in result && result.skipped)) {
+            markProcessed(eventKey, Date.now());
+          }
+          console.info("[pluggy-webhook]", { event: parsed.data.event, status: result.status ?? "checked", mode: "callback_verify" });
+        } catch (error) {
+          console.error("[pluggy-webhook]", { event: parsed.data.event, status: "sync_failed", code: error instanceof Error ? error.name : "UNKNOWN" });
+        }
+      });
+      return Response.json({ ok: true }, { status: 202, headers });
+    }
     const rawCode = parsed.data.error?.code;
     const safeCode = rawCode && /^[A-Z0-9_]{1,80}$/.test(rawCode) ? rawCode : null;
     const status = safeCode === "USER_AUTHORIZATION_EXPIRED" || safeCode === "LOGIN_ERROR" ? "LOGIN_ERROR" : "ERROR";
@@ -349,12 +421,27 @@ export async function handlePluggyWebhook(
   }
 
   const notifyKey = createHash("sha256").update(`${found.id}|${eventKey}`).digest("hex").slice(0, 40);
+  const syncOptions = verifiedByCallback ? { onlyIfNewer: parsed.data.event === "item/updated" } : undefined;
   deps.schedule(async () => {
     try {
-      let result = await syncOpenFinanceForUser(found.userId, found.id, "webhook");
+      let result = syncOptions
+        ? await syncOpenFinanceForUser(found.userId, found.id, "webhook", syncOptions)
+        : await syncOpenFinanceForUser(found.userId, found.id, "webhook");
+      if ("skipped" in result && result.skipped && "reason" in result && result.reason === "up_to_date") {
+        markProcessed(eventKey, Date.now());
+        console.info("[pluggy-webhook]", { event: parsed.data.event, status: "up_to_date" });
+        return;
+      }
       if ("skipped" in result && result.skipped) {
         await deps.wait(5_000);
-        result = await syncOpenFinanceForUser(found.userId, found.id, "webhook");
+        result = syncOptions
+          ? await syncOpenFinanceForUser(found.userId, found.id, "webhook", syncOptions)
+          : await syncOpenFinanceForUser(found.userId, found.id, "webhook");
+        if ("skipped" in result && result.skipped && "reason" in result && result.reason === "up_to_date") {
+          markProcessed(eventKey, Date.now());
+          console.info("[pluggy-webhook]", { event: parsed.data.event, status: "up_to_date" });
+          return;
+        }
       }
       if ("skipped" in result && result.skipped) {
         console.info("[pluggy-webhook]", { event: parsed.data.event, status: "skipped" });

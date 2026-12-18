@@ -30,7 +30,6 @@ vi.mock("@/server/dashboard-forecast", () => ({ getDashboardForecast: spyForecas
 vi.mock("@/server/telegram/spending-forecast", () => ({ loadSpendingForecast: spyDaily }));
 vi.mock("@/components/month-switcher", () => ({ MonthSwitcher: () => null }));
 vi.mock("@/components/recurring-banner", () => ({ RecurringBanner: () => null }));
-vi.mock("@/app/(app)/painel/auto-sync", () => ({ AutoSync: () => null }));
 vi.mock("@/app/(app)/painel/onboarding-card", () => ({ OnboardingCard: () => null }));
 
 import DashboardPage from "@/app/(app)/painel/page";

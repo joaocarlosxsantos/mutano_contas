@@ -190,6 +190,23 @@ describe("Pluggy client", () => {
     expect(fetchMock.mock.calls[0]?.[0]).toBe("https://api.pluggy.ai/items/item-id");
   });
 
+  it("lê lastUpdatedAt em getPluggyItem e getPluggyItemStatus quando presente", async () => {
+    const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({
+      id: "item-id",
+      status: "UPDATED",
+      executionStatus: "SUCCESS",
+      lastUpdatedAt: "2026-12-18T12:00:00.000Z",
+    }), { status: 200 })));
+    vi.stubGlobal("fetch", fetchMock);
+    const item = await getPluggyItem("temporary-key", "item-id");
+    expect(item.lastUpdatedAt).toBe("2026-12-18T12:00:00.000Z");
+    expect(await getPluggyItemStatus("temporary-key", "item-id")).toEqual({
+      status: "UPDATED",
+      executionStatus: "SUCCESS",
+      lastUpdatedAt: "2026-12-18T12:00:00.000Z",
+    });
+  });
+
   it("lê status do item sem campo connector, incluindo consentExpiresAt e errorCode", async () => {
     const fetchMock = vi.fn().mockImplementation(() => Promise.resolve(new Response(JSON.stringify({
       id: "item-id",

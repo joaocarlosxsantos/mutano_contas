@@ -446,3 +446,158 @@ describe("webhook Pluggy: assinatura HMAC X-Pluggy-Signature", () => {
     expect(res.status).toBe(202);
   });
 });
+
+describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
+  const callbackConfig = { allowCallbackVerify: true };
+  const callbackRequest = (body: unknown, headers: Record<string, string> = {}) =>
+    new Request("https://app.test/api/open-finance/webhook", {
+      method: "POST",
+      headers,
+      body: JSON.stringify(body),
+    });
+
+  it("aplica rate limit por IP (429 com Retry-After) sem vazar IP nos logs", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const checkRateLimit = vi.fn().mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 42 });
+      const res = await handlePluggyWebhook(
+        callbackRequest(updated("cb-ip-429"), { "x-forwarded-for": "203.0.113.77, 10.0.0.1" }),
+        callbackConfig,
+        { ...deps, checkRateLimit },
+      );
+      expect(res.status).toBe(429);
+      expect(res.headers.get("cache-control")).toBe("no-store");
+      expect(res.headers.get("retry-after")).toBe("42");
+      expect(checkRateLimit).toHaveBeenCalledWith(expect.stringMatching(/^pluggy-webhook:ip:[0-9a-f]{16}$/), 30, 60_000);
+      expect(mocks.findConnection).not.toHaveBeenCalled();
+      expect(JSON.stringify(warn.mock.calls)).not.toContain("203.0.113.77");
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("aplica rate limit por conexão (200 ignored) sem chamar Pluggy", async () => {
+    mocks.findConnection.mockResolvedValue({ id: "conn-rl", userId: "owner-1" });
+    const checkRateLimit = vi.fn()
+      .mockResolvedValueOnce({ allowed: true })
+      .mockResolvedValueOnce({ allowed: false, retryAfterSeconds: 15 });
+    const res = await handlePluggyWebhook(
+      callbackRequest(updated("cb-conn-rl")),
+      callbackConfig,
+      { ...deps, checkRateLimit },
+    );
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, ignored: true });
+    expect(checkRateLimit).toHaveBeenNthCalledWith(2, "pluggy-webhook:conn:conn-rl", 3, 60_000);
+    expect(scheduled).toHaveLength(0);
+    expect(mocks.sync).not.toHaveBeenCalled();
+  });
+
+  it("itemId desconhecido usa allowEnvelopeScan: false e não faz consulta extra", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      mocks.findConnection.mockResolvedValue(null);
+      const checkRateLimit = vi.fn().mockResolvedValue({ allowed: true });
+      const res = await handlePluggyWebhook(
+        callbackRequest(updated("cb-unknown", "unknown-item")),
+        callbackConfig,
+        { ...deps, checkRateLimit },
+      );
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ ok: true, ignored: true });
+      expect(mocks.findConnection).toHaveBeenCalledWith("unknown-item", "owner-1", { allowEnvelopeScan: false });
+      expect(mocks.select).not.toHaveBeenCalled();
+      expect(info).toHaveBeenCalledWith("[pluggy-webhook]", {
+        event: "item/updated",
+        status: "item_unknown",
+        mode: "callback_verify",
+      });
+    } finally {
+      info.mockRestore();
+    }
+  });
+
+  it("dependencies.findConnection com allowEnvelopeScan: false não decifra envelopes", async () => {
+    mocks.owner.mockResolvedValueOnce([]);
+    const checkRateLimit = vi.fn().mockResolvedValue({ allowed: true });
+    const res = await handlePluggyWebhook(
+      callbackRequest(updated("cb-no-scan", "missing-item")),
+      callbackConfig,
+      { schedule: deps.schedule, checkRateLimit },
+    );
+    expect(res.status).toBe(200);
+    expect(mocks.owner).toHaveBeenCalledTimes(1);
+    expect(mocks.decrypt).not.toHaveBeenCalled();
+  });
+
+  it("item/error em callback-verify agenda verificação real sem chamar markConnectionError", async () => {
+    mocks.findConnection.mockResolvedValue({ id: "conn-err", userId: "owner-1" });
+    mocks.sync.mockResolvedValue({ error: "login error", status: "ERROR", imported: 0, accounts: [] });
+    const checkRateLimit = vi.fn().mockResolvedValue({ allowed: true });
+    const res = await handlePluggyWebhook(
+      callbackRequest({ event: "item/error", eventId: "cb-err-1", itemId: "item-1", error: { code: "LOGIN_ERROR" } }),
+      callbackConfig,
+      { ...deps, checkRateLimit },
+    );
+    expect(res.status).toBe(202);
+    expect(await res.json()).toMatchObject({ ok: true });
+    expect(mocks.markError).not.toHaveBeenCalled();
+    expect(scheduled).toHaveLength(1);
+    await scheduled[0]!();
+    expect(mocks.sync).toHaveBeenCalledWith("owner-1", "conn-err", "webhook");
+  });
+
+  it("item/updated com onlyIfNewer: true e up_to_date deduplica sem retry de 5s e sem notificação", async () => {
+    mocks.findConnection.mockResolvedValue({ id: "conn-up", userId: "owner-1" });
+    mocks.sync.mockResolvedValue({ skipped: true, status: "UPDATED", reason: "up_to_date", imported: 0, accounts: [] });
+    const wait = vi.fn().mockResolvedValue(undefined);
+    const checkRateLimit = vi.fn().mockResolvedValue({ allowed: true });
+    const body = updated("cb-up-to-date");
+    const res = await handlePluggyWebhook(
+      callbackRequest(body),
+      callbackConfig,
+      { ...deps, wait, checkRateLimit },
+    );
+    expect(res.status).toBe(202);
+    await scheduled[0]!();
+    expect(mocks.sync).toHaveBeenCalledTimes(1);
+    expect(mocks.sync).toHaveBeenCalledWith("owner-1", "conn-up", "webhook", { onlyIfNewer: true });
+    expect(wait).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    const dup = await handlePluggyWebhook(
+      callbackRequest(body),
+      callbackConfig,
+      { ...deps, wait, checkRateLimit },
+    );
+    expect(dup.status).toBe(200);
+    expect(await dup.json()).toMatchObject({ duplicate: true });
+  });
+
+  it("rejeita x-webhook-secret errado ou sem webhookSecret configurado mesmo com allowCallbackVerify", async () => {
+    const wrongWithSecret = await handlePluggyWebhook(
+      callbackRequest(updated("cb-401-a"), { "x-webhook-secret": "wrong" }),
+      { webhookSecret: secret, allowCallbackVerify: true },
+      deps,
+    );
+    expect(wrongWithSecret.status).toBe(401);
+
+    const headerWithoutSecret = await handlePluggyWebhook(
+      callbackRequest(updated("cb-401-b"), { "x-webhook-secret": "anything" }),
+      { allowCallbackVerify: true },
+      deps,
+    );
+    expect(headerWithoutSecret.status).toBe(401);
+    expect(mocks.findConnection).not.toHaveBeenCalled();
+  });
+
+  it("mantém validação estrita de X-Pluggy-Signature mesmo com allowCallbackVerify: true", async () => {
+    const res = await handlePluggyWebhook(
+      callbackRequest(updated("cb-hmac-strict")),
+      { signingSecrets: ["signing-secret"], allowCallbackVerify: true },
+      deps,
+    );
+    expect(res.status).toBe(401);
+    expect(mocks.findConnection).not.toHaveBeenCalled();
+  });
+});

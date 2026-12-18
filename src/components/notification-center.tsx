@@ -12,7 +12,7 @@ import { Button } from "./ui/button";
 import { safeNotificationPath } from "./notification-links";
 
 type Item = { id: string; title: string; body: string; actionUrl: string; critical: boolean; readAt: string | null; createdAt: string };
-type Feed = { items: Item[]; unreadCount: number; hasMore: boolean };
+type Feed = { items: Item[]; unreadCount: number; hasMore: boolean; lastSyncedAt?: string | null };
 export async function notificationRequest(url: string, body?: unknown, method = "POST", locale: Locale = DEFAULT_LOCALE) {
   const response = await fetch(url, body === undefined ? { cache: "no-store" } : { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), cache: "no-store" });
   const result = await response.json();
@@ -82,7 +82,7 @@ export function NotificationBell({ mobileOnly = false }: { mobileOnly?: boolean 
   const t = getComponentsTranslator(locale);
 
   const [count,setCount]=useState(0),[open,setOpen]=useState(false);
-  useEffect(()=>{ let active=true; const refresh=()=>notificationRequest("/api/notifications").then((data:Feed)=>{if(active)setCount(data.unreadCount);}).catch(()=>{});
+  useEffect(()=>{ let active=true; const refresh=()=>notificationRequest("/api/notifications").then((data:Feed)=>{if(!active)return;setCount(data.unreadCount);if(data.lastSyncedAt){window.dispatchEvent(new CustomEvent("open-finance-sync-seen",{detail:{lastSyncedAt:data.lastSyncedAt}}));}}).catch(()=>{});
     void refresh();const timer=setInterval(()=>void refresh(),60000);window.addEventListener("notifications-changed",refresh);document.addEventListener("visibilitychange",refresh);
     return()=>{active=false;clearInterval(timer);window.removeEventListener("notifications-changed",refresh);document.removeEventListener("visibilitychange",refresh);};},[]);
   return <><button type="button" onClick={()=>setOpen(true)} aria-haspopup="dialog" aria-expanded={open} aria-label={count ? t("Notificações, {count} não lidas", { count }) : t("Notificações")} className={`relative flex size-11 cursor-pointer items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] ${mobileOnly ? "lg:hidden" : "hidden lg:flex"}`}>

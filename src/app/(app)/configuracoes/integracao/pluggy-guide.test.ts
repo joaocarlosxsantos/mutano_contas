@@ -77,7 +77,8 @@ describe("PluggyCredentialsGuide", () => {
     expect(source).toContain("Conectar conta");
     expect(source).toContain("Contas vinculadas");
     expect(source).toContain("Salvar vínculo");
-    expect(source).toContain("Sincronizar agora");
+    expect(source).toContain("webhook da Pluggy");
+    expect(source).not.toContain("Sincronizar agora");
     expect(source).not.toContain("meu.pluggy.ai");
     expect(source).not.toContain("dashboard.pluggy.ai");
     expect(source).not.toContain("responsável pelo produto");

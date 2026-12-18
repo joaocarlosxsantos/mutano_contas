@@ -32,7 +32,6 @@ import {
   removeOpenFinanceConnection,
   removeOpenFinanceCredentials,
   saveOpenFinanceCredentials,
-  syncOpenFinance,
 } from "@/server/actions/open-finance";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useUsageProfile } from "@/components/usage-profile";
@@ -43,19 +42,6 @@ import { isOpenFinanceActive } from "../connections-status";
 
 type Setup = Awaited<ReturnType<typeof import("@/server/actions/open-finance").getOpenFinanceSetup>>;
 type Remote = { id: string; name: string; type: "BANK" | "CREDIT" | "INVESTMENT"; currency: string };
-type SyncAccountSummary = {
-  accountName: string;
-  accountType: string;
-  read: number;
-  ignoredByDate: number;
-  ignoredByTombstone: number;
-  ignoredByType: number;
-  invalid: number;
-  inserted: number;
-  updated: number;
-  status: string;
-  error?: string;
-};
 
 type ActiveSheet = "accounts" | "sync_details" | "manage" | "credentials" | null;
 
@@ -89,12 +75,6 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
   const [remoteSelection, setRemoteSelection] = useState<Record<string, string>>({});
   const [message, setMessage] = useState("");
   const [pastedItemId, setPastedItemId] = useState("");
-  const [syncSummary, setSyncSummary] = useState<{
-    status: string;
-    imported: number;
-    error?: string;
-    accounts: SyncAccountSummary[];
-  } | null>(null);
   const [busy, setBusy] = useState(false);
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
 
@@ -162,7 +142,7 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
       setMessage(connectRes.error);
     } else {
       setPastedItemId("");
-      setMessage(translatePlanning(locale, "Conexão autorizada. Sincronize agora e confira o resultado por conta para confirmar a leitura dos dados."));
+      setMessage(translatePlanning(locale, "Conexão autorizada. As atualizações chegarão automaticamente via webhook da Pluggy."));
       router.refresh();
     }
   }
@@ -189,7 +169,7 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
           if (connectRes.error) {
             setMessage(connectRes.error);
           } else {
-            setMessage(translatePlanning(locale, "Conexão autorizada. Sincronize agora e confira o resultado por conta para confirmar a leitura dos dados."));
+            setMessage(translatePlanning(locale, "Conexão autorizada. As atualizações chegarão automaticamente via webhook da Pluggy."));
             router.refresh();
           }
         },
@@ -514,30 +494,6 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                       </div>
                     ) : null}
                   </div>
-
-                  {/* Ação Primária Única */}
-                  <Button
-                    type="button"
-                    onClick={async () => {
-                      setBusy(true);
-                      setMessage("");
-                      setSyncSummary(null);
-                      const result = await syncOpenFinance(activeConnection.id);
-                      setBusy(false);
-                      setSyncSummary({
-                        status: result.status ?? (result.error ? "ERROR" : "UPDATED"),
-                        imported: result.imported ?? 0,
-                        error: result.error,
-                        accounts: result.accounts ?? [],
-                      });
-                      setMessage(result.error ?? translatePlanning(locale, "{0} lançamento(s) atualizados.", result.imported));
-                      router.refresh();
-                    }}
-                    disabled={busy}
-                    className="min-h-12 w-full sm:w-auto shrink-0 gap-2 font-medium"
-                  >
-                    <RefreshCw className={`size-4 ${busy ? "animate-spin" : ""}`} />
-                    {translatePlanning(locale, "Sincronizar agora")} </Button>
                 </div>
 
                 {activeConnection.pendingResourceTypes && activeConnection.pendingResourceTypes.length > 0 ? (
@@ -898,38 +854,9 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
       {activeSheet === "sync_details" && activeConnection ? (
         <Sheet title={translatePlanning(locale, "Histórico e faturas")} onClose={() => setActiveSheet(null)}>
           <div className="space-y-5">
-            {/* Resumo da última sync */}
-            {syncSummary ? (
-              <section aria-live="polite" className="space-y-3 rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--line)] pb-2.5">
-                  <h3 className="text-sm font-semibold text-[var(--text)]">{translatePlanning(locale, "Última leitura realizada")}</h3>
-                  <span className="text-xs text-[var(--text-muted)]">
-                    {translatePlanning(locale, "Status:")} {translatePlanning(locale, syncSummary.status)} · {syncSummary.imported} {translatePlanning(locale, "inseridos/atualizados")} </span>
-                </div>
-                {syncSummary.error ? (
-                  <p className="text-xs text-[var(--text-out)]">{syncSummary.error}</p>
-                ) : null}
-                {syncSummary.accounts.length ? (
-                  syncSummary.accounts.map((account, index) => (
-                    <div key={`${account.accountName}-${index}`} className="space-y-1 text-xs pt-1">
-                      <div className="flex flex-wrap justify-between gap-2 font-medium text-[var(--text)]">
-                        <span>{account.accountName} ({translatePlanning(locale, account.accountType)})</span>
-                        <span className="text-[var(--text-muted)]">{translatePlanning(locale, account.status)}</span>
-                      </div>
-                      <p className="text-[var(--text-muted)]">
-                        {translatePlanning(locale, "Lidos:")} {account.read} {translatePlanning(locale, "· Inseridos:")} {account.inserted} {translatePlanning(locale, "· Atualizados:")} {account.updated} {translatePlanning(locale, "· Ignorados:")} {account.ignoredByDate + account.ignoredByType + account.ignoredByTombstone}
-                      </p>
-                      {account.error ? <p className="text-[var(--text-out)]">{account.error}</p> : null}
-                    </div>
-                  ))
-                ) : (
-                  <p className="text-xs text-[var(--text-muted)]">{translatePlanning(locale, "Nenhuma conta local vinculada a esta conexão.")}</p>
-                )}
-              </section>
-            ) : (
-              <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4 text-xs text-[var(--text-muted)]">
-                {translatePlanning(locale, "Nenhuma sincronização executada nesta sessão. Clique em &ldquo;Sincronizar agora&rdquo; na tela principal para ler novos dados.")} </div>
-            )}
+            <div className="rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-4 text-xs text-[var(--text-muted)]">
+              {translatePlanning(locale, "As atualizações acontecem automaticamente sempre que a Pluggy envia novos eventos via webhook.")}
+            </div>
 
             {/* Faturas Pluggy */}
             <div className="space-y-2.5">

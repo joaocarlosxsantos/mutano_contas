@@ -288,4 +288,34 @@ describe("núcleo de sync comum ao botão, painel e Telegram", () => {
       'CASE WHEN "transactions"."category_id" IS NULL THEN excluded.nature ELSE "transactions"."nature" END',
     );
   });
+
+  it("onlyIfNewer: true pula sync quando item.lastUpdatedAt <= lastSyncedAt sem alterar lastSyncedAt", async () => {
+    const syncedAt = new Date("2026-11-12T10:00:00.000Z");
+    connection.lastSyncedAt = syncedAt;
+    mocks.itemStatus.mockResolvedValue({
+      status: "UPDATED",
+      executionStatus: "SUCCESS",
+      lastUpdatedAt: "2026-11-12T10:00:00.000Z",
+    });
+    const result = await syncOpenFinanceForUser("owner", id, "webhook", { onlyIfNewer: true });
+    expect(result).toMatchObject({ skipped: true, status: "UPDATED", reason: "up_to_date", imported: 0 });
+    expect(mocks.remote).not.toHaveBeenCalled();
+    expect(connection.lastSyncedAt).toEqual(syncedAt);
+    expect(mocks.update.mock.calls).toHaveLength(2);
+  });
+
+  it("onlyIfNewer: true sincroniza normalmente quando item.lastUpdatedAt > lastSyncedAt", async () => {
+    connection.lastSyncedAt = new Date("2026-11-12T10:00:00.000Z");
+    mocks.itemStatus.mockResolvedValue({
+      status: "UPDATED",
+      executionStatus: "SUCCESS",
+      lastUpdatedAt: "2026-11-12T10:05:00.000Z",
+    });
+    mocks.remote.mockResolvedValue([{ id: "remote", type: "BANK", currencyCode: "BRL", balance: 10 }]);
+    mocks.remoteTx.mockResolvedValue({ transactions: [], invalid: 0 });
+    mocks.transaction.mockImplementation(async callback => callback({ select: mocks.select, update: () => ({ set: () => ({ where: async () => {} }) }), insert: vi.fn() }));
+    const result = await syncOpenFinanceForUser("owner", id, "webhook", { onlyIfNewer: true });
+    expect(result).toMatchObject({ ok: true, status: "UPDATED" });
+    expect(mocks.remote).toHaveBeenCalledTimes(1);
+  });
 });

@@ -13,6 +13,7 @@ export async function POST(request: Request) {
         process.env.PLUGGY_WEBHOOK_SIGNING_SECRET,
         process.env.PLUGGY_WEBHOOK_SIGNING_SECRET_PREVIOUS,
       ],
+      allowCallbackVerify: true,
     },
     { schedule: after },
   );

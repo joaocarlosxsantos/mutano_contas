@@ -50,7 +50,6 @@ import { CategoryDonutChart } from "@/components/charts/category-donut";
 import { PatrimonyChart } from "@/components/charts/patrimony-chart";
 import { type Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
-import { AutoSync } from "./auto-sync";
 import { HealthCard } from "./health-card";
 import { BudgetCard } from "./budget-card";
 import { DebtCard } from "./debt-card";
@@ -206,7 +205,6 @@ export default async function DashboardPage({
 
   return (
     <>
-      {canUseCapability(user.usageProfile, "integration") && <AutoSync />}
       <PageHeader
         title={`${dict["Olá, "]}${user.name.split(" ")[0]}`}
         description={dict["Resumo do mês: entradas, saídas e saldo."]}

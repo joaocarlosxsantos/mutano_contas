@@ -33,9 +33,7 @@ vi.mock("@/db", () => ({ db: {
 
 import { createTransfer } from "./transactions";
 import { generateBillsForMonth } from "./bills";
-import { autoSyncOpenFinance } from "./open-finance";
 
-const connId = "c0000000000000000000000001";
 const sqlParams = (condition: unknown) => new PgDialect().sqlToQuery(condition as SQL).params;
 
 beforeEach(() => {
@@ -95,37 +93,5 @@ describe("fronteiras das actions", () => {
   it("encaminha período válido normalizado e apenas o usuário da sessão", async () => {
     await generateBillsForMonth("2026-11");
     expect(mocks.billRulesStatus).toHaveBeenCalledWith("session-owner", { year: 2026, month: 11 });
-  });
-
-  it("falha de leitura do auto-sync vira resultado seguro sem rejeitar o painel", async () => {
-    mocks.selections.push({ error: new Error("sensitive database detail") });
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const result = await autoSyncOpenFinance();
-      expect(result.synced).toBe(false);
-      expect(result).toHaveProperty("error");
-      expect(JSON.stringify(result)).not.toContain("sensitive");
-      expect(JSON.stringify(log.mock.calls)).not.toContain("sensitive");
-    } finally { log.mockRestore(); }
-  });
-
-  it("erro por conexão é registrado e não interrompe as demais", async () => {
-    mocks.selections.push({ rows: [{ id: connId }, { id: "c0000000000000000000000002" }] }, { error: new Error("private detail") }, { error: new Error("another private detail") });
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
-    try {
-      const result = await autoSyncOpenFinance();
-      expect(result.synced).toBe(false);
-      expect(result).toHaveProperty("error");
-      expect(mocks.updates).toHaveLength(2);
-      expect(mocks.updates.every((update) => (update.values as { lastErrorCode: string }).lastErrorCode === "AUTO_SYNC_FAILED")).toBe(true);
-      expect(sqlParams(mocks.updates[0].condition)).toContain("session-owner");
-      expect(JSON.stringify(log.mock.calls)).not.toContain("private");
-    } finally { log.mockRestore(); }
-  });
-
-  it("cooldown é um adiamento normal e não mostra erro no painel", async () => {
-    mocks.selections.push({ rows: [{ id: connId }] }, { rows: [{ id: connId, lastAttemptAt: new Date() }] }, { rows: [{}] });
-    expect(await autoSyncOpenFinance()).toEqual({ synced: false });
-    expect(mocks.updates).toHaveLength(0);
   });
 });

@@ -281,7 +281,10 @@ export const ptBR = {
   "Valor": "Valor",
   "Ocultar valores": "Ocultar valores",
   "Mostrar valores": "Mostrar valores",
-  "Valor oculto": "Valor oculto"
+  "Valor oculto": "Valor oculto",
+  "Novos registros recebidos do Open Finance.": "Novos registros recebidos do Open Finance.",
+  "Atualizar": "Atualizar",
+  "Atualizando...": "Atualizando..."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -565,7 +568,10 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Valor": "Amount",
   "Ocultar valores": "Hide values",
   "Mostrar valores": "Show values",
-  "Valor oculto": "Hidden value"
+  "Valor oculto": "Hidden value",
+  "Novos registros recebidos do Open Finance.": "New records received from Open Finance.",
+  "Atualizar": "Refresh",
+  "Atualizando...": "Refreshing..."
 };
 
 export function getComponentsDict(locale: Locale) { return locale === "en" ? en : ptBR; }

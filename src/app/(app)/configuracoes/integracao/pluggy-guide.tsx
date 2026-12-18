@@ -71,7 +71,7 @@ function localizedstepVideos(locale: Locale) {
       mobileSrc: "/onboarding/v6-sincronizar-mobile.mp4?v=3",
       alt: translatePlanning(locale, "Vídeo demonstrativo mostrando como vincular contas do banco às contas do Mutano Contas e sincronizar."),
       caption: translatePlanning(locale, "Vídeo 6 · Como vincular contas e sincronizar seus dados (20–40s)."),
-      transcript: translatePlanning(locale, "Resumo do vídeo 6: na conexão criada, abra \"Contas vinculadas\", selecione a conta correspondente no Mutano Contas, clique em \"Salvar vínculo\" e depois clique em \"Sincronizar agora\" para conferir o status."),
+      transcript: translatePlanning(locale, "Resumo do vídeo 6: na conexão criada, abra \"Contas vinculadas\", selecione a conta correspondente no Mutano Contas e clique em \"Salvar vínculo\". As atualizações seguintes chegam automaticamente via webhook da Pluggy."),
     },
   ];
 }
@@ -233,7 +233,7 @@ export function PluggyCredentialsGuide() {
             steps={[
               translatePlanning(locale, "Na conexão criada, abra \"Contas vinculadas\"."),
               translatePlanning(locale, "Escolha a conta correspondente e clique em \"Salvar vínculo\"."),
-              translatePlanning(locale, "Clique em \"Sincronizar agora\" para importar seus dados."),
+              translatePlanning(locale, "Depois de salvar o vínculo, as atualizações chegam automaticamente via webhook da Pluggy."),
             ]}
           />
         </div> : null}

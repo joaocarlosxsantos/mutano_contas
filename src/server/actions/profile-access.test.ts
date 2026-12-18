@@ -17,7 +17,7 @@ import { createTransaction, createTransfer } from "./transactions";
 import { previewImport, commitImport } from "./import";
 import { createRecurringRule, generateRecurring } from "./recurring";
 import { createAccount, saveOpeningBalance } from "./settings";
-import { saveOpenFinanceSetup, discoverOpenFinanceAccounts, syncOpenFinance, autoSyncOpenFinance } from "./open-finance";
+import { saveOpenFinanceSetup, discoverOpenFinanceAccounts, syncOpenFinance } from "./open-finance";
 
 describe("direct server action profile enforcement", () => {
   beforeEach(() => { vi.clearAllMocks(); mocks.profile = "integracao_total"; mocks.session.mockResolvedValue("owner-a"); });
@@ -34,9 +34,9 @@ describe("direct server action profile enforcement", () => {
     for (const action of actions) expect((await action()).error).toContain("Minha conta");
     expect(mocks.select).not.toHaveBeenCalled(); expect(mocks.insert).not.toHaveBeenCalled(); expect(mocks.update).not.toHaveBeenCalled();
   });
-  it("refuses integration and auto-sync in manual profile before network or DB access", async () => {
+  it("refuses integration in manual profile before network or DB access", async () => {
     mocks.profile = "manual";
-    for (const action of [() => saveOpenFinanceSetup({}), () => discoverOpenFinanceAccounts("connection"), () => syncOpenFinance("connection"), () => autoSyncOpenFinance()]) expect((await action()).error).toContain("Somente manual");
+    for (const action of [() => saveOpenFinanceSetup({}), () => discoverOpenFinanceAccounts("connection"), () => syncOpenFinance("connection")]) expect((await action()).error).toContain("Somente manual");
     expect(mocks.select).not.toHaveBeenCalled(); expect(mocks.insert).not.toHaveBeenCalled();
   });
   it.each(["manual", "hibrido"] as const)("%s reaches ordinary input validation for manual entries", async (profile) => {

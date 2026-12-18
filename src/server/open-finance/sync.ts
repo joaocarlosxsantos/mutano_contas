@@ -69,7 +69,7 @@ export async function resolvePluggyApiKey(userId: string, signal?: AbortSignal, 
 }
 
 /** Núcleo único: identidade já autenticada pelo chamador; cooldown e claim compartilhados. */
-export async function syncOpenFinanceForUser(userId: string, input: unknown, mode: "manual" | "auto" | "webhook" = "manual", options: { signal?: AbortSignal; revalidate?: (path: string) => void } = {}) {
+export async function syncOpenFinanceForUser(userId: string, input: unknown, mode: "manual" | "auto" | "webhook" = "manual", options: { signal?: AbortSignal; revalidate?: (path: string) => void; onlyIfNewer?: boolean } = {}) {
   const { signal } = options;
   const revalidatePath = options.revalidate ?? (() => {});
   signal?.throwIfAborted();
@@ -133,6 +133,20 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
     if (mode === "auto" && item.status === "UPDATING") {
       await db.update(openFinanceConnections).set({ status: "UPDATING", lastErrorCode: null }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.lastAttemptAt, new Date(now))));
       return { skipped: true, status: "UPDATING" as const, imported: 0, accounts: summaries };
+    }
+    if (
+      options.onlyIfNewer === true &&
+      item.status === "UPDATED" &&
+      item.executionStatus === "SUCCESS" &&
+      "lastUpdatedAt" in item &&
+      item.lastUpdatedAt &&
+      connection.lastSyncedAt instanceof Date
+    ) {
+      const itemUpdatedMs = new Date(item.lastUpdatedAt).getTime();
+      if (!Number.isNaN(itemUpdatedMs) && itemUpdatedMs <= connection.lastSyncedAt.getTime()) {
+        await db.update(openFinanceConnections).set({ status: "UPDATED", lastErrorCode: null }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.lastAttemptAt, new Date(now))));
+        return { skipped: true, status: "UPDATED" as const, reason: "up_to_date" as const, imported: 0, accounts: summaries };
+      }
     }
     if (item.status !== "UPDATED" || item.executionStatus !== "SUCCESS") throw pluggyItemFailure(item.status, item.executionStatus, "errorCode" in item ? item.errorCode : null);
     stage = "accounts";

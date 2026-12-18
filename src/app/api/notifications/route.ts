@@ -1,7 +1,7 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull, max, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { inAppNotifications as notices } from "@/db/schema";
+import { inAppNotifications as notices, openFinanceConnections } from "@/db/schema";
 import { boundedJson, notificationUser, privateHeaders as headers } from "@/server/notifications/http";
 import { actionUrls } from "@/server/notifications/policy";
 export const runtime = "nodejs";
@@ -11,13 +11,20 @@ export async function GET(request: Request) {
     const query = z.object({ page: z.coerce.number().int().min(1).max(10000).default(1), filter: z.enum(["all", "unread", "critical"]).default("all") }).safeParse(Object.fromEntries(new URL(request.url).searchParams));
     if (!query.success) return Response.json({ error: "Filtro inválido." }, { status: 400, headers });
     const own = and(eq(notices.userId, userId), eq(notices.visible, true), isNull(notices.archivedAt));
-    const [rows, [count]] = await Promise.all([
+    const [rows, [count], [syncRow]] = await Promise.all([
       db.select({ id: notices.id, body: notices.body, title: notices.title, actionUrl: notices.actionUrl, critical: notices.critical, readAt: notices.readAt, createdAt: notices.createdAt }).from(notices)
         .where(and(own, query.data.filter === "unread" ? isNull(notices.readAt) : undefined, query.data.filter === "critical" ? eq(notices.critical, true) : undefined))
         .orderBy(desc(notices.createdAt), desc(notices.id)).limit(21).offset((query.data.page - 1) * 20),
       db.select({ total: sql<number>`count(*)::int` }).from(notices).where(and(own, isNull(notices.readAt))),
+      db.select({ lastSyncedAt: max(openFinanceConnections.lastSyncedAt) }).from(openFinanceConnections).where(eq(openFinanceConnections.userId, userId)),
     ]);
-    return Response.json({ items: rows.slice(0, 20).map(r => ({ ...r, actionUrl: actionUrls.includes(r.actionUrl as typeof actionUrls[number]) ? r.actionUrl : "/notificacoes" })), unreadCount: Number(count?.total ?? 0), hasMore: rows.length > 20 }, { headers });
+    const rawLastSyncedAt = syncRow?.lastSyncedAt;
+    const lastSyncedAt = rawLastSyncedAt instanceof Date
+      ? rawLastSyncedAt.toISOString()
+      : rawLastSyncedAt
+        ? new Date(rawLastSyncedAt).toISOString()
+        : null;
+    return Response.json({ items: rows.slice(0, 20).map(r => ({ ...r, actionUrl: actionUrls.includes(r.actionUrl as typeof actionUrls[number]) ? r.actionUrl : "/notificacoes" })), unreadCount: Number(count?.total ?? 0), hasMore: rows.length > 20, lastSyncedAt }, { headers });
   } catch (err) {
     console.error("GET /api/notifications error:", err);
     const code = (err as { code?: string } | null)?.code;
