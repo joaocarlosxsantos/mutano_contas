@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { PrivacyValuesContext } from "@/components/privacy-values";
 import { SavingsTranslatorCard } from "@/components/savings-translator-card";
+import { translateSavingsImpact } from "@/lib/savings-translator";
 import type {
   TranslatableCategory,
   TranslatableDebt,
@@ -205,6 +206,56 @@ describe("SavingsTranslatorCard", () => {
 
     expect(nullTimelineHtml).toContain("Corte insuficiente para estimar o prazo");
     expect(nullTimelineHtml).not.toContain("Meta já atingida no mês");
+  });
+
+  it("usa forma singular quando a meta fica em 1 mês sem economia de prazo", () => {
+    const goals: TranslatableGoal[] = [
+      { id: "g-3", name: "Viagem", savedCents: 0, targetCents: 10000, kind: "OTHER" },
+    ];
+    // Corte pequeno (750) mantém monthsBefore = monthsAfter = 1 e monthsSaved = 0
+    const impact = translateSavingsImpact({
+      monthlyCutCents: 750,
+      baselineMonthlyCapacityCents: 20000,
+      goals,
+      debts: [],
+    });
+    expect(impact.goalImpact).toMatchObject({ monthsBefore: 1, monthsAfter: 1, monthsSaved: 0 });
+
+    const categories: TranslatableCategory[] = [
+      {
+        categoryId: "cat-3",
+        name: "Lazer",
+        color: "var(--color-variable)",
+        spentCents: 5000,
+        suggestedLimitCents: null,
+        nature: "VARIABLE",
+      },
+    ];
+
+    mockLocale = "pt-BR";
+    const ptHtml = renderToStaticMarkup(
+      createElement(SavingsTranslatorCard, {
+        categories,
+        goals,
+        debts: [],
+        baselineMonthlyCapacityCents: 20000,
+      }),
+    );
+    expect(ptHtml).toContain("Mantém o prazo de 1 mês");
+    expect(ptHtml).not.toContain("Meta já atingida no mês");
+
+    mockLocale = "en";
+    const enHtml = renderToStaticMarkup(
+      createElement(SavingsTranslatorCard, {
+        categories,
+        goals,
+        debts: [],
+        baselineMonthlyCapacityCents: 20000,
+      }),
+    );
+    expect(enHtml).toContain("Keeps 1-month timeline");
+    expect(enHtml).not.toContain("Goal already reached this month");
+    mockLocale = "pt-BR";
   });
 
   it("exibe mensagens neutras para dívidas impossible e nota de fallback no preset median", () => {

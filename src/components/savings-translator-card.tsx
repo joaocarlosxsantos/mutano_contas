@@ -100,12 +100,10 @@ export function SavingsTranslatorCard({
         : t("Atinge em {0} meses", monthsAfter);
     }
 
-    if (monthsAfter !== null && monthsAfter <= 1) {
-      return t("Meta já atingida no mês");
-    }
-
     if (monthsAfter !== null) {
-      return t("Mantém o prazo de {0} meses", monthsAfter);
+      return monthsAfter === 1
+        ? t("Mantém o prazo de {0} mês", monthsAfter)
+        : t("Mantém o prazo de {0} meses", monthsAfter);
     }
 
     return t("Corte insuficiente para estimar o prazo");
