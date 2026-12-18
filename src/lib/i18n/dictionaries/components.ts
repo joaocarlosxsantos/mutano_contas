@@ -284,7 +284,29 @@ export const ptBR = {
   "Valor oculto": "Valor oculto",
   "Novos registros recebidos do Open Finance.": "Novos registros recebidos do Open Finance.",
   "Atualizar": "Atualizar",
-  "Atualizando...": "Atualizando..."
+  "Atualizando...": "Atualizando...",
+  "Comprometimento futuro no cartão": "Comprometimento futuro no cartão",
+  "Parcelas": "Parcelas",
+  "Parcelas (listrado)": "Parcelas (listrado)",
+  "Assinaturas no cartão": "Assinaturas no cartão",
+  "Parcelas futuras no cartão": "Parcelas futuras no cartão",
+  "Comprometimento dos próximos {count} meses com parcelamentos e assinaturas.": "Comprometimento dos próximos {count} meses com parcelamentos e assinaturas.",
+  "Horizonte de meses": "Horizonte de meses",
+  "6 meses": "6 meses",
+  "12 meses": "12 meses",
+  "Próximos 6 meses": "Próximos 6 meses",
+  "Pico mensal": "Pico mensal",
+  "Última parcela": "Última parcela",
+  "{count} parcelamento(s) ativo(s)": "{count} parcelamento(s) ativo(s)",
+  "{count} mês(es) futuro(s) atingem {threshold}% ou mais da sua renda cadastrada (pico de {peakPct}% em {month}).": "{count} mês(es) futuro(s) atingem {threshold}% ou mais da sua renda cadastrada (pico de {peakPct}% em {month}).",
+  "Ver parcelamentos ativos ({count})": "Ver parcelamentos ativos ({count})",
+  "Projetado": "Projetado",
+  "Estimado a partir da última parcela identificada no Open Finance.": "Estimado a partir da última parcela identificada no Open Finance.",
+  "Parcela": "Parcela",
+  "Restante": "Restante",
+  "Até": "Até",
+  "Mostrando os {shown} parcelamentos de maior valor restante (de {total}).": "Mostrando os {shown} parcelamentos de maior valor restante (de {total}).",
+  "Ver lançamentos do cartão": "Ver lançamentos do cartão"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -571,7 +593,29 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Valor oculto": "Hidden value",
   "Novos registros recebidos do Open Finance.": "New records received from Open Finance.",
   "Atualizar": "Refresh",
-  "Atualizando...": "Refreshing..."
+  "Atualizando...": "Refreshing...",
+  "Comprometimento futuro no cartão": "Future card commitments",
+  "Parcelas": "Installments",
+  "Parcelas (listrado)": "Installments (striped)",
+  "Assinaturas no cartão": "Card subscriptions",
+  "Parcelas futuras no cartão": "Future card installments",
+  "Comprometimento dos próximos {count} meses com parcelamentos e assinaturas.": "Commitments for the next {count} months with installments and subscriptions.",
+  "Horizonte de meses": "Month horizon",
+  "6 meses": "6 months",
+  "12 meses": "12 months",
+  "Próximos 6 meses": "Next 6 months",
+  "Pico mensal": "Monthly peak",
+  "Última parcela": "Last installment",
+  "{count} parcelamento(s) ativo(s)": "{count} active installment plan(s)",
+  "{count} mês(es) futuro(s) atingem {threshold}% ou mais da sua renda cadastrada (pico de {peakPct}% em {month}).": "{count} upcoming month(s) reach {threshold}% or more of your registered income (peak of {peakPct}% in {month}).",
+  "Ver parcelamentos ativos ({count})": "View active installment plans ({count})",
+  "Projetado": "Projected",
+  "Estimado a partir da última parcela identificada no Open Finance.": "Estimated from the latest installment identified via Open Finance.",
+  "Parcela": "Installment",
+  "Restante": "Remaining",
+  "Até": "Until",
+  "Mostrando os {shown} parcelamentos de maior valor restante (de {total}).": "Showing the {shown} installment plans with the highest remaining balance (of {total}).",
+  "Ver lançamentos do cartão": "View card transactions"
 };
 
 export function getComponentsDict(locale: Locale) { return locale === "en" ? en : ptBR; }

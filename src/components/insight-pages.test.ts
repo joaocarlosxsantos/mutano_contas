@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const data = vi.hoisted(() => ({
-  income: 0, expense: 0, previousExpense: 0, comparisonExpense: 0, expectedIncome: 0,
+  income: 0, expense: 0, previousExpense: 0, comparisonExpense: 0, expectedIncome: 0, hasCard: false,
 }));
 vi.mock("@/lib/auth", () => ({ requireUserId: async () => "owner" }));
 vi.mock("@/server/queries", () => ({
@@ -17,16 +17,19 @@ vi.mock("@/server/queries", () => ({
   getDebtOverview: async () => ({ debts: [] }), getGoals: async () => [], getOnboardingChecklist: async () => ({ journey: { profile: "manual", steps: [] } }),
   getBalances: async () => ({ accounts: [], availableCents: 0, debtBalanceCents: 0, netWorthCents: 0, investedCents: 0 }),
   getBillsForMonth: async () => [],
-  getCreditCardsOverview: async () => [],
+  getCreditCardsOverview: async () => (data.hasCard ? [{ id: "c1", name: "Nubank", invoiceCents: 10000 }] : []),
   getAtypicalSpendingToday: spyAtypical, getDetectedSubscriptions: async () => [],
 }));
+import { emptyFutureCardCommitments } from "@/lib/card-installments";
 const spyForecast = vi.hoisted(() => vi.fn(async () => ({})));
 const spyDaily = vi.hoisted(() => vi.fn(async () => ({
   daily: { dailyAllowanceCents: 0, remainingTodayCents: 0, availableForRestOfMonthCents: 0, daysRemainingWithToday: 1, status: "exceeded" },
   spentTodayCents: 0, historyDays: 0,
 })));
 const spyAtypical = vi.hoisted(() => vi.fn(async () => []));
+const spyCardCommitments = vi.hoisted(() => vi.fn(async () => emptyFutureCardCommitments()));
 vi.mock("@/server/dashboard-forecast", () => ({ getDashboardForecast: spyForecast }));
+vi.mock("@/server/card-installments", () => ({ getFutureCardCommitments: spyCardCommitments }));
 vi.mock("@/server/telegram/spending-forecast", () => ({ loadSpendingForecast: spyDaily }));
 vi.mock("@/components/month-switcher", () => ({ MonthSwitcher: () => null }));
 vi.mock("@/components/recurring-banner", () => ({ RecurringBanner: () => null }));
@@ -57,10 +60,11 @@ function containsDailyBudget(node: ReactNode): boolean {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-03-31T12:00:00Z"));
-  Object.assign(data, { income: 0, expense: 0, previousExpense: 0, comparisonExpense: 0, expectedIncome: 0 });
+  Object.assign(data, { income: 0, expense: 0, previousExpense: 0, comparisonExpense: 0, expectedIncome: 0, hasCard: false });
   spyForecast.mockClear();
   spyDaily.mockClear();
   spyAtypical.mockClear();
+  spyCardCommitments.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 const params = () => ({ searchParams: Promise.resolve({ m: "2026-03" }) });
@@ -78,17 +82,25 @@ describe("cota diária nas páginas", () => {
     expect(spyForecast).not.toHaveBeenCalled();
     expect(spyDaily).not.toHaveBeenCalled();
     expect(spyAtypical).not.toHaveBeenCalled();
+    expect(spyCardCommitments).not.toHaveBeenCalled();
 
     data.income = 500000;
     await DashboardPage(params());
     expect(spyForecast).toHaveBeenCalledTimes(1);
     expect(spyDaily).toHaveBeenCalledTimes(1);
     expect(spyAtypical).toHaveBeenCalledTimes(1);
+    expect(spyCardCommitments).not.toHaveBeenCalled();
+
+    data.hasCard = true;
+    await DashboardPage(params());
+    expect(spyCardCommitments).toHaveBeenCalledTimes(1);
   });
   it("insights não mostra a cota acima do estado vazio", async () => {
     expect(containsDailyBudget(await InsightsPage(params()))).toBe(false);
+    expect(spyCardCommitments).not.toHaveBeenCalled();
     data.income = 100000;
     expect(containsDailyBudget(await InsightsPage(params()))).toBe(true);
+    expect(spyCardCommitments).toHaveBeenCalledTimes(1);
   });
   it("não mostra cota ao consultar mês encerrado", async () => {
     data.income = data.expectedIncome = 100000;

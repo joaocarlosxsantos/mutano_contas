@@ -33,6 +33,7 @@ import {
 } from "@/lib/finance";
 import { dashboardForecast, forecastCalendar, type ForecastTotals } from "@/lib/dashboard-forecast";
 import { getDashboardForecast } from "@/server/dashboard-forecast";
+import { getFutureCardCommitments } from "@/server/card-installments";
 import { loadSpendingForecast } from "@/server/telegram/spending-forecast";
 import { AtypicalSpendingBanner } from "@/components/atypical-spending-banner";
 import { getAtypicalSpendingToday } from "@/server/queries";
@@ -61,6 +62,7 @@ import { OverviewKpis } from "./overview-kpis";
 import { MoneyInMotionCard } from "./money-in-motion-card";
 import { ValueGainedCard } from "./value-gained-card";
 import { PlanningTabs } from "./planning-tabs";
+import { CardInstallmentsCommitment } from "@/components/card-installments-commitment";
 import { computePerceivedValue } from "@/lib/perceived-value";
 
 async function resolveLocale(): Promise<Locale> {
@@ -181,7 +183,7 @@ export default async function DashboardPage({
   const isCurrentMonth = calendar.period === "current";
   const emptyTotals: ForecastTotals = { incomeCents: 0, expenseCents: 0, variableCents: 0, count: 0 };
 
-  const [forecast, dailyAnalysis, atypicalSpending] = hasData
+  const [forecast, dailyAnalysis, atypicalSpending, futureCardCommitments] = hasData
     ? await Promise.all([
         getDashboardForecast(userId, ref, {
           now,
@@ -190,6 +192,9 @@ export default async function DashboardPage({
         }),
         isCurrentMonth ? loadSpendingForecast(userId, undefined, now) : null,
         isCurrentMonth ? getAtypicalSpendingToday(userId, now) : [],
+        creditCards.length > 0
+          ? getFutureCardCommitments(userId, { now, monthlyIncomeCents: user.monthlyIncomeCents })
+          : null,
       ])
     : [
         dashboardForecast({
@@ -201,6 +206,7 @@ export default async function DashboardPage({
         }),
         null,
         [],
+        null,
       ];
 
   return (
@@ -400,6 +406,8 @@ export default async function DashboardPage({
           </Card>
         ) : null}
       </section>
+
+      {futureCardCommitments ? <CardInstallmentsCommitment data={futureCardCommitments} compact className="mt-4" /> : null}
 
       {/* Banners e alertas */}
       <div className="mt-4 space-y-3">
