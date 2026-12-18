@@ -7,6 +7,7 @@ import { canUseCapability } from "@/lib/usage-profile";
 import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 import { requireUserId } from "@/lib/auth";
 import { getAccountsWithStats, getCategories, getUser, isTelegramLinked } from "@/server/queries";
+import { getCategoryRulesForUser } from "@/server/categorization/rules-queries";
 import { getOpenFinanceSetup } from "@/server/actions/open-finance";
 import { getRecentExternalIngestEvents } from "@/server/external-api/ingest-events";
 import { PageHeader } from "@/components/page-header";
@@ -14,6 +15,7 @@ import { Card, CardHeader } from "@/components/ui/card";
 import { ProfileForm } from "./profile-form";
 import { AccountsPanel } from "./accounts-panel";
 import { CategoriesPanel } from "./categories-panel";
+import { LearnedRulesPanel } from "./learned-rules-panel";
 import { TelegramPanel } from "./telegram-panel";
 import { McpPanel } from "./mcp-panel";
 import { ApplePayPanel } from "./apple-pay-panel";
@@ -152,9 +154,10 @@ export default async function SettingsPage({
       </div>
     );
   } else if (initialSection === "contas") {
-    const [accounts, categories] = await Promise.all([
+    const [accounts, categories, rulesPage] = await Promise.all([
       getAccountsWithStats(userId),
       getCategories(userId),
+      getCategoryRulesForUser(userId, { limit: 100 }).catch(() => ({ rules: [], total: 0 })),
     ]);
     contasContent = (
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -192,6 +195,30 @@ export default async function SettingsPage({
               nature: c.nature as "FIXED" | "VARIABLE",
               color: c.color,
               keywords: c.keywords,
+            }))}
+          />
+        </Card>
+
+        <Card className="min-w-0 lg:col-span-2">
+          <CardHeader
+            title={translatePlanning(locale, "Regras aprendidas")}
+            subtitle={translatePlanning(locale, "Regras criadas ao categorizar um lançamento. Elas definem a categoria dos próximos lançamentos parecidos.")}
+          />
+          <LearnedRulesPanel
+            initialRules={rulesPage.rules.map((r) => ({
+              id: r.id,
+              normalizedPattern: r.normalizedPattern,
+              categoryId: r.categoryId,
+              categoryName: r.categoryName,
+              categoryKind: r.categoryKind,
+              source: r.source,
+              matchCount: r.matchCount,
+            }))}
+            totalRules={rulesPage.total}
+            categories={categories.map((c) => ({
+              id: c.id,
+              name: c.name,
+              kind: c.kind as "INCOME" | "EXPENSE",
             }))}
           />
         </Card>

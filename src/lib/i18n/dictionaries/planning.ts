@@ -1197,7 +1197,28 @@ export const ptBR = {
   "Torna a quitação possível em {0} mês": "Torna a quitação possível em {0} mês",
   "Torna a quitação possível em {0} meses": "Torna a quitação possível em {0} meses",
   "Corte insuficiente para quitar os juros mensais": "Corte insuficiente para quitar os juros mensais",
-  "Sem mediana abaixo do gasto atual — simulando -15%": "Sem mediana abaixo do gasto atual — simulando -15%"
+  "Sem mediana abaixo do gasto atual — simulando -15%": "Sem mediana abaixo do gasto atual — simulando -15%",
+  "Regras aprendidas": "Regras aprendidas",
+  "Regras criadas ao categorizar um lançamento. Elas definem a categoria dos próximos lançamentos parecidos.": "Regras criadas ao categorizar um lançamento. Elas definem a categoria dos próximos lançamentos parecidos.",
+  "Buscar regra": "Buscar regra",
+  "Nenhuma regra aprendida ainda.": "Nenhuma regra aprendida ainda.",
+  "Nenhuma regra corresponde à busca.": "Nenhuma regra corresponde à busca.",
+  "Mostrando {0} de {1} regras. Use a busca para encontrar outras.": "Mostrando {0} de {1} regras. Use a busca para encontrar outras.",
+  "Você": "Você",
+  "IA": "IA",
+  "Categoria da regra": "Categoria da regra",
+  "Aplicar aos sem categoria": "Aplicar aos sem categoria",
+  "Aplicando…": "Aplicando…",
+  "{0} lançamentos atualizados": "{0} lançamentos atualizados",
+  "Nenhum lançamento pendente corresponde a esta regra": "Nenhum lançamento pendente corresponde a esta regra",
+  "Remover a regra \"{0}\"?": "Remover a regra \"{0}\"?",
+  "A regra deixa de existir. Lançamentos já categorizados não mudam.": "A regra deixa de existir. Lançamentos já categorizados não mudam.",
+  "Remover regra {0}": "Remover regra {0}",
+  "Não foi possível atualizar a regra. Tente novamente.": "Não foi possível atualizar a regra. Tente novamente.",
+  "Regra não encontrada. Atualize a página.": "Regra não encontrada. Atualize a página.",
+  "A categoria precisa ser do mesmo tipo (entrada ou saída) da regra.": "A categoria precisa ser do mesmo tipo (entrada ou saída) da regra.",
+  "Categoria indisponível. Escolha outra.": "Categoria indisponível. Escolha outra.",
+  "Dados inválidos. Revise e tente de novo.": "Dados inválidos. Revise e tente de novo."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -2397,7 +2418,28 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Torna a quitação possível em {0} mês": "Enables payoff in {0} month",
   "Torna a quitação possível em {0} meses": "Enables payoff in {0} months",
   "Corte insuficiente para quitar os juros mensais": "Cut too small to cover monthly interest",
-  "Sem mediana abaixo do gasto atual — simulando -15%": "No median below current spend — simulating -15%"
+  "Sem mediana abaixo do gasto atual — simulando -15%": "No median below current spend — simulating -15%",
+  "Regras aprendidas": "Learned rules",
+  "Regras criadas ao categorizar um lançamento. Elas definem a categoria dos próximos lançamentos parecidos.": "Rules created when you categorize a transaction. They set the category for similar future transactions.",
+  "Buscar regra": "Search rule",
+  "Nenhuma regra aprendida ainda.": "No learned rules yet.",
+  "Nenhuma regra corresponde à busca.": "No rule matches the search.",
+  "Mostrando {0} de {1} regras. Use a busca para encontrar outras.": "Showing {0} of {1} rules. Use search to find the others.",
+  "Você": "You",
+  "IA": "AI",
+  "Categoria da regra": "Rule category",
+  "Aplicar aos sem categoria": "Apply to uncategorized",
+  "Aplicando…": "Applying…",
+  "{0} lançamentos atualizados": "{0} transactions updated",
+  "Nenhum lançamento pendente corresponde a esta regra": "No pending transaction matches this rule",
+  "Remover a regra \"{0}\"?": "Remove the rule \"{0}\"?",
+  "A regra deixa de existir. Lançamentos já categorizados não mudam.": "The rule is deleted. Transactions already categorized do not change.",
+  "Remover regra {0}": "Remove rule {0}",
+  "Não foi possível atualizar a regra. Tente novamente.": "Could not update the rule. Try again.",
+  "Regra não encontrada. Atualize a página.": "Rule not found. Refresh the page.",
+  "A categoria precisa ser do mesmo tipo (entrada ou saída) da regra.": "The category must be the same type (income or expense) as the rule.",
+  "Categoria indisponível. Escolha outra.": "Category unavailable. Choose another.",
+  "Dados inválidos. Revise e tente de novo.": "Invalid data. Review and try again."
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }
