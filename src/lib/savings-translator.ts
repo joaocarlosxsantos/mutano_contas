@@ -48,6 +48,8 @@ export type DebtImpact = {
   monthsBefore: number | null;
   monthsAfter: number | null;
   monthsSaved: number | null;
+  enablesPayoff?: boolean;
+  afterImpossible?: boolean;
 };
 
 export type SavingsImpactResult = {
@@ -185,11 +187,22 @@ export function translateSavingsImpact({
     const topDebt = [...activeDebts].sort((a, b) => b.monthlyRateBps - a.monthlyRateBps)[0];
     const before = simulatePayoff(activeDebts, 0, "avalanche");
     const after = simulatePayoff(activeDebts, safeCut, "avalanche");
-    const interestSavedCents = Math.max(0, before.totalInterestCents - after.totalInterestCents);
-    const monthsSaved =
-      before.months !== null && after.months !== null
-        ? Math.max(0, before.months - after.months)
-        : null;
+
+    const bothPossible =
+      !before.impossible &&
+      !after.impossible &&
+      before.months !== null &&
+      after.months !== null;
+
+    const enablesPayoff =
+      Boolean(before.impossible) && !after.impossible && after.months !== null;
+
+    const interestSavedCents = bothPossible
+      ? Math.max(0, before.totalInterestCents - after.totalInterestCents)
+      : 0;
+    const monthsSaved = bothPossible
+      ? Math.max(0, before.months! - after.months!)
+      : null;
 
     debtImpact = {
       topDebtName: topDebt.name,
@@ -197,6 +210,8 @@ export function translateSavingsImpact({
       monthsBefore: before.months,
       monthsAfter: after.months,
       monthsSaved,
+      ...(enablesPayoff ? { enablesPayoff: true } : {}),
+      ...(after.impossible ? { afterImpossible: true } : {}),
     };
   }
 

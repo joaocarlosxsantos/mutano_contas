@@ -45,10 +45,9 @@ export default async function BudgetPage({
   const semLimite = overview.rows.filter((r) => r.status === "sem-limite" && r.spentCents > 0);
 
   const income = user.monthlyIncomeCents || overview.incomeCents;
-  const baselineMonthlyCapacityCents = Math.max(
-    0,
-    income - overview.totalSpentCents || Math.round((user.monthlyIncomeCents * user.savingsTargetPct) / 100),
-  );
+  const rawSurplus = income - overview.totalSpentCents;
+  const baselineMonthlyCapacityCents =
+    rawSurplus > 0 ? rawSurplus : Math.round((income * user.savingsTargetPct) / 100);
   const sobraOrcada = income - overview.totalLimitCents;
   const usoDoOrcamento = overview.totalLimitCents
     ? (overview.budgetedSpentCents / overview.totalLimitCents) * 100

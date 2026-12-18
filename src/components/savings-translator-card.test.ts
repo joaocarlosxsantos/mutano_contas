@@ -145,4 +145,132 @@ describe("SavingsTranslatorCard", () => {
     expect(html).not.toContain("1.440,00");
     expect(html).not.toMatch(/R\$\s*\d/);
   });
+
+  it("não exibe 'Meta já atingida no mês' quando monthsSaved === 0 ou monthsBefore/monthsAfter são null", () => {
+    mockLocale = "pt-BR";
+    const keepTimelineHtml = renderToStaticMarkup(
+      createElement(SavingsTranslatorCard, {
+        categories: [
+          {
+            categoryId: "cat-1",
+            name: "Lazer",
+            color: "var(--color-variable)",
+            spentCents: 5000,
+            suggestedLimitCents: null,
+            nature: "VARIABLE",
+          },
+        ],
+        goals: [
+          {
+            id: "g-1",
+            name: "Carro",
+            savedCents: 0,
+            targetCents: 1000000,
+            kind: "OTHER",
+          },
+        ],
+        debts: [],
+        baselineMonthlyCapacityCents: 100000,
+      }),
+    );
+
+    expect(keepTimelineHtml).toContain("Mantém o prazo de 10 meses");
+    expect(keepTimelineHtml).not.toContain("Meta já atingida no mês");
+
+    const nullTimelineHtml = renderToStaticMarkup(
+      createElement(SavingsTranslatorCard, {
+        categories: [
+          {
+            categoryId: "cat-2",
+            name: "Lazer",
+            color: "var(--color-variable)",
+            spentCents: 5000,
+            suggestedLimitCents: null,
+            nature: "VARIABLE",
+          },
+        ],
+        goals: [
+          {
+            id: "g-2",
+            name: "Casa",
+            savedCents: 0,
+            targetCents: 50000000, // 500 mil: fora do cap de 600 meses com R$ 5/mês
+            kind: "OTHER",
+          },
+        ],
+        debts: [],
+        baselineMonthlyCapacityCents: 0,
+      }),
+    );
+
+    expect(nullTimelineHtml).toContain("Corte insuficiente para estimar o prazo");
+    expect(nullTimelineHtml).not.toContain("Meta já atingida no mês");
+  });
+
+  it("exibe mensagens neutras para dívidas impossible e nota de fallback no preset median", () => {
+    mockLocale = "pt-BR";
+    const impossibleHtml = renderToStaticMarkup(
+      createElement(SavingsTranslatorCard, {
+        categories: sampleCategories,
+        goals: [],
+        debts: [
+          {
+            id: "d-imp",
+            name: "Cheque Especial",
+            balanceCents: 1000000,
+            monthlyRateBps: 1000,
+            minimumPaymentCents: 20000,
+          },
+        ],
+        baselineMonthlyCapacityCents: 0,
+        defaultPreset: "median",
+      }),
+    );
+
+    expect(impossibleHtml).toContain("Ajuste pela mediana sugerida");
+    expect(impossibleHtml).toContain("Corte insuficiente para quitar os juros mensais");
+
+    const fallbackMedianHtml = renderToStaticMarkup(
+      createElement(SavingsTranslatorCard, {
+        categories: [
+          {
+            categoryId: "cat-no-median",
+            name: "Mercado",
+            color: "var(--color-variable)",
+            spentCents: 100000,
+            suggestedLimitCents: null,
+            nature: "VARIABLE",
+          },
+        ],
+        goals: sampleGoals,
+        debts: [],
+        baselineMonthlyCapacityCents: 20000,
+        defaultPreset: "median",
+      }),
+    );
+
+    expect(fallbackMedianHtml).toContain("Sem mediana abaixo do gasto atual — simulando -15%");
+
+    mockLocale = "en";
+    const enFallbackHtml = renderToStaticMarkup(
+      createElement(SavingsTranslatorCard, {
+        categories: [
+          {
+            categoryId: "cat-no-median",
+            name: "Groceries",
+            color: "var(--color-variable)",
+            spentCents: 100000,
+            suggestedLimitCents: null,
+            nature: "VARIABLE",
+          },
+        ],
+        goals: sampleGoals,
+        debts: [],
+        baselineMonthlyCapacityCents: 20000,
+        defaultPreset: "median",
+      }),
+    );
+
+    expect(enFallbackHtml).toContain("No median below current spend — simulating -15%");
+  });
 });

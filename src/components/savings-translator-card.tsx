@@ -23,6 +23,7 @@ export interface SavingsTranslatorCardProps {
   goals: TranslatableGoal[];
   debts: TranslatableDebt[];
   baselineMonthlyCapacityCents: number;
+  defaultPreset?: CutPreset;
   className?: string;
 }
 
@@ -37,6 +38,7 @@ export function SavingsTranslatorCard({
   goals,
   debts,
   baselineMonthlyCapacityCents,
+  defaultPreset = "10",
   className,
 }: SavingsTranslatorCardProps) {
   const locale = useLocale();
@@ -52,7 +54,7 @@ export function SavingsTranslatorCard({
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>(
     () => translatableCategories[0]?.categoryId ?? "",
   );
-  const [preset, setPreset] = useState<CutPreset>("10");
+  const [preset, setPreset] = useState<CutPreset>(defaultPreset);
 
   const activeCategory =
     translatableCategories.find((c) => c.categoryId === selectedCategoryId) ??
@@ -86,19 +88,27 @@ export function SavingsTranslatorCard({
     if (!impact.goalImpact) return "";
     const { monthsBefore, monthsAfter, monthsSaved } = impact.goalImpact;
 
-    if (monthsBefore === null && monthsAfter !== null) {
-      return monthsAfter === 1
-        ? t("Atinge em {0} mês", monthsAfter)
-        : t("Atinge em {0} meses", monthsAfter);
-    }
-
     if (monthsSaved !== null && monthsSaved > 0) {
       return monthsSaved === 1
         ? t("Antecipa em {0} mês", monthsSaved)
         : t("Antecipa em {0} meses", monthsSaved);
     }
 
-    return t("Meta já atingida no mês");
+    if (monthsBefore === null && monthsAfter !== null) {
+      return monthsAfter === 1
+        ? t("Atinge em {0} mês", monthsAfter)
+        : t("Atinge em {0} meses", monthsAfter);
+    }
+
+    if (monthsAfter !== null && monthsAfter <= 1) {
+      return t("Meta já atingida no mês");
+    }
+
+    if (monthsAfter !== null) {
+      return t("Mantém o prazo de {0} meses", monthsAfter);
+    }
+
+    return t("Corte insuficiente para estimar o prazo");
   }
 
   function formatDebtMonths() {
@@ -166,9 +176,11 @@ export function SavingsTranslatorCard({
               );
             })}
           </div>
-          {cutResult.usedSuggestedMedian ? (
+          {preset === "median" ? (
             <p className="text-[11px] text-[var(--text-muted)]">
-              {t("Ajuste pela mediana sugerida")}
+              {cutResult.usedSuggestedMedian
+                ? t("Ajuste pela mediana sugerida")
+                : t("Sem mediana abaixo do gasto atual — simulando -15%")}
             </p>
           ) : null}
         </div>
@@ -216,13 +228,27 @@ export function SavingsTranslatorCard({
               </span>
             </div>
             <div className="mt-1.5 flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-              <span className="text-xs text-[var(--text-muted)]">
-                {t("Economia em juros")}:{" "}
-                <strong className="tnum font-semibold text-[var(--text-in)]">
-                  <SensitiveMoney cents={impact.debtImpact.interestSavedCents} locale={locale} />
-                </strong>
-              </span>
-              <span className="text-xs font-medium text-[var(--text)]">{formatDebtMonths()}</span>
+              {impact.debtImpact.enablesPayoff && impact.debtImpact.monthsAfter !== null ? (
+                <span className="text-xs font-medium text-[var(--text-in)]">
+                  {impact.debtImpact.monthsAfter === 1
+                    ? t("Torna a quitação possível em {0} mês", impact.debtImpact.monthsAfter)
+                    : t("Torna a quitação possível em {0} meses", impact.debtImpact.monthsAfter)}
+                </span>
+              ) : impact.debtImpact.afterImpossible ? (
+                <span className="text-xs text-[var(--text-muted)]">
+                  {t("Corte insuficiente para quitar os juros mensais")}
+                </span>
+              ) : (
+                <>
+                  <span className="text-xs text-[var(--text-muted)]">
+                    {t("Economia em juros")}:{" "}
+                    <strong className="tnum font-semibold text-[var(--text-in)]">
+                      <SensitiveMoney cents={impact.debtImpact.interestSavedCents} locale={locale} />
+                    </strong>
+                  </span>
+                  <span className="text-xs font-medium text-[var(--text)]">{formatDebtMonths()}</span>
+                </>
+              )}
             </div>
           </div>
         ) : null}

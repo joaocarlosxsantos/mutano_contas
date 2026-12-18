@@ -1190,7 +1190,13 @@ export const ptBR = {
   "Reduz {0} mês": "Reduz {0} mês",
   "Reduz {0} meses": "Reduz {0} meses",
   "Sem redução de prazo no limite simulado": "Sem redução de prazo no limite simulado",
-  "Ajuste pela mediana sugerida": "Ajuste pela mediana sugerida"
+  "Ajuste pela mediana sugerida": "Ajuste pela mediana sugerida",
+  "Mantém o prazo de {0} meses": "Mantém o prazo de {0} meses",
+  "Corte insuficiente para estimar o prazo": "Corte insuficiente para estimar o prazo",
+  "Torna a quitação possível em {0} mês": "Torna a quitação possível em {0} mês",
+  "Torna a quitação possível em {0} meses": "Torna a quitação possível em {0} meses",
+  "Corte insuficiente para quitar os juros mensais": "Corte insuficiente para quitar os juros mensais",
+  "Sem mediana abaixo do gasto atual — simulando -15%": "Sem mediana abaixo do gasto atual — simulando -15%"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -2383,7 +2389,13 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Reduz {0} mês": "Cuts {0} month",
   "Reduz {0} meses": "Cuts {0} months",
   "Sem redução de prazo no limite simulado": "No timeline reduction within simulated cap",
-  "Ajuste pela mediana sugerida": "Adjusted to suggested median"
+  "Ajuste pela mediana sugerida": "Adjusted to suggested median",
+  "Mantém o prazo de {0} meses": "Keeps {0}-month timeline",
+  "Corte insuficiente para estimar o prazo": "Cut too small to estimate timeline",
+  "Torna a quitação possível em {0} mês": "Enables payoff in {0} month",
+  "Torna a quitação possível em {0} meses": "Enables payoff in {0} months",
+  "Corte insuficiente para quitar os juros mensais": "Cut too small to cover monthly interest",
+  "Sem mediana abaixo do gasto atual — simulando -15%": "No median below current spend — simulating -15%"
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }

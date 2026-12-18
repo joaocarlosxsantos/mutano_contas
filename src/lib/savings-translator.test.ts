@@ -165,4 +165,44 @@ describe("translateSavingsImpact", () => {
       debtImpact: null,
     });
   });
+
+  it("não inventa economia de juros quando before ou after é impossible, e sinaliza enablesPayoff", () => {
+    const impossibleDebt: TranslatableDebt[] = [
+      {
+        id: "d-imp",
+        name: "Cheque Especial",
+        balanceCents: 1000000, // R$ 10.000
+        monthlyRateBps: 1000, // 10% a.m. = R$ 1.000 de juros/mês
+        minimumPaymentCents: 50000, // R$ 500 mínimo (< juros)
+      },
+    ];
+
+    const stillImpossible = translateSavingsImpact({
+      monthlyCutCents: 10000, // R$ 600 total < R$ 1.000 juros
+      baselineMonthlyCapacityCents: 0,
+      goals: [],
+      debts: impossibleDebt,
+    });
+
+    expect(stillImpossible.debtImpact).toEqual({
+      topDebtName: "Cheque Especial",
+      interestSavedCents: 0,
+      monthsBefore: null,
+      monthsAfter: null,
+      monthsSaved: null,
+      afterImpossible: true,
+    });
+
+    const enablesPayoff = translateSavingsImpact({
+      monthlyCutCents: 80000, // R$ 1.300 total > R$ 1.000 juros
+      baselineMonthlyCapacityCents: 0,
+      goals: [],
+      debts: impossibleDebt,
+    });
+
+    expect(enablesPayoff.debtImpact?.interestSavedCents).toBe(0);
+    expect(enablesPayoff.debtImpact?.monthsSaved).toBeNull();
+    expect(enablesPayoff.debtImpact?.enablesPayoff).toBe(true);
+    expect(enablesPayoff.debtImpact?.monthsAfter).toBeGreaterThan(0);
+  });
 });
