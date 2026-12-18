@@ -23,10 +23,12 @@ import { FixedVariableChart } from "@/components/charts/monthly-flow";
 import { endOfCutoffDay } from "@/lib/insight-metrics";
 import { loadSpendingForecast } from "@/server/telegram/spending-forecast";
 import { getFutureCardCommitments } from "@/server/card-installments";
+import { getMerchantInsights } from "@/server/merchant-insights";
 import { DailyBudgetCard } from "../painel/daily-budget-card";
 import { AtypicalSpendingBanner } from "@/components/atypical-spending-banner";
 import { SubscriptionAnnualSummary } from "@/components/subscription-annual-summary";
 import { CardInstallmentsCommitment } from "@/components/card-installments-commitment";
+import { SmallExpensesCard } from "@/components/small-expenses-card";
 import { type Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 
@@ -79,7 +81,16 @@ export default async function InsightsPage({
 
   const hasData = summary.expenseCents > 0 || summary.incomeCents > 0 || prevSummary.expenseCents > 0;
   const now = new Date();
-  const futureCardCommitments = hasData ? await getFutureCardCommitments(userId, { now }) : null;
+  const [futureCardCommitments, merchantInsights] = hasData
+    ? await Promise.all([
+        getFutureCardCommitments(userId, { now }),
+        getMerchantInsights(userId, ref, {
+          endExclusive: currentEnd,
+          previousEndExclusive: previousEnd,
+          totalVariableExpenseCents: summary.variableCents,
+        }),
+      ])
+    : [null, null];
 
   const deltas = categoryDeltas(breakdown, prevBreakdown)
     .filter((d) => d.totalCents > 0 || d.previousCents > 0)
@@ -299,6 +310,7 @@ export default async function InsightsPage({
           ) : null}
 
           {futureCardCommitments ? <CardInstallmentsCommitment data={futureCardCommitments} className="mt-4" /> : null}
+          {merchantInsights ? <SmallExpensesCard data={merchantInsights} className="mt-4" /> : null}
         </>
       )}
     </>
