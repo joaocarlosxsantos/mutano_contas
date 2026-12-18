@@ -18,7 +18,7 @@ it("keeps investment transfers out of the monthly totals and includes posted inv
   expect(statement).toContain('"transactions"."is_transfer" =');
   expect(params).toContain(false);
   expect(params).toContain("POSTED");
-  expect(params.filter((param: unknown) => param === "owner")).toHaveLength(2);
+  expect(params.filter((param: unknown) => param === "owner")).toHaveLength(3); // conta, lançamento e divisões do dono
   expect(statement).not.toContain("<> 'INVESTMENT'");
 });
 

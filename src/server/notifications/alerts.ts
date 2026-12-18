@@ -4,6 +4,7 @@ import { accounts, bills, budgets, categories, goals, transactions } from "@/db/
 import { todayRef } from "@/lib/dates";
 import { loadCardInvoicesAlerts } from "@/server/telegram/alerts";
 import { loadProactiveContext } from "@/server/telegram/proactive-context";
+import { effectiveAmountCents, splitShareJoin, withSplitShare } from "@/server/split-share";
 import { buildAlertEvents, type AlertBillFact } from "./alerts-build";
 import type { NotificationEvent } from "./policy";
 
@@ -26,13 +27,14 @@ export async function loadAlertEvents(userId: string, now: Date): Promise<Notifi
       .from(budgets)
       .leftJoin(categories, and(eq(categories.id, budgets.categoryId), eq(categories.userId, userId)))
       .where(and(eq(budgets.userId, userId), eq(budgets.periodYear, year), eq(budgets.periodMonth, month))),
-    db.select({ categoryId: transactions.categoryId, total: sql<number>`coalesce(sum(${transactions.amountCents}), 0)::int` })
+    withSplitShare(userId, (share) => db.select({ categoryId: transactions.categoryId, total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}), 0)::int` })
       .from(transactions)
       .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
+      .leftJoin(share, splitShareJoin(share))
       .where(and(eq(transactions.userId, userId), eq(transactions.kind, "EXPENSE"), eq(transactions.isTransfer, false),
         eq(transactions.isCardPayment, false), or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")),
         sql`${accounts.type} <> 'INVESTMENT'`, gte(transactions.date, monthStart), lt(transactions.date, tomorrow)))
-      .groupBy(transactions.categoryId),
+      .groupBy(transactions.categoryId)),
     db.select({ id: goals.id, name: goals.name, targetCents: goals.targetCents, savedCents: goals.savedCents, targetDate: goals.targetDate })
       .from(goals).where(and(eq(goals.userId, userId), eq(goals.archived, false))),
     loadCardInvoicesAlerts(userId, civilToday),

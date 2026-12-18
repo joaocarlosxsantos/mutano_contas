@@ -141,6 +141,7 @@ export default async function BudgetPage({
               title={translatePlanning(locale, "Resumo do mês")}
               subtitle={translatePlanning(locale, "Considera só o gasto das categorias que têm limite.")}
             />
+            <p className="muted text-xs">{translatePlanning(locale, "Considera apenas sua parte nas despesas divididas.")}</p>
 
             <div className="mb-2 flex min-w-0 flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
               <Money cents={overview.budgetedSpentCents} size="hero" />

@@ -35,7 +35,7 @@ function warnMigrationPending() {
   }
 }
 
-function isTableMissingError(err: unknown): boolean {
+export function isTableMissingError(err: unknown): boolean {
   if (!err || typeof err !== "object") return false;
   const e = err as Record<string, unknown>;
   if (e.code === "42P01") return true;

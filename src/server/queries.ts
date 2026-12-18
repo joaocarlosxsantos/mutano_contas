@@ -32,6 +32,7 @@ import { transactionDateOrder, transactionsInInvoice } from "./transaction-dates
 import { getCivilToday, invoiceCycle } from "@/lib/invoices";
 import { endOfCutoffDay, isAtypicalCategorySpending } from "@/lib/insight-metrics";
 import { todayRef } from "@/lib/dates";
+import { effectiveAmountCents, splitShareJoin, withSplitShare } from "./split-share";
 
 /**
  * O usuário da sessão.
@@ -142,14 +143,15 @@ export async function getMonthSummary(
   const { start, end } = monthRange(ref);
   const cash = opts?.cardMode === "cash";
 
-  const rows = await (opts?.connection ?? db)
+  const rows = await withSplitShare(userId, (share) => (opts?.connection ?? db)
     .select({
       kind: txTable.kind,
       nature: txTable.nature,
-      total: sql<number>`coalesce(sum(${txTable.amountCents}), 0)::int`,
+      total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}), 0)::int`,
     })
     .from(txTable)
     .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
+    .leftJoin(share, splitShareJoin(share))
     .where(
       and(
         eq(txTable.userId, userId),
@@ -161,7 +163,7 @@ export async function getMonthSummary(
         cash ? sql`true` : eq(txTable.isCardPayment, false),
       ),
     )
-    .groupBy(txTable.kind, txTable.nature);
+    .groupBy(txTable.kind, txTable.nature));
 
   let incomeCents = 0;
   let expenseCents = 0;
@@ -294,17 +296,18 @@ export async function getCategoryBreakdown(
   const { start, end } = monthRange(ref);
   const cash = opts?.cardMode === "cash";
 
-  const rows = await (opts?.connection ?? db)
+  const rows = await withSplitShare(userId, (share) => (opts?.connection ?? db)
     .select({
       id: txTable.categoryId,
       name: categoriesTable.name,
       color: categoriesTable.color,
       nature: categoriesTable.nature,
-      total: sql<number>`coalesce(sum(${txTable.amountCents}), 0)::int`,
+      total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}), 0)::int`,
     })
     .from(txTable)
     .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
     .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
+    .leftJoin(share, splitShareJoin(share))
     .where(
       and(
         eq(txTable.userId, userId),
@@ -317,7 +320,7 @@ export async function getCategoryBreakdown(
         cash ? sql`true` : eq(txTable.isCardPayment, false),
       ),
     )
-    .groupBy(txTable.categoryId, categoriesTable.name, categoriesTable.color, categoriesTable.nature);
+    .groupBy(txTable.categoryId, categoriesTable.name, categoriesTable.color, categoriesTable.nature));
 
   return rows
     .map((r) => ({
@@ -342,18 +345,19 @@ export async function getCategoryBreakdownRange(
   const cash = opts?.cardMode === "cash";
   const monthExpr = sql<string>`to_char(${txTable.date} AT TIME ZONE 'UTC', 'YYYY-MM')`;
 
-  const rows = await (opts?.connection ?? db)
+  const rows = await withSplitShare(userId, (share) => (opts?.connection ?? db)
     .select({
       month: monthExpr,
       id: txTable.categoryId,
       name: categoriesTable.name,
       color: categoriesTable.color,
       nature: categoriesTable.nature,
-      total: sql<number>`coalesce(sum(${txTable.amountCents}), 0)::int`,
+      total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}), 0)::int`,
     })
     .from(txTable)
     .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
     .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
+    .leftJoin(share, splitShareJoin(share))
     .where(
       and(
         eq(txTable.userId, userId),
@@ -366,7 +370,7 @@ export async function getCategoryBreakdownRange(
         cash ? sql`true` : eq(txTable.isCardPayment, false),
       ),
     )
-    .groupBy(monthExpr, txTable.categoryId, categoriesTable.name, categoriesTable.color, categoriesTable.nature);
+    .groupBy(monthExpr, txTable.categoryId, categoriesTable.name, categoriesTable.color, categoriesTable.nature));
 
   const byMonth = new Map<string, CategorySlice[]>();
   for (const r of rows) {
