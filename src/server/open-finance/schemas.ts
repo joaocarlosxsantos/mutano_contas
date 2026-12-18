@@ -68,10 +68,6 @@ export const removeOpenFinanceConnectionSchema = z.object({
   deleteImported: z.boolean(),
 }).strict();
 
-export const refreshOpenFinanceAccountBalanceSchema = z.object({
-  accountId: localEntityIdSchema,
-}).strict();
-
 export const importPluggyLoansSchema = z.array(z.object({
   name: z.string().trim().min(2).max(100).refine(value => !/[\u0000-\u001f\u007f]/.test(value)),
   creditor: z.string().trim().max(100).refine(value => !/[\u0000-\u001f\u007f]/.test(value)).nullable().optional(),

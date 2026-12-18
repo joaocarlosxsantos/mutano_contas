@@ -13,11 +13,9 @@ const mocks = vi.hoisted(() => ({
   insertedDebts: [] as Array<Record<string, unknown>>,
   revalidatePath: vi.fn(),
   resolvePluggyApiKey: vi.fn(),
-  getPluggyAccountBalance: vi.fn(),
   getPluggyLoans: vi.fn(),
   getPluggyItem: vi.fn(),
   getPluggyItemResources: vi.fn(),
-  checkRateLimit: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -40,10 +38,6 @@ vi.mock("@/lib/i18n/server", () => ({
   getLocale: vi.fn().mockResolvedValue("pt-BR"),
 }));
 
-vi.mock("@/lib/rate-limit", () => ({
-  checkRateLimit: mocks.checkRateLimit,
-}));
-
 vi.mock("@/server/open-finance/crypto", () => ({
   decryptSecret: (val: string) => val.replace(/^enc:/, ""),
   encryptSecret: (val: string) => `enc:${val}`,
@@ -60,7 +54,6 @@ vi.mock("@/server/open-finance/client", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/server/open-finance/client")>();
   return {
     ...actual,
-    getPluggyAccountBalance: mocks.getPluggyAccountBalance,
     getPluggyLoans: mocks.getPluggyLoans,
     getPluggyItem: mocks.getPluggyItem,
     getPluggyItemResources: mocks.getPluggyItemResources,
@@ -104,15 +97,11 @@ vi.mock("@/db", () => ({
   },
 }));
 
-import { PluggyHttpError } from "@/server/open-finance/client";
 import {
   getOpenFinanceSetup,
   importPluggyLoans,
   listPluggyLoansForImport,
-  refreshOpenFinanceAccountBalance,
 } from "./open-finance";
-
-const VALID_ACCOUNT_ID = "acc12345678901234567890123";
 
 beforeEach(() => {
   mocks.userId = "user-owner-1";
@@ -124,88 +113,11 @@ beforeEach(() => {
   mocks.updatedAccounts = [];
   mocks.updatedConnections = [];
   mocks.insertedDebts = [];
-  mocks.checkRateLimit.mockReturnValue({ allowed: true });
   mocks.resolvePluggyApiKey.mockResolvedValue("api-key-1");
 });
 
 afterEach(() => {
   vi.clearAllMocks();
-});
-
-describe("refreshOpenFinanceAccountBalance", () => {
-  it("atualiza bankBalanceCents e bankBalanceAt para conta corrente integrada", async () => {
-    mocks.dbAccounts = [{
-      id: VALID_ACCOUNT_ID,
-      type: "CHECKING",
-      financeMode: "integracao",
-      externalAccountId: "ext-acc-1",
-      externalConnectionId: "conn-1",
-    }];
-    mocks.getPluggyAccountBalance.mockResolvedValue({
-      balance: 2540.75,
-      currencyCode: "BRL",
-      updateDateTime: "2026-12-16T15:00:00.000Z",
-    });
-
-    const res = await refreshOpenFinanceAccountBalance({ accountId: VALID_ACCOUNT_ID });
-    expect(res).toMatchObject({ ok: true, bankBalanceCents: 254075 });
-    expect(mocks.updatedAccounts).toHaveLength(1);
-    expect(mocks.updatedAccounts[0]).toMatchObject({ bankBalanceCents: 254075 });
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/contas");
-    expect(mocks.revalidatePath).toHaveBeenCalledWith("/painel");
-  });
-
-  it("bloqueia cartão de crédito, investimentos, conta manual ou conta de outro usuário", async () => {
-    mocks.dbAccounts = [];
-    expect(await refreshOpenFinanceAccountBalance({ accountId: VALID_ACCOUNT_ID })).toMatchObject({ error: expect.any(String) });
-
-    mocks.dbAccounts = [{ id: VALID_ACCOUNT_ID, type: "CREDIT_CARD", financeMode: "integracao", externalAccountId: "ext-1" }];
-    expect(await refreshOpenFinanceAccountBalance({ accountId: VALID_ACCOUNT_ID })).toMatchObject({ error: expect.stringContaining("contas bancárias") });
-
-    mocks.dbAccounts = [{ id: VALID_ACCOUNT_ID, type: "INVESTMENT", financeMode: "integracao", externalAccountId: "investments:conn-1" }];
-    expect(await refreshOpenFinanceAccountBalance({ accountId: VALID_ACCOUNT_ID })).toMatchObject({ error: expect.stringContaining("contas bancárias") });
-    expect(mocks.getPluggyAccountBalance).not.toHaveBeenCalled();
-  });
-
-  it("aplica cooldown de 60s e rejeita moeda diferente de BRL", async () => {
-    mocks.dbAccounts = [{ id: VALID_ACCOUNT_ID, type: "SAVINGS", financeMode: "integracao", externalAccountId: "ext-1" }];
-    mocks.checkRateLimit.mockReturnValueOnce({ allowed: false });
-    const limited = await refreshOpenFinanceAccountBalance({ accountId: VALID_ACCOUNT_ID });
-    expect(limited).toMatchObject({ error: expect.stringContaining("1 minuto") });
-
-    mocks.checkRateLimit.mockReturnValueOnce({ allowed: true });
-    mocks.getPluggyAccountBalance.mockResolvedValueOnce({
-      balance: 100,
-      currencyCode: "USD",
-      updateDateTime: "2026-12-16T15:00:00.000Z",
-    });
-    const usd = await refreshOpenFinanceAccountBalance({ accountId: VALID_ACCOUNT_ID });
-    expect(usd).toMatchObject({ error: expect.stringContaining("BRL") });
-    expect(mocks.updatedAccounts).toHaveLength(0);
-  });
-
-  it("não marca conexão com erro em falhas temporárias, mas marca em BALANCE_CONSENT_ERROR", async () => {
-    mocks.dbAccounts = [{
-      id: VALID_ACCOUNT_ID,
-      type: "CHECKING",
-      financeMode: "integracao",
-      externalAccountId: "ext-1",
-      externalConnectionId: "conn-1",
-    }];
-
-    mocks.getPluggyAccountBalance.mockRejectedValueOnce(
-      new PluggyHttpError(503, "BALANCE_INSTITUTION_RATE_LIMITED", "rate limit", "/accounts/:id/balance"),
-    );
-    await refreshOpenFinanceAccountBalance({ accountId: VALID_ACCOUNT_ID });
-    expect(mocks.updatedConnections).toHaveLength(0);
-
-    mocks.getPluggyAccountBalance.mockRejectedValueOnce(
-      new PluggyHttpError(403, "BALANCE_CONSENT_ERROR", "no consent", "/accounts/:id/balance"),
-    );
-    const consentErr = await refreshOpenFinanceAccountBalance({ accountId: VALID_ACCOUNT_ID });
-    expect(consentErr).toMatchObject({ error: expect.stringContaining("Reconecte") });
-    expect(mocks.updatedConnections).toEqual([{ status: "LOGIN_ERROR", lastErrorCode: "BALANCE_CONSENT_ERROR" }]);
-  });
 });
 
 describe("listPluggyLoansForImport e importPluggyLoans", () => {

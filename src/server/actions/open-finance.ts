@@ -8,10 +8,10 @@ import { db } from "@/db";
 import { accounts, debts, openFinanceConnections, openFinanceCredentials, openFinanceDeleted, openFinanceInvoices, transactions, users } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { getProfileRestriction } from "@/server/usage-profile";
-import { amountToCents, connectPluggyItemSchema, deleteAllOpenFinanceSchema, deletePluggyTransactionSchema, importPluggyLoansSchema, isCompatiblePluggyAccount, linkOpenFinanceAccountSchema, openFinanceConnectionIdSchema, refreshOpenFinanceAccountBalanceSchema, removeOpenFinanceConnectionSchema, removeOpenFinanceCredentialsSchema, saveOpenFinanceCredentialsSchema, saveOpenFinanceSetupSchema } from "@/server/open-finance/schemas";
+import { connectPluggyItemSchema, deleteAllOpenFinanceSchema, deletePluggyTransactionSchema, importPluggyLoansSchema, isCompatiblePluggyAccount, linkOpenFinanceAccountSchema, openFinanceConnectionIdSchema, removeOpenFinanceConnectionSchema, removeOpenFinanceCredentialsSchema, saveOpenFinanceCredentialsSchema, saveOpenFinanceSetupSchema } from "@/server/open-finance/schemas";
 import { canDeletePluggyTransaction, planConnectionDataDeletion } from "@/server/open-finance/deletion-policy";
 import { decryptSecret, encryptSecret, secretFingerprint } from "@/server/open-finance/crypto";
-import { authenticatePluggy, createPluggyConnectToken, getPluggyAccountBalance, getPluggyAccounts, getPluggyItem, getPluggyItemResources, getPluggyLoans, investmentRemoteId, PluggyHttpError, pluggyErrorForUser } from "@/server/open-finance/client";
+import { authenticatePluggy, createPluggyConnectToken, getPluggyAccounts, getPluggyItem, getPluggyItemResources, getPluggyLoans, investmentRemoteId, PluggyHttpError, pluggyErrorForUser } from "@/server/open-finance/client";
 import { mapPluggyLoansToDebtCandidates, normalizeDebtName } from "@/server/open-finance/loans";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { resolvePluggyApiKey, safeError, syncOpenFinanceForUser } from "@/server/open-finance/sync";
@@ -620,84 +620,6 @@ export async function syncOpenFinance(input: unknown, mode: "manual" | "auto" = 
       ...account, ...(account.error ? { error: translateServer(locale, account.error) } : {}),
     })) } : {}),
   };
-}
-
-export async function refreshOpenFinanceAccountBalance(input: unknown) {
-  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
-  const restriction = await getProfileRestriction(userId, "integration");
-  if (restriction) return { error: translateServer(locale, restriction) };
-
-  const parsed = refreshOpenFinanceAccountBalanceSchema.safeParse(input);
-  if (!parsed.success) return { error: translateServer(locale, "Conta inválida.") };
-  const { accountId } = parsed.data;
-
-  const [account] = await db
-    .select({
-      id: accounts.id,
-      type: accounts.type,
-      financeMode: accounts.financeMode,
-      externalAccountId: accounts.externalAccountId,
-      externalConnectionId: accounts.externalConnectionId,
-    })
-    .from(accounts)
-    .where(and(eq(accounts.id, accountId), eq(accounts.userId, userId)))
-    .limit(1);
-
-  if (!account) return { error: translateServer(locale, "Conta não encontrada.") };
-  if (
-    account.financeMode !== "integracao"
-    || !account.externalAccountId
-    || account.externalAccountId.startsWith("investments:")
-    || account.type === "CREDIT_CARD"
-  ) {
-    return { error: translateServer(locale, "Saldo em tempo real disponível apenas para contas bancárias integradas.") };
-  }
-
-  if (!checkRateLimit(`of-rt-balance:${userId}:${accountId}`, 1, Date.now(), 60_000).allowed) {
-    return { error: translateServer(locale, "Aguarde 1 minuto antes de atualizar este saldo novamente.") };
-  }
-
-  try {
-    const apiKey = await resolvePluggyApiKey(userId);
-    const live = await getPluggyAccountBalance(apiKey, account.externalAccountId);
-    if (live.currencyCode !== "BRL") {
-      return { error: translateServer(locale, "Moeda da conta diferente de BRL; saldo não atualizado.") };
-    }
-    const bankBalanceCents = amountToCents(live.balance);
-    if (bankBalanceCents === null) {
-      return { error: translateServer(locale, "Saldo retornado pela Pluggy é inválido.") };
-    }
-    const updatedAt = new Date(live.updateDateTime);
-    if (Number.isNaN(updatedAt.getTime())) {
-      return { error: translateServer(locale, "Data de atualização do saldo inválida.") };
-    }
-
-    await db
-      .update(accounts)
-      .set({ bankBalanceCents, bankBalanceAt: updatedAt })
-      .where(and(eq(accounts.id, account.id), eq(accounts.userId, userId)));
-
-    revalidatePath("/contas");
-    revalidatePath("/painel");
-    revalidatePath("/configuracoes/integracao");
-    return { ok: true, bankBalanceCents, bankBalanceAt: updatedAt.toISOString() };
-  } catch (error) {
-    if (error instanceof PluggyHttpError && error.code === "BALANCE_CONSENT_ERROR") {
-      if (account.externalConnectionId) {
-        try {
-          await db
-            .update(openFinanceConnections)
-            .set({ status: "LOGIN_ERROR", lastErrorCode: "BALANCE_CONSENT_ERROR" })
-            .where(and(eq(openFinanceConnections.id, account.externalConnectionId), eq(openFinanceConnections.userId, userId)));
-        } catch {
-          // Não mascara o erro principal ao usuário.
-        }
-      }
-      return { error: translateServer(locale, pluggyErrorForUser(error)) };
-    }
-    return { error: translateServer(locale, safeError(error)) };
-  }
 }
 
 export async function listPluggyLoansForImport() {

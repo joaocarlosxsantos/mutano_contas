@@ -661,9 +661,7 @@ export const ptBR = {
   "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.": "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.",
   "Saúde & Reserva": "Saúde & Reserva",
   "Orçamento & 50/30/20": "Orçamento & 50/30/20",
-  "Análises & Dívidas": "Análises & Dívidas",
-  "Atualizar saldo": "Atualizar saldo",
-  "Saldo atualizado agora": "Saldo atualizado agora"
+  "Análises & Dívidas": "Análises & Dívidas"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -1327,9 +1325,7 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.": "Emergency reserve, budget, 50/30/20 split, and net worth indicators.",
   "Saúde & Reserva": "Health & Reserve",
   "Orçamento & 50/30/20": "Budget & 50/30/20",
-  "Análises & Dívidas": "Analytics & Debt",
-  "Atualizar saldo": "Refresh balance",
-  "Saldo atualizado agora": "Balance updated just now"
+  "Análises & Dívidas": "Analytics & Debt"
 };
 
 export type ActivityKey = keyof typeof ptBR;
