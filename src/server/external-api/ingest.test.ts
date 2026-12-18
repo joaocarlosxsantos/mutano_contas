@@ -339,6 +339,79 @@ describe("ingestExternalTransaction", () => {
       }),
     ).rejects.toBeInstanceOf(IngestValidationError);
   });
+
+  it("ingere compra de produção Latam Pass Visa Gold no Cartão Itaú e bloqueia cardName === merchant", async () => {
+    const prodAccounts = [
+      {
+        id: "acc_itau_checking",
+        name: "Itaú",
+        type: "CHECKING",
+        institution: "Itaú",
+        closingDay: null,
+        dueDay: null,
+      },
+      {
+        id: "acc_itau_card",
+        name: "Cartão Itaú",
+        type: "CREDIT_CARD",
+        institution: "Itaú",
+        closingDay: 10,
+        dueDay: 17,
+      },
+    ];
+
+    mocks.select.mockImplementation(() => {
+      let table: unknown;
+      const query = {
+        from: (t: unknown) => {
+          table = t;
+          return query;
+        },
+        where: () => query,
+        then: (resolve: (rows: unknown[]) => unknown) => {
+          if (table === accounts) return Promise.resolve(prodAccounts).then(resolve);
+          if (table === categories) return Promise.resolve(userCategories).then(resolve);
+          if (table === categoryRules) return Promise.resolve([]).then(resolve);
+          if (table === transactions) return Promise.resolve([]).then(resolve);
+          return Promise.resolve([]).then(resolve);
+        },
+      };
+      return query;
+    });
+
+    const prodRes = await ingestExternalTransaction("user_1", {
+      amount: "171,20",
+      merchant: "ZIG* Layback Bar Do L",
+      cardName: "Latam Pass Visa Gold",
+      date: "2026-12-17",
+    });
+
+    expect(prodRes).toEqual({
+      ok: true,
+      ignored: false,
+      duplicate: false,
+      transactionId: "tx_1",
+      accountId: "acc_itau_card",
+      accountName: "Cartão Itaú",
+      matchedBy: "tokens",
+      amountCents: 17120,
+      categoryId: null,
+      isTransfer: false,
+    });
+
+    const storeBugRes = await ingestExternalTransaction("user_1", {
+      amount: "50,00",
+      merchant: "Visa Store",
+      cardName: "Visa Store",
+      date: "2026-12-17",
+    });
+
+    expect(storeBugRes).toEqual({
+      ok: true,
+      ignored: true,
+      reason: "unmatched_card",
+    });
+  });
 });
 
 describe("selectIngestAccount", () => {
@@ -496,6 +569,18 @@ describe("selectIngestAccount", () => {
       ignoredReason: "unmatched_card",
     });
     expect(selectIngestAccount(nonCardAccounts, { cardName: "Bradescard" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(nonCardAccounts, { cardName: "Latam Pass Visa Gold" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(nonCardAccounts, { cardName: "Azul Visa Infinite" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(nonCardAccounts, { cardName: "Credicard" })).toEqual({
+      ignoredReason: "unmatched_card",
+    });
+    expect(selectIngestAccount(nonCardAccounts, { cardName: "Aeternum" })).toEqual({
       ignoredReason: "unmatched_card",
     });
   });
@@ -665,5 +750,232 @@ describe("selectIngestAccount", () => {
       account: mixedAccounts[4],
       matchedBy: "exact",
     });
+  });
+
+  it("reproduz e corrige o caso de produção Latam Pass Visa Gold (Itaú + CHECKING e multi-cartão)", async () => {
+    const prodAccounts = [
+      {
+        id: "acc_itau_checking",
+        name: "Itaú",
+        type: "CHECKING",
+        institution: "Itaú",
+        closingDay: null,
+        dueDay: null,
+      },
+      {
+        id: "acc_itau_card",
+        name: "Cartão Itaú",
+        type: "CREDIT_CARD",
+        institution: "Itaú",
+        closingDay: 10,
+        dueDay: 17,
+      },
+    ];
+
+    expect(
+      selectIngestAccount(prodAccounts, {
+        cardName: "Latam Pass Visa Gold",
+        merchant: "ZIG* Layback Bar Do L",
+      }),
+    ).toEqual({
+      account: prodAccounts[1],
+      matchedBy: "tokens",
+    });
+
+    const multiCardAccounts = [
+      ...prodAccounts,
+      {
+        id: "acc_nubank_card",
+        name: "Nubank",
+        type: "CREDIT_CARD",
+        institution: "Nubank",
+        closingDay: 5,
+        dueDay: 12,
+      },
+    ];
+
+    expect(
+      selectIngestAccount(multiCardAccounts, {
+        cardName: "Latam Pass Visa Gold",
+        merchant: "ZIG* Layback Bar Do L",
+      }),
+    ).toEqual({
+      account: prodAccounts[1],
+      matchedBy: "tokens",
+    });
+  });
+
+  it("reconhece novos aliases co-branded exclusivamente para CREDIT_CARD", () => {
+    const bankCards = [
+      {
+        id: "acc_itau",
+        name: "Cartão Itaú",
+        type: "CREDIT_CARD",
+        institution: "Itaú",
+        closingDay: 10,
+        dueDay: 17,
+      },
+      {
+        id: "acc_nubank",
+        name: "Nubank",
+        type: "CREDIT_CARD",
+        institution: "Nubank",
+        closingDay: 5,
+        dueDay: 12,
+      },
+      {
+        id: "acc_bb",
+        name: "Banco do Brasil",
+        type: "CREDIT_CARD",
+        institution: "Banco do Brasil",
+        closingDay: 8,
+        dueDay: 15,
+      },
+      {
+        id: "acc_c6",
+        name: "C6 Bank",
+        type: "CREDIT_CARD",
+        institution: "C6",
+        closingDay: 10,
+        dueDay: 17,
+      },
+      {
+        id: "acc_btg",
+        name: "BTG Pactual",
+        type: "CREDIT_CARD",
+        institution: "BTG",
+        closingDay: 12,
+        dueDay: 19,
+      },
+      {
+        id: "acc_bradesco",
+        name: "Bradesco",
+        type: "CREDIT_CARD",
+        institution: "Bradesco",
+        closingDay: 7,
+        dueDay: 14,
+      },
+    ];
+
+    expect(selectIngestAccount(bankCards, { cardName: "Azul Visa Infinite" })).toEqual({
+      account: bankCards[0],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(bankCards, { cardName: "Credicard" })).toEqual({
+      account: bankCards[0],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(bankCards, { cardName: "Magalu" })).toEqual({
+      account: bankCards[0],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(bankCards, { cardName: "Passaí" })).toEqual({
+      account: bankCards[0],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(bankCards, { cardName: "Ultravioleta" })).toEqual({
+      account: bankCards[1],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(bankCards, { cardName: "Ourocard Elo" })).toEqual({
+      account: bankCards[2],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(bankCards, { cardName: "Carbon" })).toEqual({
+      account: bankCards[3],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(bankCards, { cardName: "Ultrablue" })).toEqual({
+      account: bankCards[4],
+      matchedBy: "tokens",
+    });
+    expect(selectIngestAccount(bankCards, { cardName: "Aeternum" })).toEqual({
+      account: bankCards[5],
+      matchedBy: "tokens",
+    });
+  });
+
+  it("aplica fallback seguro de cartão único apenas com bandeira real e todas as travas negativas", () => {
+    const singleItauAccounts = [
+      {
+        id: "acc_itau_checking",
+        name: "Itaú",
+        type: "CHECKING",
+        institution: "Itaú",
+        closingDay: null,
+        dueDay: null,
+      },
+      {
+        id: "acc_itau_9999",
+        name: "Itaú 9999",
+        type: "CREDIT_CARD",
+        institution: "Itaú",
+        closingDay: 10,
+        dueDay: 17,
+      },
+    ];
+
+    expect(
+      selectIngestAccount(singleItauAccounts, {
+        cardName: "Smiles Visa Infinite",
+        merchant: "Padaria Central",
+      }),
+    ).toEqual({
+      account: singleItauAccounts[1],
+      matchedBy: "single_card",
+    });
+    expect(
+      selectIngestAccount(singleItauAccounts, {
+        cardName: "Mastercard Black",
+        merchant: "Restaurante",
+      }),
+    ).toEqual({
+      account: singleItauAccounts[1],
+      matchedBy: "single_card",
+    });
+
+    // 1. Rejeita benefícios/vales mesmo com bandeira
+    for (const benefitCard of [
+      "Flash Mastercard",
+      "Caju Visa",
+      "Swile Mastercard",
+      "VR Refeição",
+      "Alelo Visa",
+      "Pluxee",
+      "Green Card",
+    ]) {
+      expect(
+        selectIngestAccount(singleItauAccounts, { cardName: benefitCard, merchant: "Padaria" }),
+      ).toEqual({ ignoredReason: "unmatched_card" });
+    }
+
+    // 2. Rejeita banco conflitante
+    for (const otherBankCard of [
+      "Nubank Visa",
+      "Bradesco Elo",
+      "Mercado Pago Visa",
+      "Banco do Brasil Visa",
+    ]) {
+      expect(
+        selectIngestAccount(singleItauAccounts, { cardName: otherBankCard, merchant: "Loja" }),
+      ).toEqual({ ignoredReason: "unmatched_card" });
+    }
+
+    // 3. Rejeita last4 conflitante
+    expect(
+      selectIngestAccount(singleItauAccounts, { cardName: "Visa Gold 1234", merchant: "Loja" }),
+    ).toEqual({ ignoredReason: "unmatched_card" });
+
+    // 4. Rejeita nomes de loja sem bandeira real (não aceita gold/black genéricos)
+    for (const storeName of ["ZIG* Layback Bar Do L", "Gold Fitness", "Black Burger"]) {
+      expect(
+        selectIngestAccount(singleItauAccounts, { cardName: storeName, merchant: "Outro" }),
+      ).toEqual({ ignoredReason: "unmatched_card" });
+    }
+
+    // 5. Rejeita cardName === merchant (bug do iOS Atalhos enviando Nome em vez de Cartão)
+    expect(
+      selectIngestAccount(singleItauAccounts, { cardName: "Visa Store", merchant: "Visa Store" }),
+    ).toEqual({ ignoredReason: "unmatched_card" });
   });
 });
