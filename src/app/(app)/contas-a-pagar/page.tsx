@@ -8,7 +8,7 @@ import { requireUserId } from "@/lib/auth";
 import { getBillGroupings, getBillRulesStatus, getBillsForMonth } from "@/server/queries";
 import { getCashFlowTimeline } from "@/server/cash-flow-timeline";
 import { CashFlowTimelineCard } from "@/components/cash-flow-timeline-card";
-import { monthRefFromParam, monthLabel } from "@/lib/dates";
+import { currentMonthRef, monthRefFromParam, monthLabel } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
 import { MonthSwitcher } from "@/components/month-switcher";
 import { Card } from "@/components/ui/card";
@@ -32,13 +32,15 @@ export default async function BillsPage({
   const userId = await requireUserId();
   const sp = await searchParams;
   const ref = monthRefFromParam(sp.m);
+  const currentRef = currentMonthRef();
+  const isCurrentMonth = ref.year === currentRef.year && ref.month === currentRef.month;
   const activeTab: BillsTabType = sp.aba === "compartilhadas" ? "compartilhadas" : "contas";
 
   const [groupings, rulesStatus, bills, cashFlowTimeline] = await Promise.all([
     getBillGroupings(userId),
     getBillRulesStatus(userId, ref),
     getBillsForMonth(userId, ref),
-    getCashFlowTimeline(userId),
+    isCurrentMonth ? getCashFlowTimeline(userId).catch(() => null) : null,
   ]);
 
   const individualCount = bills.filter((b) => b.type === "INDIVIDUAL").length;
