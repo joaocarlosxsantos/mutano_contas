@@ -218,6 +218,13 @@
       "when": 1797525186760,
       "tag": "0030_strange_punisher",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1797602261952,
+      "tag": "0031_broken_lifeguard",
+      "breakpoints": true
     }
   ]
 }

@@ -86,7 +86,7 @@ describe("guarda de schema (USER_OWNED_TABLES)", () => {
       }
     }
 
-    expect(schemaUserOwnedTables.length).toBe(28);
+    expect(schemaUserOwnedTables.length).toBe(29);
     expect(new Set(USER_OWNED_TABLES).size).toBe(USER_OWNED_TABLES.length);
 
     const missingTables = schemaUserOwnedTables.filter(

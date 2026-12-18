@@ -1,10 +1,20 @@
 "use client";
 
-import { ExternalLink, Smartphone } from "lucide-react";
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { ArrowUpRight, ExternalLink, RefreshCw, Smartphone } from "lucide-react";
 import { OnboardingMediaSlot } from "@/components/onboarding/media-slot";
 import { Button } from "@/components/ui/button";
+import { SensitiveMoney } from "@/components/ui/money";
+import { cn } from "@/lib/cn";
+import type { Locale } from "@/lib/i18n/config";
 import { useLocale } from "@/lib/i18n/context";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
+import type {
+  ExternalIngestEventItem,
+  ExternalIngestEventOutcome,
+} from "@/server/external-api/ingest-events";
 
 export const DEFAULT_APPLE_SHORTCUT_URL =
   "https://www.icloud.com/shortcuts/de5242516fbc4511b8c360c9aecd9472";
@@ -22,13 +32,70 @@ export function resolveAppleShortcutUrl(rawUrl: string | undefined): string | nu
   }
 }
 
+const OUTCOME_BADGES: Record<
+  ExternalIngestEventOutcome,
+  { labelKey: string; className: string }
+> = {
+  created: {
+    labelKey: "Gravado",
+    className: "bg-[var(--color-money-in-soft)] text-[var(--text-in)]",
+  },
+  duplicate: {
+    labelKey: "Duplicado",
+    className: "bg-[var(--color-warn-soft)] text-[var(--text-warn)]",
+  },
+  ignored: {
+    labelKey: "Ignorado",
+    className: "bg-[var(--color-warn-soft)] text-[var(--text-warn)]",
+  },
+  invalid_payload: {
+    labelKey: "Payload inválido",
+    className: "bg-[var(--color-money-out-soft)] text-[var(--text-out)]",
+  },
+};
+
+const REASON_MESSAGES: Record<string, string> = {
+  unmatched_card: "Nenhum cartão cadastrado correspondeu ao nome ou últimos 4 dígitos enviados.",
+  ambiguous_card:
+    "Mais de um cartão correspondeu ao envio. Inclua os últimos 4 dígitos no nome do cartão em Contas & Categorias.",
+  account_not_found: "A conta informada não foi encontrada ou está arquivada.",
+  invalid_json: "O corpo enviado pelo atalho não era um JSON válido.",
+  invalid_payload: "Faltaram campos obrigatórios ou o valor enviado é inválido.",
+};
+
+function formatEventTimestamp(iso: string, locale: Locale): string {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso;
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    day: "2-digit",
+    month: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
 export function ApplePayPanel({
   shortcutUrl = process.env.NEXT_PUBLIC_APPLE_SHORTCUT_URL || DEFAULT_APPLE_SHORTCUT_URL,
+  recentEvents = [],
+  historyLoadError = false,
 }: {
   shortcutUrl?: string;
+  recentEvents?: ExternalIngestEventItem[];
+  historyLoadError?: boolean;
 }) {
   const locale = useLocale();
+  const router = useRouter();
+  const [isPending, startTransition] = useTransition();
+  const [hasRefreshed, setHasRefreshed] = useState(false);
   const validShortcutUrl = resolveAppleShortcutUrl(shortcutUrl);
+
+  function handleRefresh() {
+    startTransition(() => {
+      setHasRefreshed(true);
+      router.refresh();
+    });
+  }
 
   return (
     <div className="space-y-4 p-4 pt-0">
@@ -139,6 +206,160 @@ export function ApplePayPanel({
           "Vídeo demonstrativo · Automação Apple Pay no app Atalhos do iPhone (reprodução sob demanda).",
         )}
       />
+
+      <section
+        aria-labelledby="apple-pay-recent-events-title"
+        className="space-y-3 border-t border-[var(--line)] pt-4"
+      >
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="min-w-0">
+            <h3
+              id="apple-pay-recent-events-title"
+              className="text-sm font-semibold text-[var(--text)]"
+            >
+              {translatePlanning(locale, "Últimos envios")}
+            </h3>
+            <p className="text-xs leading-relaxed text-[var(--text-muted)]">
+              {translatePlanning(locale, "Últimas compras recebidas pelo Atalho do iPhone.")}
+            </p>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="min-h-11 shrink-0 md:min-h-9"
+            disabled={isPending}
+            onClick={handleRefresh}
+          >
+            <RefreshCw
+              className={cn("size-3.5 shrink-0", isPending && "animate-spin")}
+              aria-hidden="true"
+            />
+            <span>
+              {isPending
+                ? translatePlanning(locale, "Atualizando...")
+                : translatePlanning(locale, "Atualizar")}
+            </span>
+          </Button>
+        </div>
+
+        <span className="sr-only" aria-live="polite">
+          {isPending
+            ? translatePlanning(locale, "Atualizando histórico...")
+            : hasRefreshed
+              ? translatePlanning(locale, "Histórico atualizado.")
+              : ""}
+        </span>
+
+        {historyLoadError ? (
+          <div
+            role="alert"
+            className="rounded-xl border border-[var(--text-out)]/30 bg-[var(--color-money-out-soft)] p-3.5 text-sm text-[var(--text)]"
+          >
+            <p className="leading-relaxed">
+              {translatePlanning(locale, "Não foi possível carregar os últimos envios agora.")}
+            </p>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="mt-2.5 min-h-11 md:min-h-9"
+              disabled={isPending}
+              onClick={handleRefresh}
+            >
+              {translatePlanning(locale, "Tentar novamente")}
+            </Button>
+          </div>
+        ) : recentEvents.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-[var(--line)] bg-[var(--surface-2)] p-4 text-sm text-[var(--text-muted)]">
+            <p className="font-medium text-[var(--text)]">
+              {translatePlanning(locale, "Nenhum envio registrado ainda.")}
+            </p>
+            <p className="mt-1 text-xs leading-relaxed">
+              {translatePlanning(
+                locale,
+                "Ative a automação no iPhone e faça uma compra com Apple Pay para acompanhar os envios aqui.",
+              )}
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-2.5">
+            {recentEvents.map((event) => {
+              const badge = OUTCOME_BADGES[event.outcome];
+              const reasonKey = event.reason ? REASON_MESSAGES[event.reason] : undefined;
+              return (
+                <li
+                  key={event.id}
+                  className="min-w-0 rounded-xl border border-[var(--line)] bg-[var(--surface)] p-3 text-sm"
+                >
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-wrap items-center gap-2">
+                      <span
+                        className={cn(
+                          "inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium",
+                          badge.className,
+                        )}
+                      >
+                        {translatePlanning(locale, badge.labelKey)}
+                      </span>
+                      <time
+                        dateTime={event.createdAt}
+                        className="text-xs tabular-nums text-[var(--text-muted)]"
+                      >
+                        {formatEventTimestamp(event.createdAt, locale)}
+                      </time>
+                    </div>
+                    {event.amountCents !== null && (
+                      <SensitiveMoney
+                        cents={event.amountCents}
+                        locale={locale}
+                        className="font-semibold tabular-nums text-[var(--text)]"
+                      />
+                    )}
+                  </div>
+
+                  <p className="mt-1.5 min-w-0 break-words font-medium text-[var(--text)]">
+                    {event.merchant ?? translatePlanning(locale, "Estabelecimento não informado")}
+                  </p>
+
+                  {(event.cardName || event.accountName) && (
+                    <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-xs text-[var(--text-muted)]">
+                      {event.cardName && (
+                        <span className="min-w-0 break-words">
+                          {translatePlanning(locale, "Cartão enviado")}: {event.cardName}
+                        </span>
+                      )}
+                      {event.accountName && (
+                        <span className="min-w-0 break-words">
+                          {translatePlanning(locale, "Conta vinculada")}: {event.accountName}
+                        </span>
+                      )}
+                    </div>
+                  )}
+
+                  {reasonKey && (
+                    <p className="mt-1.5 min-w-0 break-words text-xs leading-relaxed text-[var(--text-muted)]">
+                      {translatePlanning(locale, reasonKey)}
+                    </p>
+                  )}
+
+                  {event.transactionId && (
+                    <div className="mt-2">
+                      <Link
+                        href={`/lancamentos#transaction-${event.transactionId}`}
+                        className="inline-flex min-h-11 items-center gap-1 text-xs font-medium text-[var(--acento)] underline-offset-4 hover:underline md:min-h-0"
+                      >
+                        <span>{translatePlanning(locale, "Ver lançamento")}</span>
+                        <ArrowUpRight className="size-3.5 shrink-0" aria-hidden="true" />
+                      </Link>
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
     </div>
   );
 }

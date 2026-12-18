@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(),
   limit: vi.fn(),
   ingest: vi.fn(),
+  recordEvent: vi.fn(),
 }));
 
 vi.mock("@/db", () => ({ db: {} }));
@@ -18,6 +19,9 @@ vi.mock("@/server/rate-limit", () => ({
 vi.mock("@/server/external-api/ingest", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/external-api/ingest")>()),
   ingestExternalTransaction: mocks.ingest,
+}));
+vi.mock("@/server/external-api/ingest-events", () => ({
+  recordExternalIngestEvent: mocks.recordEvent,
 }));
 
 import { IngestValidationError } from "@/server/external-api/ingest";
@@ -52,6 +56,7 @@ describe("POST /api/external/ingest", () => {
     );
 
     expect(res.status).toBe(401);
+    expect(mocks.recordEvent).not.toHaveBeenCalled();
     expect(res.headers.get("cache-control")).toBe("private, no-store, max-age=0");
     expect(res.headers.get("pragma")).toBe("no-cache");
     expect(res.headers.get("x-content-type-options")).toBe("nosniff");
@@ -68,6 +73,7 @@ describe("POST /api/external/ingest", () => {
     );
 
     expect(res.status).toBe(429);
+    expect(mocks.recordEvent).not.toHaveBeenCalled();
     expect(res.headers.get("retry-after")).toBe("30");
     expect(mocks.limit).toHaveBeenCalledWith("ingest:user_1", 60, 60_000);
   });
@@ -197,6 +203,123 @@ describe("POST /api/external/ingest", () => {
     expect(logged).not.toContain(amount);
     expect(logged).not.toContain(last4);
 
+    warnSpy.mockRestore();
+  });
+
+  it("registra os 4 outcomes em recordExternalIngestEvent (created, duplicate, ignored, invalid_payload)", async () => {
+    mocks.ingest.mockResolvedValueOnce({
+      ok: true,
+      ignored: false,
+      duplicate: false,
+      transactionId: "tx_created",
+      accountId: "acc_1",
+      accountName: "Itaú 4321",
+      matchedBy: "last4",
+      amountCents: 4590,
+      categoryId: "cat_1",
+      isTransfer: false,
+    });
+    await POST(
+      new Request("https://app.test/api/external/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ amount: "45,90", merchant: "Uber", cardName: "Itaú 4321" }),
+      }),
+    );
+    expect(mocks.recordEvent).toHaveBeenLastCalledWith({
+      userId: "user_1",
+      outcome: "created",
+      matchedBy: "last4",
+      merchant: "Uber",
+      cardName: "Itaú 4321",
+      amountCents: 4590,
+      accountId: "acc_1",
+      accountName: "Itaú 4321",
+      transactionId: "tx_created",
+    });
+
+    mocks.ingest.mockResolvedValueOnce({
+      ok: true,
+      ignored: false,
+      duplicate: true,
+      transactionId: "tx_dup",
+      accountId: "acc_1",
+      accountName: "Itaú 4321",
+      matchedBy: "exact",
+      amountCents: 4590,
+      categoryId: "cat_1",
+      isTransfer: false,
+    });
+    await POST(
+      new Request("https://app.test/api/external/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ amount: "45,90", merchant: "Uber", cardName: "Itaú 4321" }),
+      }),
+    );
+    expect(mocks.recordEvent).toHaveBeenLastCalledWith({
+      userId: "user_1",
+      outcome: "duplicate",
+      matchedBy: "exact",
+      merchant: "Uber",
+      cardName: "Itaú 4321",
+      amountCents: 4590,
+      accountId: "acc_1",
+      accountName: "Itaú 4321",
+      transactionId: "tx_dup",
+    });
+
+    mocks.ingest.mockResolvedValueOnce({
+      ok: true,
+      ignored: true,
+      reason: "ambiguous_card",
+    });
+    await POST(
+      new Request("https://app.test/api/external/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ amount: "20,00", merchant: "Padaria", cardName: "Itaú" }),
+      }),
+    );
+    expect(mocks.recordEvent).toHaveBeenLastCalledWith({
+      userId: "user_1",
+      outcome: "ignored",
+      reason: "ambiguous_card",
+      merchant: "Padaria",
+      cardName: "Itaú",
+      amountCents: 2000,
+    });
+
+    await POST(
+      new Request("https://app.test/api/external/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: "{bad",
+      }),
+    );
+    expect(mocks.recordEvent).toHaveBeenLastCalledWith({
+      userId: "user_1",
+      outcome: "invalid_payload",
+      reason: "invalid_json",
+    });
+
+    mocks.ingest.mockRejectedValueOnce(new IngestValidationError("Payload inválido."));
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+    await POST(
+      new Request("https://app.test/api/external/ingest", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ amount: "15,00", cardName: "Nubank" }),
+      }),
+    );
+    expect(mocks.recordEvent).toHaveBeenLastCalledWith({
+      userId: "user_1",
+      outcome: "invalid_payload",
+      reason: "invalid_payload",
+      merchant: null,
+      cardName: "Nubank",
+      amountCents: 1500,
+    });
     warnSpy.mockRestore();
   });
 });

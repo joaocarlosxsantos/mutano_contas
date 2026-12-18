@@ -4,7 +4,13 @@ import {
   jsonExternal,
   unauthorizedResponse,
 } from "@/server/external-api/auth";
-import { ingestExternalTransaction, IngestValidationError } from "@/server/external-api/ingest";
+import {
+  ingestExternalTransaction,
+  IngestValidationError,
+  parseIngestAmountToCents,
+} from "@/server/external-api/ingest";
+import { recordExternalIngestEvent } from "@/server/external-api/ingest-events";
+import { MAX_CENTS } from "@/lib/money";
 import { boundedJson } from "@/server/notifications/http";
 import { checkSharedRateLimit } from "@/server/rate-limit";
 
@@ -58,6 +64,48 @@ function extractSafeIngestDiagnosticFlags(payload: unknown): {
   return { hasCardName, hasLast4, cardEqualsMerchant };
 }
 
+function extractSafeEventFields(payload: unknown): {
+  merchant: string | null;
+  cardName: string | null;
+  amountCents: number | null;
+} {
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    return { merchant: null, cardName: null, amountCents: null };
+  }
+
+  const record = payload as Record<string, unknown>;
+  const merchant =
+    typeof record.merchant === "string"
+      ? record.merchant
+      : typeof record.description === "string"
+        ? record.description
+        : null;
+  const cardName =
+    typeof record.cardName === "string"
+      ? record.cardName
+      : typeof record.accountName === "string"
+        ? record.accountName
+        : null;
+
+  let amountCents: number | null = null;
+  if (
+    typeof record.amountCents === "number" &&
+    Number.isSafeInteger(record.amountCents) &&
+    record.amountCents >= 1 &&
+    record.amountCents <= MAX_CENTS
+  ) {
+    amountCents = record.amountCents;
+  } else if (typeof record.amount === "number" || typeof record.amount === "string") {
+    try {
+      amountCents = parseIngestAmountToCents(record.amount);
+    } catch {
+      amountCents = null;
+    }
+  }
+
+  return { merchant, cardName, amountCents };
+}
+
 export async function POST(request: Request) {
   try {
     const auth = await authenticateExternalRequest(request);
@@ -81,11 +129,17 @@ export async function POST(request: Request) {
       if (error instanceof Error && error.message === "body_too_large") {
         return jsonExternal({ error: "payload_too_large" }, 413);
       }
+      await recordExternalIngestEvent({
+        userId: auth.userId,
+        outcome: "invalid_payload",
+        reason: "invalid_json",
+      });
       return jsonExternal({ error: "invalid_json" }, 400);
     }
 
     try {
       const result = await ingestExternalTransaction(auth.userId, payload);
+      const safeFields = extractSafeEventFields(payload);
       if (result.ignored) {
         const flags = extractSafeIngestDiagnosticFlags(payload);
         console.warn(
@@ -96,11 +150,40 @@ export async function POST(request: Request) {
             ...flags,
           }),
         );
+        await recordExternalIngestEvent({
+          userId: auth.userId,
+          outcome: "ignored",
+          reason: result.reason,
+          merchant: safeFields.merchant,
+          cardName: safeFields.cardName,
+          amountCents: safeFields.amountCents,
+        });
+      } else {
+        await recordExternalIngestEvent({
+          userId: auth.userId,
+          outcome: result.duplicate ? "duplicate" : "created",
+          matchedBy: result.matchedBy,
+          merchant: safeFields.merchant,
+          cardName: safeFields.cardName,
+          amountCents: result.amountCents,
+          accountId: result.accountId,
+          accountName: result.accountName,
+          transactionId: result.transactionId ?? null,
+        });
       }
       return jsonExternal(result, 200);
     } catch (error) {
       if (error instanceof IngestValidationError) {
+        const safeFields = extractSafeEventFields(payload);
         console.warn("[external/ingest]", JSON.stringify({ outcome: "invalid_payload" }));
+        await recordExternalIngestEvent({
+          userId: auth.userId,
+          outcome: "invalid_payload",
+          reason: "invalid_payload",
+          merchant: safeFields.merchant,
+          cardName: safeFields.cardName,
+          amountCents: safeFields.amountCents,
+        });
         return jsonExternal({ error: "invalid_payload", message: error.message }, 400);
       }
       throw error;

@@ -8,6 +8,7 @@ import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 import { requireUserId } from "@/lib/auth";
 import { getAccountsWithStats, getCategories, getUser, isTelegramLinked } from "@/server/queries";
 import { getOpenFinanceSetup } from "@/server/actions/open-finance";
+import { getRecentExternalIngestEvents } from "@/server/external-api/ingest-events";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
 import { ProfileForm } from "./profile-form";
@@ -95,10 +96,11 @@ export default async function SettingsPage({
       </div>
     );
   } else if (initialSection === "conexoes") {
-    const [telegramLinked, user, maybeOpenFinanceSetup] = await Promise.all([
+    const [telegramLinked, user, maybeOpenFinanceSetup, ingestHistory] = await Promise.all([
       isTelegramLinked(userId),
       getUser(userId),
       getOpenFinanceSetup().catch(() => null),
+      getRecentExternalIngestEvents(userId, 15),
     ]);
     const canIntegrate = canUseCapability(user.usageProfile, "integration");
     const openFinanceSetup = canIntegrate ? maybeOpenFinanceSetup : null;
@@ -142,7 +144,10 @@ export default async function SettingsPage({
             title={translatePlanning(locale, "Apple Pay (Atalho do iPhone)")}
             subtitle={translatePlanning(locale, "Registre compras do Apple Pay automaticamente sem duplicar com o Open Finance.")}
           />
-          <ApplePayPanel />
+          <ApplePayPanel
+            recentEvents={ingestHistory.events}
+            historyLoadError={ingestHistory.loadError}
+          />
         </Card>
       </div>
     );

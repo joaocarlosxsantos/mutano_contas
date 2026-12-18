@@ -15,11 +15,12 @@ const LOCAL_DB_HOSTS = new Set(["localhost", "127.0.0.1", "financeiro-db"]);
 const TABLE_NAME_PATTERN = /^[a-z_]+$/;
 
 /**
- * Todas as 28 tabelas de src/db/schema.ts que referenciam users.id,
+ * Todas as 29 tabelas de src/db/schema.ts que referenciam users.id,
  * listadas em ordem segura de deleção (filhas antes de pais).
  * @type {readonly string[]}
  */
 export const USER_OWNED_TABLES = Object.freeze([
+  "external_ingest_events",
   "transactions",
   "transaction_splits",
   "telegram_transaction_drafts",

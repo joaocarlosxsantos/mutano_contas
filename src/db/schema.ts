@@ -1102,3 +1102,32 @@ export const siteAccessDaily = pgTable(
 
 export type AdminUser = typeof adminUsers.$inferSelect;
 export type SiteAccessDaily = typeof siteAccessDaily.$inferSelect;
+
+// ---------------------------------------------------------------- histórico de ingestão externa (Apple Pay)
+
+export const externalIngestEvents = pgTable(
+  "external_ingest_events",
+  {
+    id: varchar("id", { length: 32 }).primaryKey().$defaultFn(createId),
+    userId: varchar("user_id", { length: 32 })
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    outcome: varchar("outcome", { length: 24 }).notNull(),
+    reason: varchar("reason", { length: 40 }),
+    matchedBy: varchar("matched_by", { length: 24 }),
+    merchant: varchar("merchant", { length: 120 }),
+    cardName: varchar("card_name", { length: 120 }),
+    amountCents: integer("amount_cents"),
+    accountId: varchar("account_id", { length: 32 }).references(() => accounts.id, {
+      onDelete: "set null",
+    }),
+    accountName: varchar("account_name", { length: 120 }),
+    transactionId: varchar("transaction_id", { length: 32 }).references(() => transactions.id, {
+      onDelete: "set null",
+    }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [index("external_ingest_events_user_created_idx").on(t.userId, t.createdAt)],
+);
+
+export type ExternalIngestEvent = typeof externalIngestEvents.$inferSelect;
