@@ -48,22 +48,15 @@ function safeProviderError(body: unknown, status: number, path: string, apiKey?:
   return { code, message };
 }
 
-async function request(
-  path: string,
-  apiKey?: string,
-  body?: unknown,
-  signal?: AbortSignal,
-  method?: "GET" | "POST" | "PATCH",
-): Promise<unknown> {
-  const resolvedMethod = method ?? (body !== undefined ? "POST" : "GET");
+async function request(path: string, apiKey?: string, body?: unknown, signal?: AbortSignal): Promise<unknown> {
   for (let attempt = 0; attempt < 2; attempt++) {
     signal?.throwIfAborted();
     try {
       const response = await fetch(`${BASE}${path}`, {
-        method: resolvedMethod, redirect: "error", cache: "no-store",
+        method: body ? "POST" : "GET", redirect: "error", cache: "no-store",
         signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(12_000)]) : AbortSignal.timeout(12_000),
         headers: { "content-type": "application/json", ...(apiKey ? { "X-API-KEY": apiKey } : {}) },
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+        ...(body ? { body: JSON.stringify(body) } : {}),
       });
       if (response.ok) return response.json();
       const status = response.status;
@@ -196,31 +189,6 @@ export async function getPluggyItemStatus(apiKey: string, itemId: string, signal
     executionStatus: item.executionStatus,
     ...(item.lastUpdatedAt ? { lastUpdatedAt: item.lastUpdatedAt } : {}),
     ...(item.errorCode ? { errorCode: item.errorCode } : {}),
-  };
-}
-
-const pluggyItemUpdateSchema = z.object({
-  id: z.string().nullable().optional(),
-  status: z.unknown().optional(),
-  executionStatus: z.string().max(80).nullable().optional(),
-  lastUpdatedAt: z.string().nullable().optional(),
-  nextAutoSyncAt: z.string().nullable().optional(),
-  autoSyncDisabled: z.boolean().nullable().optional(),
-}).passthrough();
-
-export async function triggerPluggyItemUpdate(apiKey: string, itemId: string, signal?: AbortSignal) {
-  const parsed = pluggyItemUpdateSchema.parse(
-    await request(`/items/${encodeURIComponent(itemId)}`, apiKey, {}, signal, "PATCH"),
-  );
-  const rawStatus = typeof parsed.status === "string" ? parsed.status.trim() : "";
-  const status = rawStatus ? rawStatus.replace(/[\u0000-\u001f\u007f]/g, " ").slice(0, 80) : "UNKNOWN";
-  return {
-    id: parsed.id ?? null,
-    status,
-    executionStatus: parsed.executionStatus ?? null,
-    lastUpdatedAt: parsed.lastUpdatedAt ?? null,
-    nextAutoSyncAt: parsed.nextAutoSyncAt ?? null,
-    autoSyncDisabled: parsed.autoSyncDisabled ?? null,
   };
 }
 

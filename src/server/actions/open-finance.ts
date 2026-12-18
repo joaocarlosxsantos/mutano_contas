@@ -11,7 +11,7 @@ import { getProfileRestriction } from "@/server/usage-profile";
 import { connectPluggyItemSchema, deleteAllOpenFinanceSchema, deletePluggyTransactionSchema, importPluggyLoansSchema, isCompatiblePluggyAccount, linkOpenFinanceAccountSchema, openFinanceConnectionIdSchema, removeOpenFinanceConnectionSchema, removeOpenFinanceCredentialsSchema, saveOpenFinanceCredentialsSchema, saveOpenFinanceSetupSchema } from "@/server/open-finance/schemas";
 import { canDeletePluggyTransaction, planConnectionDataDeletion } from "@/server/open-finance/deletion-policy";
 import { decryptSecret, encryptSecret, secretFingerprint } from "@/server/open-finance/crypto";
-import { authenticatePluggy, createPluggyConnectToken, getPluggyAccounts, getPluggyItem, getPluggyItemResources, getPluggyLoans, investmentRemoteId, PluggyHttpError, pluggyErrorForUser, triggerPluggyItemUpdate } from "@/server/open-finance/client";
+import { authenticatePluggy, createPluggyConnectToken, getPluggyAccounts, getPluggyItem, getPluggyItemResources, getPluggyLoans, investmentRemoteId, PluggyHttpError, pluggyErrorForUser } from "@/server/open-finance/client";
 import { mapPluggyLoansToDebtCandidates, normalizeDebtName } from "@/server/open-finance/loans";
 import { checkRateLimit } from "@/lib/rate-limit";
 import { resolvePluggyApiKey, safeError, syncOpenFinanceForUser } from "@/server/open-finance/sync";
@@ -620,54 +620,6 @@ export async function syncOpenFinance(input: unknown, mode: "manual" | "auto" = 
       ...account, ...(account.error ? { error: translateServer(locale, account.error) } : {}),
     })) } : {}),
   };
-}
-
-export async function triggerPluggyConnectionRefresh(input: unknown) {
-  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
-  const userId = await requireUserId();
-  const restriction = await getProfileRestriction(userId, "integration");
-  if (restriction) return { error: translateServer(locale, restriction) };
-  const parsed = openFinanceConnectionIdSchema.safeParse(
-    typeof input === "string" ? { connectionId: input } : input,
-  );
-  if (!parsed.success) return { error: translateServer(locale, "Conexão inválida.") };
-  const { connectionId } = parsed.data;
-  try {
-    const [connection] = await db
-      .select({ id: openFinanceConnections.id, itemIdEnvelope: openFinanceConnections.itemIdEnvelope })
-      .from(openFinanceConnections)
-      .where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId)))
-      .limit(1);
-    if (!connection) return { error: translateServer(locale, "Conexão não encontrada.") };
-    if (!checkRateLimit(`of-patch-item:${userId}:${connectionId}`, 1, Date.now(), 60 * 60 * 1000).allowed) {
-      return { error: translateServer(locale, "Aguarde 1 hora antes de solicitar outra atualização na Pluggy.") };
-    }
-    const apiKey = await resolvePluggyApiKey(userId);
-    const itemId = decryptSecret(connection.itemIdEnvelope, userId, "itemId");
-    const item = await triggerPluggyItemUpdate(apiKey, itemId);
-    return {
-      ok: true as const,
-      status: item.status,
-      executionStatus: item.executionStatus ?? null,
-      lastUpdatedAt: item.lastUpdatedAt ?? null,
-      nextAutoSyncAt: item.nextAutoSyncAt ?? null,
-      message: translateServer(
-        locale,
-        "Atualização solicitada na Pluggy (status: {0}). Se houver novos dados, o webhook atualizará o site automaticamente.",
-        item.status,
-      ),
-    };
-  } catch (error) {
-    if (error instanceof PluggyHttpError) {
-      return {
-        error: translateServer(locale, pluggyErrorForUser(error)),
-        httpStatus: error.status,
-        code: error.code,
-        providerMessage: error.providerMessage,
-      };
-    }
-    return { error: translateServer(locale, safeError(error)) };
-  }
 }
 
 export async function listPluggyLoansForImport() {

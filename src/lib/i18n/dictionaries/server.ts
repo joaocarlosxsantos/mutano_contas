@@ -418,9 +418,7 @@ export const ptBR = {
   "Data de atualização do saldo inválida.": "Data de atualização do saldo inválida.",
   "Confira os empréstimos selecionados.": "Confira os empréstimos selecionados.",
   "Selecione uma conta válida para vincular a meta.": "Selecione uma conta válida para vincular a meta.",
-  "User not found": "User not found",
-  "Aguarde 1 hora antes de solicitar outra atualização na Pluggy.": "Aguarde 1 hora antes de solicitar outra atualização na Pluggy.",
-  "Atualização solicitada na Pluggy (status: {0}). Se houver novos dados, o webhook atualizará o site automaticamente.": "Atualização solicitada na Pluggy (status: {0}). Se houver novos dados, o webhook atualizará o site automaticamente."
+  "User not found": "User not found"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -841,9 +839,7 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Data de atualização do saldo inválida.": "Invalid balance update timestamp.",
   "Confira os empréstimos selecionados.": "Check the selected loans.",
   "Selecione uma conta válida para vincular a meta.": "Select a valid account to link the goal.",
-  "User not found": "User not found",
-  "Aguarde 1 hora antes de solicitar outra atualização na Pluggy.": "Wait 1 hour before requesting another Pluggy update.",
-  "Atualização solicitada na Pluggy (status: {0}). Se houver novos dados, o webhook atualizará o site automaticamente.": "Pluggy update requested (status: {0}). If new data is available, the webhook will update the app automatically."
+  "User not found": "User not found"
 };
 
 export function getServerDict(locale: Locale) { return locale === "en" ? en : ptBR; }

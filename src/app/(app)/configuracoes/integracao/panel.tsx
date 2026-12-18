@@ -32,7 +32,6 @@ import {
   removeOpenFinanceConnection,
   removeOpenFinanceCredentials,
   saveOpenFinanceCredentials,
-  triggerPluggyConnectionRefresh,
 } from "@/server/actions/open-finance";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { useUsageProfile } from "@/components/usage-profile";
@@ -45,9 +44,6 @@ type Setup = Awaited<ReturnType<typeof import("@/server/actions/open-finance").g
 type Remote = { id: string; name: string; type: "BANK" | "CREDIT" | "INVESTMENT"; currency: string };
 
 type ActiveSheet = "accounts" | "sync_details" | "manage" | "credentials" | null;
-type RemoteRefreshFeedback =
-  | { ok: true; message: string; status: string; executionStatus: string | null }
-  | { ok: false; error: string; httpStatus?: number; code?: string; providerMessage?: string };
 
 interface PluggyConnectInstance {
   init: () => void;
@@ -80,8 +76,6 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
   const [message, setMessage] = useState("");
   const [pastedItemId, setPastedItemId] = useState("");
   const [busy, setBusy] = useState(false);
-  const [refreshingRemote, setRefreshingRemote] = useState(false);
-  const [remoteRefreshFeedback, setRemoteRefreshFeedback] = useState<RemoteRefreshFeedback | null>(null);
   const [activeSheet, setActiveSheet] = useState<ActiveSheet>(null);
 
   useEffect(() => {
@@ -90,7 +84,6 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
     if (!initial.connections.some((c) => c.id === connectionId)) {
       setConnectionId(initial.connections[0]?.id ?? "");
       setRemote([]);
-      setRemoteRefreshFeedback(null);
     }
   }, [initial, connectionId]);
 
@@ -110,38 +103,6 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
     setActiveSheet(null);
     setMessage(translatePlanning(locale, "Credenciais da Pluggy salvas e validadas com sucesso!"));
     router.refresh();
-  }
-
-  async function handleTriggerPluggyRefresh() {
-    if (!activeConnection?.id || refreshingRemote) return;
-    setRefreshingRemote(true);
-    setRemoteRefreshFeedback(null);
-    try {
-      const res = await triggerPluggyConnectionRefresh({ connectionId: activeConnection.id });
-      if ("ok" in res && res.ok) {
-        setRemoteRefreshFeedback({
-          ok: true,
-          message: res.message,
-          status: res.status,
-          executionStatus: res.executionStatus,
-        });
-      } else {
-        setRemoteRefreshFeedback({
-          ok: false,
-          error: "error" in res && res.error ? res.error : translatePlanning(locale, "Não foi possível solicitar atualização na Pluggy."),
-          ...("httpStatus" in res && typeof res.httpStatus === "number" ? { httpStatus: res.httpStatus } : {}),
-          ...("code" in res && typeof res.code === "string" ? { code: res.code } : {}),
-          ...("providerMessage" in res && typeof res.providerMessage === "string" ? { providerMessage: res.providerMessage } : {}),
-        });
-      }
-    } catch (error) {
-      setRemoteRefreshFeedback({
-        ok: false,
-        error: error instanceof Error ? error.message : translatePlanning(locale, "Não foi possível solicitar atualização na Pluggy."),
-      });
-    } finally {
-      setRefreshingRemote(false);
-    }
   }
 
   function loadPluggySdk(): Promise<PluggyConnectConstructor> {
@@ -521,7 +482,6 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                             setConnectionId(e.target.value);
                             setRemote([]);
                             setRemoteSelection({});
-                            setRemoteRefreshFeedback(null);
                           }}
                           className="h-9 min-h-11 text-xs"
                         >
@@ -554,55 +514,6 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                       <span>{activeConnection.lastErrorMessage}</span>
                     </div>
                   </div>
-                ) : null}
-
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleTriggerPluggyRefresh()}
-                    disabled={refreshingRemote || busy}
-                    className="min-h-11 gap-2 text-xs"
-                  >
-                    <RefreshCw className={`size-3.5 ${refreshingRemote ? "animate-spin" : ""}`} />
-                    {refreshingRemote
-                      ? translatePlanning(locale, "Solicitando...")
-                      : translatePlanning(locale, "Solicitar atualização na Pluggy")}
-                  </Button>
-                </div>
-
-                {remoteRefreshFeedback ? (
-                  remoteRefreshFeedback.ok ? (
-                    <div
-                      role="status"
-                      className="flex items-start gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--in-soft)] p-3 text-xs text-[var(--text-in)]"
-                    >
-                      <CheckCircle2 className="size-4 shrink-0 mt-0.5" />
-                      <div className="min-w-0 space-y-0.5">
-                        <p>{remoteRefreshFeedback.message}</p>
-                      </div>
-                    </div>
-                  ) : (
-                    <div
-                      role="alert"
-                      className="flex items-start gap-2.5 rounded-xl border border-[var(--line-strong)] bg-[var(--out-soft)] p-3 text-xs text-[var(--text-out)]"
-                    >
-                      <AlertTriangle className="size-4 shrink-0 mt-0.5" />
-                      <div className="min-w-0 space-y-1">
-                        <p>{remoteRefreshFeedback.error}</p>
-                        {remoteRefreshFeedback.httpStatus !== undefined || remoteRefreshFeedback.code || remoteRefreshFeedback.providerMessage ? (
-                          <p className="font-mono text-[0.6875rem] opacity-90 break-words">
-                            {[
-                              remoteRefreshFeedback.httpStatus !== undefined ? `HTTP ${remoteRefreshFeedback.httpStatus}` : null,
-                              remoteRefreshFeedback.code ?? null,
-                            ].filter(Boolean).join(" · ")}
-                            {remoteRefreshFeedback.providerMessage ? ` — ${remoteRefreshFeedback.providerMessage}` : ""}
-                          </p>
-                        ) : null}
-                      </div>
-                    </div>
-                  )
                 ) : null}
               </section>
 
