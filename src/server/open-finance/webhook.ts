@@ -323,7 +323,9 @@ export async function handlePluggyWebhook(
   const isErrorEvent = parsed.data.event === ERROR_EVENT;
   if (!isSyncEvent && !isErrorEvent) {
     console.info("[pluggy-webhook]", { status: "ignored", event: parsed.data.event });
-    return Response.json({ ok: true, ignored: true }, { status: 200, headers });
+    return verifiedByCallback
+      ? Response.json({ ok: true }, { status: 202, headers })
+      : Response.json({ ok: true, ignored: true }, { status: 200, headers });
   }
   if (!parsed.data.itemId) {
     console.warn("[pluggy-webhook]", { status: "invalid_request", httpStatus: 400 });
@@ -334,7 +336,9 @@ export async function handlePluggyWebhook(
   const eventKey = webhookEventKey(parsed.data.event, parsed.data.itemId, parsed.data.eventId, rawBody);
   if (alreadyProcessed(eventKey, now)) {
     console.info("[pluggy-webhook]", { status: "duplicate", event: parsed.data.event });
-    return Response.json({ ok: true, duplicate: true }, { status: 200, headers });
+    return verifiedByCallback
+      ? Response.json({ ok: true }, { status: 202, headers })
+      : Response.json({ ok: true, duplicate: true }, { status: 200, headers });
   }
 
   let connection: PluggyWebhookConnection | null;
@@ -353,7 +357,7 @@ export async function handlePluggyWebhook(
         status: "item_unknown",
         mode: "callback_verify",
       });
-      return Response.json({ ok: true, ignored: true }, { status: 200, headers });
+      return Response.json({ ok: true }, { status: 202, headers });
     }
     let owner: { userId: string } | undefined;
     try {
@@ -380,7 +384,7 @@ export async function handlePluggyWebhook(
     const connRate = await checkRateLimit(`pluggy-webhook:conn:${found.id}`, 3, 60_000);
     if (!connRate.allowed) {
       console.info("[pluggy-webhook]", { event: parsed.data.event, status: "rate_limited", scope: "connection" });
-      return Response.json({ ok: true, ignored: true }, { status: 200, headers });
+      return Response.json({ ok: true }, { status: 202, headers });
     }
   }
 
@@ -388,7 +392,12 @@ export async function handlePluggyWebhook(
     if (verifiedByCallback) {
       deps.schedule(async () => {
         try {
-          const result = await syncOpenFinanceForUser(found.userId, found.id, "webhook");
+          const result = await syncOpenFinanceForUser(found.userId, found.id, "webhook", { onlyIfNewer: true });
+          if ("skipped" in result && result.skipped && "reason" in result && result.reason === "up_to_date") {
+            markProcessed(eventKey, Date.now());
+            console.info("[pluggy-webhook]", { event: parsed.data.event, status: "up_to_date", mode: "callback_verify" });
+            return;
+          }
           if (!("skipped" in result && result.skipped)) {
             markProcessed(eventKey, Date.now());
           }

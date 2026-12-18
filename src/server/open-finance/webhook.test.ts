@@ -476,7 +476,7 @@ describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
     }
   });
 
-  it("aplica rate limit por conexão (200 ignored) sem chamar Pluggy", async () => {
+  it("aplica rate limit por conexão (202 { ok: true }) sem chamar Pluggy", async () => {
     mocks.findConnection.mockResolvedValue({ id: "conn-rl", userId: "owner-1" });
     const checkRateLimit = vi.fn()
       .mockResolvedValueOnce({ allowed: true })
@@ -486,14 +486,14 @@ describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
       callbackConfig,
       { ...deps, checkRateLimit },
     );
-    expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, ignored: true });
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
     expect(checkRateLimit).toHaveBeenNthCalledWith(2, "pluggy-webhook:conn:conn-rl", 3, 60_000);
     expect(scheduled).toHaveLength(0);
     expect(mocks.sync).not.toHaveBeenCalled();
   });
 
-  it("itemId desconhecido usa allowEnvelopeScan: false e não faz consulta extra", async () => {
+  it("itemId desconhecido usa allowEnvelopeScan: false e responde 202 { ok: true } sem consulta extra", async () => {
     const info = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
       mocks.findConnection.mockResolvedValue(null);
@@ -503,8 +503,8 @@ describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
         callbackConfig,
         { ...deps, checkRateLimit },
       );
-      expect(res.status).toBe(200);
-      expect(await res.json()).toMatchObject({ ok: true, ignored: true });
+      expect(res.status).toBe(202);
+      expect(await res.json()).toEqual({ ok: true });
       expect(mocks.findConnection).toHaveBeenCalledWith("unknown-item", "owner-1", { allowEnvelopeScan: false });
       expect(mocks.select).not.toHaveBeenCalled();
       expect(info).toHaveBeenCalledWith("[pluggy-webhook]", {
@@ -517,7 +517,7 @@ describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
     }
   });
 
-  it("dependencies.findConnection com allowEnvelopeScan: false não decifra envelopes", async () => {
+  it("dependencies.findConnection com allowEnvelopeScan: false não decifra envelopes e responde 202 { ok: true }", async () => {
     mocks.owner.mockResolvedValueOnce([]);
     const checkRateLimit = vi.fn().mockResolvedValue({ allowed: true });
     const res = await handlePluggyWebhook(
@@ -525,12 +525,13 @@ describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
       callbackConfig,
       { schedule: deps.schedule, checkRateLimit },
     );
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
     expect(mocks.owner).toHaveBeenCalledTimes(1);
     expect(mocks.decrypt).not.toHaveBeenCalled();
   });
 
-  it("item/error em callback-verify agenda verificação real sem chamar markConnectionError", async () => {
+  it("item/error em callback-verify agenda verificação real com onlyIfNewer: true sem chamar markConnectionError", async () => {
     mocks.findConnection.mockResolvedValue({ id: "conn-err", userId: "owner-1" });
     mocks.sync.mockResolvedValue({ error: "login error", status: "ERROR", imported: 0, accounts: [] });
     const checkRateLimit = vi.fn().mockResolvedValue({ allowed: true });
@@ -540,14 +541,42 @@ describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
       { ...deps, checkRateLimit },
     );
     expect(res.status).toBe(202);
-    expect(await res.json()).toMatchObject({ ok: true });
+    expect(await res.json()).toEqual({ ok: true });
     expect(mocks.markError).not.toHaveBeenCalled();
     expect(scheduled).toHaveLength(1);
     await scheduled[0]!();
-    expect(mocks.sync).toHaveBeenCalledWith("owner-1", "conn-err", "webhook");
+    expect(mocks.sync).toHaveBeenCalledWith("owner-1", "conn-err", "webhook", { onlyIfNewer: true });
   });
 
-  it("item/updated com onlyIfNewer: true e up_to_date deduplica sem retry de 5s e sem notificação", async () => {
+  it("item/error em callback-verify com up_to_date deduplica (202 { ok: true }) sem retry nem notificação", async () => {
+    mocks.findConnection.mockResolvedValue({ id: "conn-err-up", userId: "owner-1" });
+    mocks.sync.mockResolvedValue({ skipped: true, status: "UPDATED", reason: "up_to_date", imported: 0, accounts: [] });
+    const wait = vi.fn().mockResolvedValue(undefined);
+    const checkRateLimit = vi.fn().mockResolvedValue({ allowed: true });
+    const body = { event: "item/error", eventId: "cb-err-up-1", itemId: "item-1", error: { code: "LOGIN_ERROR" } };
+    const res = await handlePluggyWebhook(
+      callbackRequest(body),
+      callbackConfig,
+      { ...deps, wait, checkRateLimit },
+    );
+    expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
+    await scheduled[0]!();
+    expect(mocks.sync).toHaveBeenCalledWith("owner-1", "conn-err-up", "webhook", { onlyIfNewer: true });
+    expect(wait).not.toHaveBeenCalled();
+    expect(mocks.dispatch).not.toHaveBeenCalled();
+
+    const dup = await handlePluggyWebhook(
+      callbackRequest(body),
+      callbackConfig,
+      { ...deps, wait, checkRateLimit },
+    );
+    expect(dup.status).toBe(202);
+    expect(await dup.json()).toEqual({ ok: true });
+    expect(scheduled).toHaveLength(1);
+  });
+
+  it("item/updated com onlyIfNewer: true e up_to_date deduplica (202 { ok: true }) sem retry de 5s e sem notificação", async () => {
     mocks.findConnection.mockResolvedValue({ id: "conn-up", userId: "owner-1" });
     mocks.sync.mockResolvedValue({ skipped: true, status: "UPDATED", reason: "up_to_date", imported: 0, accounts: [] });
     const wait = vi.fn().mockResolvedValue(undefined);
@@ -559,6 +588,7 @@ describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
       { ...deps, wait, checkRateLimit },
     );
     expect(res.status).toBe(202);
+    expect(await res.json()).toEqual({ ok: true });
     await scheduled[0]!();
     expect(mocks.sync).toHaveBeenCalledTimes(1);
     expect(mocks.sync).toHaveBeenCalledWith("owner-1", "conn-up", "webhook", { onlyIfNewer: true });
@@ -570,8 +600,9 @@ describe("webhook Pluggy: Zero-Trust Callback-Verify", () => {
       callbackConfig,
       { ...deps, wait, checkRateLimit },
     );
-    expect(dup.status).toBe(200);
-    expect(await dup.json()).toMatchObject({ duplicate: true });
+    expect(dup.status).toBe(202);
+    expect(await dup.json()).toEqual({ ok: true });
+    expect(scheduled).toHaveLength(1);
   });
 
   it("rejeita x-webhook-secret errado ou sem webhookSecret configurado mesmo com allowCallbackVerify", async () => {
