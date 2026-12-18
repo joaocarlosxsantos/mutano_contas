@@ -21,6 +21,7 @@ vi.mock("@/server/queries", () => ({
   getAtypicalSpendingToday: spyAtypical, getDetectedSubscriptions: async () => [],
 }));
 import { emptyFutureCardCommitments } from "@/lib/card-installments";
+import { emptyMerchantInsights } from "@/lib/merchant-insights";
 const spyForecast = vi.hoisted(() => vi.fn(async () => ({})));
 const spyDaily = vi.hoisted(() => vi.fn(async () => ({
   daily: { dailyAllowanceCents: 0, remainingTodayCents: 0, availableForRestOfMonthCents: 0, daysRemainingWithToday: 1, status: "exceeded" },
@@ -28,8 +29,10 @@ const spyDaily = vi.hoisted(() => vi.fn(async () => ({
 })));
 const spyAtypical = vi.hoisted(() => vi.fn(async () => []));
 const spyCardCommitments = vi.hoisted(() => vi.fn(async () => emptyFutureCardCommitments()));
+const spyMerchantInsights = vi.hoisted(() => vi.fn(async () => emptyMerchantInsights()));
 vi.mock("@/server/dashboard-forecast", () => ({ getDashboardForecast: spyForecast }));
 vi.mock("@/server/card-installments", () => ({ getFutureCardCommitments: spyCardCommitments }));
+vi.mock("@/server/merchant-insights", () => ({ getMerchantInsights: spyMerchantInsights }));
 vi.mock("@/server/telegram/spending-forecast", () => ({ loadSpendingForecast: spyDaily }));
 vi.mock("@/components/month-switcher", () => ({ MonthSwitcher: () => null }));
 vi.mock("@/components/recurring-banner", () => ({ RecurringBanner: () => null }));
@@ -65,6 +68,7 @@ beforeEach(() => {
   spyDaily.mockClear();
   spyAtypical.mockClear();
   spyCardCommitments.mockClear();
+  spyMerchantInsights.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 const params = () => ({ searchParams: Promise.resolve({ m: "2026-03" }) });
@@ -98,9 +102,11 @@ describe("cota diária nas páginas", () => {
   it("insights não mostra a cota acima do estado vazio", async () => {
     expect(containsDailyBudget(await InsightsPage(params()))).toBe(false);
     expect(spyCardCommitments).not.toHaveBeenCalled();
+    expect(spyMerchantInsights).not.toHaveBeenCalled();
     data.income = 100000;
     expect(containsDailyBudget(await InsightsPage(params()))).toBe(true);
     expect(spyCardCommitments).toHaveBeenCalledTimes(1);
+    expect(spyMerchantInsights).toHaveBeenCalledTimes(1);
   });
   it("não mostra cota ao consultar mês encerrado", async () => {
     data.income = data.expectedIncome = 100000;

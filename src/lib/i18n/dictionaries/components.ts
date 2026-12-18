@@ -306,7 +306,18 @@ export const ptBR = {
   "Restante": "Restante",
   "Até": "Até",
   "Mostrando os {shown} parcelamentos de maior valor restante (de {total}).": "Mostrando os {shown} parcelamentos de maior valor restante (de {total}).",
-  "Ver lançamentos do cartão": "Ver lançamentos do cartão"
+  "Ver lançamentos do cartão": "Ver lançamentos do cartão",
+  "Pequenos gastos e hábitos frequentes": "Pequenos gastos e hábitos frequentes",
+  "Compras pontuais de até R$ 50 e estabelecimentos repetidos no mês.": "Compras pontuais de até R$ 50 e estabelecimentos repetidos no mês.",
+  "Compras até R$ 50": "Compras até R$ 50",
+  "{count} compra(s)": "{count} compra(s)",
+  "{pct}% do gasto variável": "{pct}% do gasto variável",
+  "{delta} vs. mês anterior": "{delta} vs. mês anterior",
+  "Estabelecimentos mais frequentes": "Estabelecimentos mais frequentes",
+  "Média:": "Média:",
+  "Ver últimos lançamentos": "Ver últimos lançamentos",
+  "Ocultar lançamentos": "Ocultar lançamentos",
+  "Ver no extrato": "Ver no extrato"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -615,7 +626,18 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Restante": "Remaining",
   "Até": "Until",
   "Mostrando os {shown} parcelamentos de maior valor restante (de {total}).": "Showing the {shown} installment plans with the highest remaining balance (of {total}).",
-  "Ver lançamentos do cartão": "View card transactions"
+  "Ver lançamentos do cartão": "View card transactions",
+  "Pequenos gastos e hábitos frequentes": "Small expenses & frequent habits",
+  "Compras pontuais de até R$ 50 e estabelecimentos repetidos no mês.": "One-off purchases up to R$ 50 and repeat merchants this month.",
+  "Compras até R$ 50": "Purchases up to R$ 50",
+  "{count} compra(s)": "{count} purchase(s)",
+  "{pct}% do gasto variável": "{pct}% of variable spending",
+  "{delta} vs. mês anterior": "{delta} vs. last month",
+  "Estabelecimentos mais frequentes": "Most frequent merchants",
+  "Média:": "Avg:",
+  "Ver últimos lançamentos": "View latest transactions",
+  "Ocultar lançamentos": "Hide transactions",
+  "Ver no extrato": "View in statement"
 };
 
 export function getComponentsDict(locale: Locale) { return locale === "en" ? en : ptBR; }
