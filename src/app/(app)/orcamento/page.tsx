@@ -4,7 +4,8 @@ import { getLocale } from "@/lib/i18n/server";
 import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 import Link from "next/link";
 import { requireUserId } from "@/lib/auth";
-import { getBudgetOverview, getUser } from "@/server/queries";
+import { getBudgetOverview, getDebtOverview, getGoals, getUser } from "@/server/queries";
+import { SavingsTranslatorCard } from "@/components/savings-translator-card";
 import { monthRefFromParam, monthLabel } from "@/lib/dates";
 import { formatCents, pct } from "@/lib/money";
 import { PageHeader } from "@/components/page-header";
@@ -31,7 +32,12 @@ export default async function BudgetPage({
   const { m } = await searchParams;
   const ref = monthRefFromParam(m);
 
-  const [user, overview] = await Promise.all([getUser(userId), getBudgetOverview(userId, ref)]);
+  const [user, overview, goals, debtOverview] = await Promise.all([
+    getUser(userId),
+    getBudgetOverview(userId, ref),
+    getGoals(userId),
+    getDebtOverview(userId),
+  ]);
 
   const hasBudgets = overview.rows.some((r) => r.limitCents !== null);
   const estourou = overview.rows.filter((r) => r.status === "estourou");
@@ -39,6 +45,10 @@ export default async function BudgetPage({
   const semLimite = overview.rows.filter((r) => r.status === "sem-limite" && r.spentCents > 0);
 
   const income = user.monthlyIncomeCents || overview.incomeCents;
+  const baselineMonthlyCapacityCents = Math.max(
+    0,
+    income - overview.totalSpentCents || Math.round((user.monthlyIncomeCents * user.savingsTargetPct) / 100),
+  );
   const sobraOrcada = income - overview.totalLimitCents;
   const usoDoOrcamento = overview.totalLimitCents
     ? (overview.budgetedSpentCents / overview.totalLimitCents) * 100
@@ -210,6 +220,32 @@ export default async function BudgetPage({
                 {translatePlanning(locale, "Ver os lançamentos do mês →")} </Link>
             </div>
           </Card>
+
+          <SavingsTranslatorCard
+            categories={overview.rows.map((r) => ({
+              categoryId: r.categoryId,
+              name: r.name,
+              color: r.color,
+              spentCents: r.spentCents,
+              suggestedLimitCents: r.suggestedLimitCents ?? null,
+              nature: r.nature,
+            }))}
+            goals={goals.map((g) => ({
+              id: g.id,
+              name: g.name,
+              savedCents: g.savedCents,
+              targetCents: g.targetCents,
+              kind: g.kind,
+            }))}
+            debts={debtOverview.debts.map((d) => ({
+              id: d.id,
+              name: d.name,
+              balanceCents: d.balanceCents,
+              monthlyRateBps: d.monthlyRateBps,
+              minimumPaymentCents: d.minimumPaymentCents,
+            }))}
+            baselineMonthlyCapacityCents={baselineMonthlyCapacityCents}
+          />
         </div>
       </div>
     </>

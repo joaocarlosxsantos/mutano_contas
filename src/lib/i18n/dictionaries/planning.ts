@@ -1169,7 +1169,28 @@ export const ptBR = {
   "Origem externa (fora das contas)": "Origem externa (fora das contas)",
   "Origem externa": "Origem externa",
   "Alterar origem": "Alterar origem",
-  "Origem:": "Origem:"
+  "Origem:": "Origem:",
+  "E se eu cortar um pouco?": "E se eu cortar um pouco?",
+  "Veja quanto um ajuste mensal em gastos variáveis acelera suas metas e reduz juros.": "Veja quanto um ajuste mensal em gastos variáveis acelera suas metas e reduz juros.",
+  "Categoria variável": "Categoria variável",
+  "Quanto cortar": "Quanto cortar",
+  "-10%": "-10%",
+  "-20%": "-20%",
+  "Mediana": "Mediana",
+  "Corte mensal": "Corte mensal",
+  "Em 1 ano": "Em 1 ano",
+  "Metas": "Metas",
+  "Antecipa em {0} mês": "Antecipa em {0} mês",
+  "Antecipa em {0} meses": "Antecipa em {0} meses",
+  "Atinge em {0} mês": "Atinge em {0} mês",
+  "Atinge em {0} meses": "Atinge em {0} meses",
+  "Meta já atingida no mês": "Meta já atingida no mês",
+  "Economia em juros": "Economia em juros",
+  "Prioridade: {0}": "Prioridade: {0}",
+  "Reduz {0} mês": "Reduz {0} mês",
+  "Reduz {0} meses": "Reduz {0} meses",
+  "Sem redução de prazo no limite simulado": "Sem redução de prazo no limite simulado",
+  "Ajuste pela mediana sugerida": "Ajuste pela mediana sugerida"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -2341,7 +2362,28 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Origem externa (fora das contas)": "External origin (outside accounts)",
   "Origem externa": "External origin",
   "Alterar origem": "Change origin",
-  "Origem:": "Origin:"
+  "Origem:": "Origin:",
+  "E se eu cortar um pouco?": "What if I cut back?",
+  "Veja quanto um ajuste mensal em gastos variáveis acelera suas metas e reduz juros.": "See how much a monthly trim on variable spending speeds up your goals and cuts interest.",
+  "Categoria variável": "Variable category",
+  "Quanto cortar": "How much to cut",
+  "-10%": "-10%",
+  "-20%": "-20%",
+  "Mediana": "Median",
+  "Corte mensal": "Monthly cut",
+  "Em 1 ano": "In 1 year",
+  "Metas": "Goals",
+  "Antecipa em {0} mês": "Moves up by {0} month",
+  "Antecipa em {0} meses": "Moves up by {0} months",
+  "Atinge em {0} mês": "Reaches in {0} month",
+  "Atinge em {0} meses": "Reaches in {0} months",
+  "Meta já atingida no mês": "Goal already reached this month",
+  "Economia em juros": "Interest saved",
+  "Prioridade: {0}": "Priority: {0}",
+  "Reduz {0} mês": "Cuts {0} month",
+  "Reduz {0} meses": "Cuts {0} months",
+  "Sem redução de prazo no limite simulado": "No timeline reduction within simulated cap",
+  "Ajuste pela mediana sugerida": "Adjusted to suggested median"
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }
