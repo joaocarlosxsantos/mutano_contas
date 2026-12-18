@@ -32,7 +32,15 @@ const initial: ActionState = {};
  * só que para metas. Sem regra ainda: um link abre o formulário de criar.
  * Com regra: uma linha compacta com pausar/retomar e excluir.
  */
-export function GoalRecurringControl({ goalId, rule }: { goalId: string; rule: PlainGoalRecurringRule | null }) {
+export function GoalRecurringControl({
+  goalId,
+  rule,
+  linkedAccountMode,
+}: {
+  goalId: string;
+  rule: PlainGoalRecurringRule | null;
+  linkedAccountMode?: string | null;
+}) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [state, formAction] = useActionState(createGoalRecurringRule, initial);
@@ -84,6 +92,14 @@ export function GoalRecurringControl({ goalId, rule }: { goalId: string; rule: P
           </button>
         </div>
       </div>
+    );
+  }
+
+  if (!rule && linkedAccountMode === "integracao") {
+    return (
+      <p className="muted mt-2 text-xs">
+        {translatePlanning(locale, "Saldo sincronizado via Open Finance — aporte recorrente manual indisponível.")}
+      </p>
     );
   }
 

@@ -418,7 +418,13 @@ export const ptBR = {
   "Data de atualização do saldo inválida.": "Data de atualização do saldo inválida.",
   "Confira os empréstimos selecionados.": "Confira os empréstimos selecionados.",
   "Selecione uma conta válida para vincular a meta.": "Selecione uma conta válida para vincular a meta.",
-  "User not found": "User not found"
+  "User not found": "User not found",
+  "Esta meta está vinculada a uma conta Open Finance. O saldo é atualizado automaticamente — desvincule a conta para usar aporte recorrente manual.": "Esta meta está vinculada a uma conta Open Finance. O saldo é atualizado automaticamente — desvincule a conta para usar aporte recorrente manual.",
+  "As metas selecionadas estão vinculadas a contas Open Finance e são atualizadas automaticamente.": "As metas selecionadas estão vinculadas a contas Open Finance e são atualizadas automaticamente.",
+  "Selecione uma conta manual válida como origem da transferência.": "Selecione uma conta manual válida como origem da transferência.",
+  "Metas externas não aceitam transferência entre contas.": "Metas externas não aceitam transferência entre contas.",
+  "A conta de origem deve ser diferente da conta vinculada à meta.": "A conta de origem deve ser diferente da conta vinculada à meta.",
+  "A conta vinculada à meta não aceita transferências manuais.": "A conta vinculada à meta não aceita transferências manuais."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -839,7 +845,13 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Data de atualização do saldo inválida.": "Invalid balance update timestamp.",
   "Confira os empréstimos selecionados.": "Check the selected loans.",
   "Selecione uma conta válida para vincular a meta.": "Select a valid account to link the goal.",
-  "User not found": "User not found"
+  "User not found": "User not found",
+  "Esta meta está vinculada a uma conta Open Finance. O saldo é atualizado automaticamente — desvincule a conta para usar aporte recorrente manual.": "This goal is linked to an Open Finance account. The balance updates automatically — unlink the account to use manual recurring contributions.",
+  "As metas selecionadas estão vinculadas a contas Open Finance e são atualizadas automaticamente.": "The selected goals are linked to Open Finance accounts and update automatically.",
+  "Selecione uma conta manual válida como origem da transferência.": "Select a valid manual account as the transfer source.",
+  "Metas externas não aceitam transferência entre contas.": "External goals do not support transfers between accounts.",
+  "A conta de origem deve ser diferente da conta vinculada à meta.": "The source account must be different from the goal's linked account.",
+  "A conta vinculada à meta não aceita transferências manuais.": "The goal's linked account does not support manual transfers."
 };
 
 export function getServerDict(locale: Locale) { return locale === "en" ? en : ptBR; }

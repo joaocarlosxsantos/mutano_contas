@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { createGoal, updateGoalOrigin, upsertEmergencyGoal } from "./goals";
+import { contributeToGoal, createGoal, updateGoalOrigin, upsertEmergencyGoal } from "./goals";
 
 const { query, revalidatePathMock } = vi.hoisted(() => ({
   query: vi.fn(),
@@ -20,7 +20,9 @@ vi.mock("@/lib/i18n/server", () => ({
 
 vi.mock("@/db", async () => {
   const { drizzle } = await import("drizzle-orm/pg-proxy");
-  return { db: drizzle((...args) => query(...args)) };
+  const db = drizzle((...args) => query(...args));
+  (db as unknown as { transaction: (fn: (tx: unknown) => Promise<unknown>) => Promise<unknown> }).transaction = async (fn) => fn(db);
+  return { db };
 });
 
 function makeGoalForm(extra: Record<string, string> = {}) {
@@ -149,5 +151,159 @@ describe("goals origin server actions", () => {
       error: "Selecione uma conta válida para vincular a meta.",
     });
     expect(revalidatePathMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("contributeToGoal with transfer", () => {
+  beforeEach(() => {
+    query.mockReset();
+    revalidatePathMock.mockReset();
+  });
+
+  function makeContributeForm(extra: Record<string, string> = {}) {
+    const fd = new FormData();
+    fd.set("amount", "200");
+    fd.set("mode", "add");
+    for (const [k, v] of Object.entries(extra)) fd.set(k, v);
+    return fd;
+  }
+
+  it("contributeToGoal com sourceAccountId em meta manual gera transferLegs no add e preserva netWorth", async () => {
+    const insertedTransactions: unknown[][] = [];
+
+    query.mockImplementation(async (statement: string, params: unknown[]) => {
+      if (statement.includes('from "goals"')) {
+        return { rows: [[10000, "acc-dest"]] };
+      }
+      if (statement.includes('from "accounts"') && params.includes("acc-dest")) {
+        return { rows: [["acc-dest", "manual", "INVESTMENT", false]] };
+      }
+      if (statement.includes('from "accounts"') && params.includes("acc-source")) {
+        return { rows: [["acc-source", "manual", "CHECKING", false]] };
+      }
+      if (statement.includes('insert into "transactions"')) {
+        insertedTransactions.push(params);
+      }
+      return { rows: [] };
+    });
+
+    const res = await contributeToGoal("goal-1", makeContributeForm({ sourceAccountId: "acc-source", note: "Aporte" }));
+    expect(res).toEqual({ ok: true });
+    expect(insertedTransactions).toHaveLength(1);
+    const params = insertedTransactions[0]!;
+    expect(params).toContain("acc-source");
+    expect(params).toContain("acc-dest");
+    expect(params).toContain("EXPENSE");
+    expect(params).toContain("INCOME");
+    expect(params).toContain(20000);
+    // Ambas as pernas têm mesmo valor (20000), EXPENSE na origem e INCOME no destino -> netWorth invariante
+    expect(params.filter((p) => p === 20000)).toHaveLength(2);
+    expect(revalidatePathMock).toHaveBeenCalledWith("/contas");
+  });
+
+  it("contributeToGoal com sourceAccountId no withdraw inverte origem/destino e respeita piso 0", async () => {
+    const insertedTransactions: unknown[][] = [];
+
+    query.mockImplementation(async (statement: string, params: unknown[]) => {
+      if (statement.includes('from "goals"')) {
+        return { rows: [[15000, "acc-dest"]] };
+      }
+      if (statement.includes('from "accounts"') && params.includes("acc-dest")) {
+        return { rows: [["acc-dest", "manual", "INVESTMENT", false]] };
+      }
+      if (statement.includes('from "accounts"') && params.includes("acc-source")) {
+        return { rows: [["acc-source", "manual", "CHECKING", false]] };
+      }
+      if (statement.includes('insert into "transactions"')) {
+        insertedTransactions.push(params);
+      }
+      return { rows: [] };
+    });
+
+    const res = await contributeToGoal(
+      "goal-1",
+      makeContributeForm({ amount: "500", mode: "withdraw", sourceAccountId: "acc-source" }),
+    );
+    expect(res).toEqual({ ok: true });
+    expect(insertedTransactions).toHaveLength(1);
+    const params = insertedTransactions[0]!;
+    // Piso em 0: só tinha 15000, então a transferência é de 15000 (não 50000)
+    expect(params.filter((p) => p === 15000)).toHaveLength(2);
+    expect(params).not.toContain(50000);
+  });
+
+  it("contributeToGoal rejeita sourceAccountId igual, integracao, CREDIT_CARD, de outro userId e meta externa", async () => {
+    // 1. Mesmo accountId
+    query.mockImplementation(async (statement: string) => {
+      if (statement.includes('from "goals"')) return { rows: [[10000, "acc-1"]] };
+      if (statement.includes('from "accounts"')) return { rows: [["acc-1", "manual", "CHECKING", false]] };
+      return { rows: [] };
+    });
+    expect(await contributeToGoal("goal-1", makeContributeForm({ sourceAccountId: "acc-1" }))).toEqual({
+      error: "A conta de origem deve ser diferente da conta vinculada à meta.",
+    });
+
+    // 2. Meta externa
+    query.mockImplementation(async (statement: string) => {
+      if (statement.includes('from "goals"')) return { rows: [[10000, null]] };
+      return { rows: [] };
+    });
+    expect(await contributeToGoal("goal-1", makeContributeForm({ sourceAccountId: "acc-source" }))).toEqual({
+      error: "Metas externas não aceitam transferência entre contas.",
+    });
+
+    // 3. Conta vinculada integracao
+    query.mockImplementation(async (statement: string) => {
+      if (statement.includes('from "goals"')) return { rows: [[10000, "acc-of"]] };
+      if (statement.includes('from "accounts"')) return { rows: [["acc-of", "integracao", "CHECKING", false]] };
+      return { rows: [] };
+    });
+    expect(await contributeToGoal("goal-1", makeContributeForm({ sourceAccountId: "acc-source" }))).toEqual({
+      error: "A conta vinculada à meta não aceita transferências manuais.",
+    });
+
+    // 4. Conta de origem CREDIT_CARD
+    query.mockImplementation(async (statement: string, params: unknown[]) => {
+      if (statement.includes('from "goals"')) return { rows: [[10000, "acc-dest"]] };
+      if (statement.includes('from "accounts"') && params.includes("acc-dest")) {
+        return { rows: [["acc-dest", "manual", "INVESTMENT", false]] };
+      }
+      if (statement.includes('from "accounts"') && params.includes("card-1")) {
+        return { rows: [["card-1", "manual", "CREDIT_CARD", false]] };
+      }
+      return { rows: [] };
+    });
+    expect(await contributeToGoal("goal-1", makeContributeForm({ sourceAccountId: "card-1" }))).toEqual({
+      error: "Selecione uma conta manual válida como origem da transferência.",
+    });
+
+    // 5. Conta de origem de outro userId (não encontrada)
+    query.mockImplementation(async (statement: string, params: unknown[]) => {
+      if (statement.includes('from "goals"')) return { rows: [[10000, "acc-dest"]] };
+      if (statement.includes('from "accounts"') && params.includes("acc-dest")) {
+        return { rows: [["acc-dest", "manual", "INVESTMENT", false]] };
+      }
+      if (statement.includes('from "accounts"') && params.includes("foreign-acc")) {
+        return { rows: [] };
+      }
+      return { rows: [] };
+    });
+    expect(await contributeToGoal("goal-1", makeContributeForm({ sourceAccountId: "foreign-acc" }))).toEqual({
+      error: "Selecione uma conta manual válida como origem da transferência.",
+    });
+  });
+
+  it("contributeToGoal mantém meta externa (accountId = null) sem regressão quando sourceAccountId é omitido", async () => {
+    const insertedTransactions: unknown[][] = [];
+    query.mockImplementation(async (statement: string) => {
+      if (statement.includes('from "goals"')) return { rows: [[5000, null]] };
+      if (statement.includes('insert into "transactions"')) insertedTransactions.push([]);
+      return { rows: [] };
+    });
+
+    const res = await contributeToGoal("goal-ext", makeContributeForm({ amount: "100" }));
+    expect(res).toEqual({ ok: true });
+    expect(insertedTransactions).toHaveLength(0);
+    expect(revalidatePathMock).toHaveBeenCalledWith("/metas");
   });
 });

@@ -4,12 +4,14 @@ import type { Locale } from "@/lib/i18n/config";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
+import { createId } from "@/lib/id";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, goalContributions, goals } from "@/db/schema";
+import { accounts, goalContributions, goals, transactions } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { effectiveDelta } from "@/lib/effectiveDelta";
 import { parseMoneyToCents, MAX_CENTS } from "@/lib/money";
+import { transferLegs } from "@/lib/transfers";
 import {
   safeNameSchema,
   safeNotesSchema,
@@ -117,35 +119,108 @@ export async function contributeToGoal(goalId: string, formData: FormData): Prom
     if (cents <= 0) return { error: translateServer(locale, "Informe um valor válido.") };
 
     const delta = String(formData.get("mode") ?? "add") === "withdraw" ? -cents : cents;
+    const sourceAccountId = String(formData.get("sourceAccountId") ?? "").trim() || null;
 
     // Lê o saldo travando a linha (FOR UPDATE): o delta efetivo (piso em 0) é calculado sobre o
     // saldo atual e o mesmo valor vai para o UPDATE e para o histórico, sem corrida entre cliques.
-    const found = await db.transaction(async (tx) => {
+    const outcome = await db.transaction(async (tx) => {
       const [goal] = await tx
-        .select({ savedCents: goals.savedCents })
+        .select({ savedCents: goals.savedCents, accountId: goals.accountId })
         .from(goals)
         .where(and(eq(goals.id, goalId), eq(goals.userId, userId)))
         .for("update")
         .limit(1);
-      if (!goal) return false;
+      if (!goal) return { status: "not_found" as const };
+
+      let linkedAccount:
+        | { id: string; financeMode: string; type: string; archived: boolean }
+        | undefined;
+      if (goal.accountId) {
+        const [acc] = await tx
+          .select({
+            id: accounts.id,
+            financeMode: accounts.financeMode,
+            type: accounts.type,
+            archived: accounts.archived,
+          })
+          .from(accounts)
+          .where(and(eq(accounts.id, goal.accountId), eq(accounts.userId, userId)))
+          .limit(1);
+        linkedAccount = acc;
+      }
+
+      if (sourceAccountId) {
+        if (!goal.accountId) {
+          return {
+            status: "error" as const,
+            error: translateServer(locale, "Metas externas não aceitam transferência entre contas."),
+          };
+        }
+        if (sourceAccountId === goal.accountId) {
+          return {
+            status: "error" as const,
+            error: translateServer(locale, "A conta de origem deve ser diferente da conta vinculada à meta."),
+          };
+        }
+        if (
+          !linkedAccount ||
+          linkedAccount.archived ||
+          linkedAccount.financeMode === "integracao" ||
+          linkedAccount.type === "CREDIT_CARD"
+        ) {
+          return {
+            status: "error" as const,
+            error: translateServer(locale, "A conta vinculada à meta não aceita transferências manuais."),
+          };
+        }
+
+        const [sourceAccount] = await tx
+          .select({
+            id: accounts.id,
+            financeMode: accounts.financeMode,
+            type: accounts.type,
+            archived: accounts.archived,
+          })
+          .from(accounts)
+          .where(and(eq(accounts.id, sourceAccountId), eq(accounts.userId, userId), eq(accounts.archived, false)))
+          .limit(1);
+
+        if (!sourceAccount || sourceAccount.financeMode === "integracao" || sourceAccount.type === "CREDIT_CARD") {
+          return {
+            status: "error" as const,
+            error: translateServer(locale, "Selecione uma conta manual válida como origem da transferência."),
+          };
+        }
+      }
 
       const applied = effectiveDelta(goal.savedCents, delta);
-      if (applied === 0) return true;
-      if (goal.savedCents + applied > MAX_CENTS) return "max" as const;
+      if (applied === 0) return { status: "ok" as const };
+      if (goal.savedCents + applied > MAX_CENTS) return { status: "max" as const };
 
+      const now = new Date();
       await tx
         .update(goals)
-        .set({ savedCents: goal.savedCents + applied, updatedAt: new Date() })
+        .set({ savedCents: goal.savedCents + applied, updatedAt: now })
         .where(and(eq(goals.id, goalId), eq(goals.userId, userId)));
       await tx.insert(goalContributions).values({
         goalId,
         deltaCents: applied,
         note: noteResult.data || null,
       });
-      return true;
+
+      if (sourceAccountId && goal.accountId) {
+        const legs =
+          applied > 0
+            ? transferLegs(sourceAccountId, goal.accountId, applied, now, noteResult.data || null, createId())
+            : transferLegs(goal.accountId, sourceAccountId, Math.abs(applied), now, noteResult.data || null, createId());
+        await tx.insert(transactions).values(legs.map((leg) => ({ ...leg, userId })));
+      }
+
+      return { status: "ok" as const };
     });
-    if (!found) return { error: translateServer(locale, "Meta não encontrada.") };
-    if (found === "max") return { error: translateServer(locale, "Valor muito alto.") };
+    if (outcome.status === "not_found") return { error: translateServer(locale, "Meta não encontrada.") };
+    if (outcome.status === "max") return { error: translateServer(locale, "Valor muito alto.") };
+    if (outcome.status === "error") return { error: outcome.error };
 
     refresh();
     return { ok: true };

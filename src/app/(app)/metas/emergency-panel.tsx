@@ -49,6 +49,11 @@ export function EmergencyPanel({
   const runway = monthsOfRunway(saved, costBase);
   const eta = monthsToTarget(saved, monthlyCapacity, 0, target);
   const done = target > 0 && saved >= target;
+  const linkedAccount = accountId ? accounts.find((a) => a.id === accountId) : undefined;
+  const transferAccounts =
+    linkedAccount?.financeMode === "manual"
+      ? accounts.filter((a) => a.id !== linkedAccount.id && a.financeMode === "manual" && a.type !== "CREDIT_CARD")
+      : [];
 
   return (
     <Card className="min-w-0">
@@ -93,13 +98,30 @@ export function EmergencyPanel({
           <form
             className="mt-5 flex flex-wrap items-end gap-2"
             action={async (formData) => {
-              await contributeToGoal(goalId, formData);
+              const res = await contributeToGoal(goalId, formData);
+              if (res?.error) setError(res.error);
+              else setError(null);
             }}
           >
             <div className="min-w-40 flex-1">
               <label className="mb-1.5 block text-[0.8125rem] font-medium">{translatePlanning(locale, "Registrar aporte")}</label>
               <MoneyInput className="min-h-12 min-w-0 max-w-full text-base!" name="amount" inputMode="decimal" placeholder={translatePlanning(locale, "0,00")} required />
             </div>
+            {transferAccounts.length > 0 ? (
+              <div className="min-w-48 flex-1">
+                <label className="mb-1.5 block text-[0.8125rem] font-medium" htmlFor={`emergency-source-${goalId}`}>
+                  {translatePlanning(locale, "Transferir da conta (opcional)")}
+                </label>
+                <Select id={`emergency-source-${goalId}`} className="min-h-12 min-w-0 max-w-full text-base!" name="sourceAccountId" defaultValue="">
+                  <option value="">{translatePlanning(locale, "Não transferir (apenas registrar na meta)")}</option>
+                  {transferAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({translatePlanning(locale, a.type)})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+            ) : null}
             <Button className="min-h-11 min-w-11" type="submit" name="mode" value="add">
               {translatePlanning(locale, "Guardar")} </Button>
             <Button className="min-h-11 min-w-11"
@@ -121,6 +143,11 @@ export function EmergencyPanel({
               {originOpen ? translatePlanning(locale, "Fechar") : translatePlanning(locale, "Alterar origem")}
             </Button>
           </form>
+          {error ? (
+            <div className="mt-2" role="alert">
+              <Hint tone="warn">{error}</Hint>
+            </div>
+          ) : null}
 
           <GoalOriginEditor
             goalId={goalId}
@@ -175,7 +202,13 @@ export function EmergencyPanel({
         </div>
       )}
 
-      {goalId ? <GoalRecurringControl goalId={goalId} rule={recurringRule ?? null} /> : null}
+      {goalId ? (
+        <GoalRecurringControl
+          goalId={goalId}
+          rule={recurringRule ?? null}
+          linkedAccountMode={linkedAccount?.financeMode ?? null}
+        />
+      ) : null}
 
       <div className="mt-5">
         <Hint tone={done ? "good" : "tip"}>

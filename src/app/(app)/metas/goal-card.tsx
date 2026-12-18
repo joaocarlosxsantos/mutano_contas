@@ -8,7 +8,7 @@ import { Trash2 } from "lucide-react";
 import { contributeToGoal, deleteGoal } from "@/server/actions/goals";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
-import { MoneyInput } from "@/components/ui/field";
+import { Field, MoneyInput, Select } from "@/components/ui/field";
 import { formatCents, pct } from "@/lib/money";
 import { formatDate } from "@/lib/dates";
 import { monthlySavingsNeeded } from "@/lib/finance";
@@ -60,6 +60,11 @@ export function GoalCard({
   const progress = goal.targetCents ? (goal.savedCents / goal.targetCents) * 100 : 0;
   const done = goal.savedCents >= goal.targetCents;
   const savingsNeeded = !done ? monthlySavingsNeeded(goal.targetCents, goal.savedCents, goal.targetDate) : null;
+  const linkedAccount = goal.accountId ? accounts.find((a) => a.id === goal.accountId) : undefined;
+  const transferAccounts =
+    linkedAccount?.financeMode === "manual"
+      ? accounts.filter((a) => a.id !== linkedAccount.id && a.financeMode === "manual" && a.type !== "CREDIT_CARD")
+      : [];
 
   return (
     <div className={cn("min-w-0 rounded-xl border bg-[var(--surface)] px-3 py-3 transition-opacity sm:rounded-none sm:border-0 sm:bg-transparent sm:px-5 sm:py-5", pending && "opacity-50")}>
@@ -170,7 +175,12 @@ export function GoalCard({
         <form
           className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border bg-[var(--surface-2)] p-3"
           action={async (formData) => {
-            await contributeToGoal(goal.id, formData);
+            const res = await contributeToGoal(goal.id, formData);
+            if (res?.error) {
+              setError(res.error);
+              return;
+            }
+            setError(null);
             setOpen(false);
           }}
         >
@@ -178,6 +188,20 @@ export function GoalCard({
             <label className="mb-1.5 block text-xs font-medium">{translatePlanning(locale, "Valor")}</label>
             <MoneyInput className="min-h-12 min-w-0 max-w-full text-base!" name="amount" inputMode="decimal" placeholder={translatePlanning(locale, "0,00")} required />
           </div>
+          {transferAccounts.length > 0 ? (
+            <div className="min-w-48 flex-1">
+              <Field label={translatePlanning(locale, "Transferir da conta (opcional)")}>
+                <Select className="min-h-12 min-w-0 max-w-full text-base!" name="sourceAccountId" defaultValue="">
+                  <option value="">{translatePlanning(locale, "Não transferir (apenas registrar na meta)")}</option>
+                  {transferAccounts.map((a) => (
+                    <option key={a.id} value={a.id}>
+                      {a.name} ({translatePlanning(locale, a.type)})
+                    </option>
+                  ))}
+                </Select>
+              </Field>
+            </div>
+          ) : null}
           <Button className="min-h-11 min-w-11" type="submit" name="mode" value="add" size="sm">
             {translatePlanning(locale, "Guardar")} </Button>
           <Button className="min-h-11 min-w-11" type="submit" name="mode" value="withdraw" variant="outline" size="sm">
@@ -193,7 +217,11 @@ export function GoalCard({
         onClose={() => setOriginOpen(false)}
       />
 
-      <GoalRecurringControl goalId={goal.id} rule={recurringRule ?? null} />
+      <GoalRecurringControl
+        goalId={goal.id}
+        rule={recurringRule ?? null}
+        linkedAccountMode={linkedAccount?.financeMode ?? null}
+      />
     </div>
   );
 }

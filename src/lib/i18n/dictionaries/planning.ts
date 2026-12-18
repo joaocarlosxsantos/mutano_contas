@@ -1218,7 +1218,10 @@ export const ptBR = {
   "Regra não encontrada. Atualize a página.": "Regra não encontrada. Atualize a página.",
   "A categoria precisa ser do mesmo tipo (entrada ou saída) da regra.": "A categoria precisa ser do mesmo tipo (entrada ou saída) da regra.",
   "Categoria indisponível. Escolha outra.": "Categoria indisponível. Escolha outra.",
-  "Dados inválidos. Revise e tente de novo.": "Dados inválidos. Revise e tente de novo."
+  "Dados inválidos. Revise e tente de novo.": "Dados inválidos. Revise e tente de novo.",
+  "Saldo sincronizado via Open Finance — aporte recorrente manual indisponível.": "Saldo sincronizado via Open Finance — aporte recorrente manual indisponível.",
+  "Transferir da conta (opcional)": "Transferir da conta (opcional)",
+  "Não transferir (apenas registrar na meta)": "Não transferir (apenas registrar na meta)"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -2439,7 +2442,10 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Regra não encontrada. Atualize a página.": "Rule not found. Refresh the page.",
   "A categoria precisa ser do mesmo tipo (entrada ou saída) da regra.": "The category must be the same type (income or expense) as the rule.",
   "Categoria indisponível. Escolha outra.": "Category unavailable. Choose another.",
-  "Dados inválidos. Revise e tente de novo.": "Invalid data. Review and try again."
+  "Dados inválidos. Revise e tente de novo.": "Invalid data. Review and try again.",
+  "Saldo sincronizado via Open Finance — aporte recorrente manual indisponível.": "Balance synced via Open Finance — manual recurring contributions are unavailable.",
+  "Transferir da conta (opcional)": "Transfer from account (optional)",
+  "Não transferir (apenas registrar na meta)": "Do not transfer (record on goal only)"
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }

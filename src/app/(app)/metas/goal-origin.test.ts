@@ -31,6 +31,7 @@ vi.mock("@/components/ui/money", () => ({
 import { GoalComposer } from "./goal-composer";
 import { GoalCard } from "./goal-card";
 import { EmergencyPanel } from "./emergency-panel";
+import { GoalRecurringControl } from "./goal-recurring-control";
 
 const accounts = [
   { id: "acc-1", name: "Nubank", type: "CHECKING", institution: "Nu", },
@@ -122,5 +123,41 @@ describe("goal origin UI", () => {
     );
     expect(afterHtml).toContain("Origem: Nubank");
     expect(afterHtml).toContain("Alterar origem");
+  });
+
+  it("GoalRecurringControl exibe aviso Open Finance quando linkedAccountMode é integracao", () => {
+    const html = renderToStaticMarkup(
+      createElement(GoalRecurringControl, {
+        goalId: "g-of",
+        rule: null,
+        linkedAccountMode: "integracao",
+      }),
+    );
+    expect(html).toContain("Saldo sincronizado via Open Finance — aporte recorrente manual indisponível.");
+    expect(html).not.toContain("Configurar aporte automático");
+  });
+
+  it("EmergencyPanel exibe seletor de transferência quando conta vinculada é manual e há outra conta manual", () => {
+    const manualAccounts = [
+      { id: "acc-1", name: "Nubank", type: "CHECKING", institution: "Nu", financeMode: "manual" },
+      { id: "acc-2", name: "Tesouro", type: "INVESTMENT", institution: "B3", financeMode: "manual" },
+      { id: "acc-3", name: "Itaú OF", type: "CHECKING", institution: "Itaú", financeMode: "integracao" },
+    ];
+    const html = renderToStaticMarkup(
+      createElement(EmergencyPanel, {
+        target: 600000,
+        saved: 200000,
+        months: 6,
+        costBase: 100000,
+        usingRealCost: true,
+        goalId: "emg-1",
+        accountId: "acc-2",
+        accounts: manualAccounts,
+        monthlyCapacity: 50000,
+      }),
+    );
+    expect(html).toContain("Transferir da conta (opcional)");
+    expect(html).toContain("Nubank (Conta corrente)");
+    expect(html).not.toContain("Itaú OF");
   });
 });
