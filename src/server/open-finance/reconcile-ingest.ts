@@ -1,3 +1,4 @@
+import { MAX_CENTS } from "@/lib/money";
 import { normalizeDescription } from "@/server/categorization/normalize";
 
 export const INGEST_RECONCILE_WINDOW_MS = 3 * 86_400_000;
@@ -7,6 +8,8 @@ export interface IngestReconcileCandidate {
   amountCents: number;
   date: Date;
   description: string;
+  installmentNumber?: number | null;
+  installmentTotal?: number | null;
 }
 
 export interface ExistingIngestRow {
@@ -60,22 +63,50 @@ export function findMatchingIngestTransaction(
     return Math.abs(candidateTime - row.date.getTime()) <= INGEST_RECONCILE_WINDOW_MS;
   });
 
-  if (windowMatches.length === 0) return null;
+  if (windowMatches.length > 0) {
+    const descMatches = windowMatches.filter((row) =>
+      descriptionsCompatible(candidate.description, row.description),
+    );
 
-  const descMatches = windowMatches.filter((row) =>
-    descriptionsCompatible(candidate.description, row.description),
-  );
+    if (descMatches.length > 0) {
+      return descMatches.reduce((best, current) => {
+        const bestDiff = Math.abs(candidateTime - best.date.getTime());
+        const currDiff = Math.abs(candidateTime - current.date.getTime());
+        return currDiff < bestDiff ? current : best;
+      });
+    }
 
-  if (descMatches.length > 0) {
-    return descMatches.reduce((best, current) => {
-      const bestDiff = Math.abs(candidateTime - best.date.getTime());
-      const currDiff = Math.abs(candidateTime - current.date.getTime());
-      return currDiff < bestDiff ? current : best;
-    });
+    if (windowMatches.length === 1) {
+      return windowMatches[0]!;
+    }
+
+    return null;
   }
 
-  if (windowMatches.length === 1) {
-    return windowMatches[0]!;
+  if (
+    candidate.installmentNumber === 1 &&
+    candidate.installmentTotal != null &&
+    Number.isInteger(candidate.installmentTotal) &&
+    candidate.installmentTotal >= 2 &&
+    candidate.installmentTotal <= 60
+  ) {
+    const expectedTotal = candidate.amountCents * candidate.installmentTotal;
+    if (Number.isSafeInteger(expectedTotal) && expectedTotal <= MAX_CENTS) {
+      const installmentMatches = ingestRows.filter((row) => {
+        if (row.kind !== candidate.kind) return false;
+        if (Math.abs(candidateTime - row.date.getTime()) > INGEST_RECONCILE_WINDOW_MS) return false;
+        if (Math.abs(row.amountCents - expectedTotal) > candidate.installmentTotal!) return false;
+        return descriptionsCompatible(candidate.description, row.description);
+      });
+
+      if (installmentMatches.length > 0) {
+        return installmentMatches.reduce((best, current) => {
+          const bestDiff = Math.abs(candidateTime - best.date.getTime());
+          const currDiff = Math.abs(candidateTime - current.date.getTime());
+          return currDiff < bestDiff ? current : best;
+        });
+      }
+    }
   }
 
   return null;

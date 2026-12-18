@@ -13,6 +13,7 @@ import { parseMoneyToCents, MAX_CENTS } from "@/lib/money";
 import { safeDescriptionSchema, safeNotesSchema } from "@/server/validation/sanitization";
 import type { MonthRef } from "@/lib/dates";
 import { dateForMonth } from "@/lib/installments";
+import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 
 export type ActionState = { error?: string; ok?: boolean };
 
@@ -166,9 +167,33 @@ export async function generateRecurring(
     let skippedIntegrated = 0;
 
     const targetAccountIds = [...new Set(target.map((r) => r.accountId))];
+    const accountMetaById = new Map<
+      string,
+      {
+        id: string;
+        financeMode: string;
+        type: string;
+        closingDay: number | null;
+        dueDay: number | null;
+      }
+    >();
     if (targetAccountIds.length) {
-      const integrated = await db.select({ id: accounts.id }).from(accounts).where(and(inArray(accounts.id, targetAccountIds), eq(accounts.financeMode, "integracao"), eq(accounts.userId, userId)));
-      const integratedIds = new Set(integrated.map((a) => a.id));
+      const accountRows = await db
+        .select({
+          id: accounts.id,
+          financeMode: accounts.financeMode,
+          type: accounts.type,
+          closingDay: accounts.closingDay,
+          dueDay: accounts.dueDay,
+        })
+        .from(accounts)
+        .where(and(inArray(accounts.id, targetAccountIds), eq(accounts.userId, userId)));
+      for (const acc of accountRows) {
+        accountMetaById.set(acc.id, acc);
+      }
+      const integratedIds = new Set(
+        accountRows.filter((a) => a.financeMode === "integracao").map((a) => a.id),
+      );
       skippedIntegrated = target.filter((r) => integratedIds.has(r.accountId)).length;
       target = target.filter((r) => !integratedIds.has(r.accountId));
     }
@@ -178,20 +203,35 @@ export async function generateRecurring(
     const inserted = await db
       .insert(transactions)
       .values(
-        target.map((rule) => ({
-          userId,
-          accountId: rule.accountId,
-          categoryId: rule.categoryId,
-          date: dateForMonth(ref, rule.dayOfMonth),
-          description: rule.description,
-          amountCents: rule.amountCents,
-          kind: rule.kind,
-          nature: rule.nature,
-          notes: rule.notes,
-          recurringRuleId: rule.id,
-          // Uma ocorrência por regra por mês â€” a chave única cuida do resto.
-          fingerprint: `rule:${rule.id}|${ref.year}-${String(ref.month).padStart(2, "0")}`,
-        })),
+        target.map((rule) => {
+          const date = dateForMonth(ref, rule.dayOfMonth);
+          const meta = accountMetaById.get(rule.accountId);
+          const invoiceRef =
+            meta?.type === "CREDIT_CARD" && rule.kind === "EXPENSE"
+              ? resolveTransactionInvoiceRef({
+                  accountType: meta.type,
+                  closingDay: meta.closingDay,
+                  dueDay: meta.dueDay,
+                  date,
+                })
+              : null;
+
+          return {
+            userId,
+            accountId: rule.accountId,
+            categoryId: rule.categoryId,
+            date,
+            invoiceRef,
+            description: rule.description,
+            amountCents: rule.amountCents,
+            kind: rule.kind,
+            nature: rule.nature,
+            notes: rule.notes,
+            recurringRuleId: rule.id,
+            // Uma ocorrência por regra por mês â€” a chave única cuida do resto.
+            fingerprint: `rule:${rule.id}|${ref.year}-${String(ref.month).padStart(2, "0")}`,
+          };
+        }),
       )
       .onConflictDoNothing()
       .returning({ id: transactions.id });

@@ -5,7 +5,7 @@ const mocks = vi.hoisted(() => ({ restriction: vi.fn(), select: vi.fn(), update:
 vi.mock("@/db", () => ({ db: { select: mocks.select, update: mocks.update, transaction: mocks.transaction } }));
 vi.mock("@/server/usage-profile", () => ({ getProfileRestriction: mocks.restriction }));
 vi.mock("./crypto", () => ({ decryptSecret: () => "test-value" }));
-vi.mock("./client", async importOriginal => ({ ...await importOriginal<typeof import("./client")>(), authenticatePluggy: mocks.auth, getPluggyItem: mocks.item, getPluggyItemStatus: mocks.itemStatus, getPluggyAccounts: mocks.remote, getPluggyTransactions: mocks.remoteTx }));
+vi.mock("./client", async importOriginal => ({ ...await importOriginal<typeof import("./client")>(), authenticatePluggy: mocks.auth, getPluggyItem: mocks.item, getPluggyItemStatus: mocks.itemStatus, getPluggyAccounts: mocks.remote, getPluggyTransactions: mocks.remoteTx, getPluggyBills: async () => [] }));
 vi.mock("@/server/notifications/dispatcher", () => ({ notificationDispatcher: { dispatch: mocks.dispatch } }));
 import { accounts, openFinanceConnections, openFinanceCredentials, transactions } from "@/db/schema";
 import { SYNC_STALE_LOCK_MS, SYNC_COOLDOWN_MS, syncOpenFinanceForUser } from "./sync";
@@ -317,5 +317,130 @@ describe("núcleo de sync comum ao botão, painel e Telegram", () => {
     const result = await syncOpenFinanceForUser("owner", id, "webhook", { onlyIfNewer: true });
     expect(result).toMatchObject({ ok: true, status: "UPDATED" });
     expect(mocks.remote).toHaveBeenCalledTimes(1);
+  });
+
+  it("concilia compra parcelada ingest:% (60000) com parcela Pluggy 1/6 (10000) atualizando amountCents para 10000", async () => {
+    mocks.select.mockImplementation(() => {
+      let table: unknown, predicate: SQL;
+      const rows = () => {
+        if (table === openFinanceConnections) {
+          const params = new PgDialect().sqlToQuery(predicate).params;
+          return params.includes("owner") ? [{ ...connection }] : [];
+        }
+        if (table === accounts) {
+          return [{ id: "local", name: "Cartão", type: "CREDIT_CARD", closingDay: 10, dueDay: 17, externalAccountId: "remote" }];
+        }
+        if (table === openFinanceCredentials) {
+          return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+        }
+        return [];
+      };
+      const query = {
+        from: (value: unknown) => {
+          table = value;
+          return query;
+        },
+        where: (value: SQL) => {
+          predicate = value;
+          return query;
+        },
+        for: () => query,
+        limit: async () => rows(),
+        then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve),
+      };
+      return query;
+    });
+
+    mocks.remote.mockResolvedValue([{ id: "remote", type: "CREDIT", currencyCode: "BRL", balance: 100 }]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [
+        {
+          id: "pluggy_inst_1",
+          accountId: "remote",
+          date: "2026-11-10",
+          amount: 100,
+          type: "DEBIT",
+          description: "AMAZON.COM.BR",
+          status: "POSTED",
+          currencyCode: "BRL",
+          creditCardMetadata: {
+            installmentNumber: 1,
+            totalInstallments: 6,
+            purchaseDate: "2026-11-10",
+          },
+        },
+      ],
+      invalid: 0,
+    });
+
+    const txUpdates: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const txInserts = vi.fn();
+    let selectCall = 0;
+
+    mocks.transaction.mockImplementation(async (callback) =>
+      callback({
+        select: () => {
+          let table: unknown;
+          const query = {
+            from: (t: unknown) => {
+              table = t;
+              return query;
+            },
+            where: () => query,
+            for: () => query,
+            limit: async () => (table === accounts ? [{ id: "local" }] : []),
+            then: (resolve: (rows: unknown[]) => unknown) => {
+              if (table === transactions) {
+                selectCall++;
+                const rows =
+                  selectCall % 2 === 1
+                    ? []
+                    : [
+                        {
+                          id: "tx_ingest_parcelado",
+                          kind: "EXPENSE",
+                          amountCents: 60000,
+                          date: new Date("2026-11-10T12:00:00.000Z"),
+                          description: "Amazon",
+                          categoryId: "cat_compras",
+                          nature: "VARIABLE",
+                          isTransfer: false,
+                          externalId: "ingest:parcela123",
+                        },
+                      ];
+                return Promise.resolve(rows).then(resolve);
+              }
+              return Promise.resolve([]).then(resolve);
+            },
+          };
+          return query;
+        },
+        update: (table: unknown) => ({
+          set: (values: Record<string, unknown>) => ({
+            where: async () => {
+              txUpdates.push({ table, values });
+            },
+          }),
+        }),
+        insert: txInserts,
+      }),
+    );
+
+    const result = await syncOpenFinanceForUser("owner", id, "manual");
+    expect(result).toMatchObject({
+      ok: true,
+      imported: 1,
+      accounts: [{ inserted: 0, updated: 1 }],
+    });
+    expect(txInserts).not.toHaveBeenCalled();
+    const txUpdate = txUpdates.find((u) => u.table === transactions);
+    expect(txUpdate?.values).toMatchObject({
+      externalId: "pluggy_inst_1",
+      origin: "PLUGGY",
+      amountCents: 10000,
+      installmentNumber: 1,
+      installmentTotal: 6,
+      categoryId: "cat_compras",
+    });
   });
 });

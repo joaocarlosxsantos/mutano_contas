@@ -1030,3 +1030,139 @@ describe("selectIngestAccount", () => {
     ).toEqual({ ignoredReason: "unmatched_card" });
   });
 });
+
+describe("ingestExternalTransaction idempotência por timestamp e occurrence", () => {
+  const userAccounts = [
+    {
+      id: "acc_itau",
+      name: "Itaú Black",
+      type: "CREDIT_CARD",
+      institution: "Itaú",
+      closingDay: 10,
+      dueDay: 17,
+    },
+  ];
+
+  let capturedExternalIds: string[] = [];
+
+  beforeEach(() => {
+    vi.resetAllMocks();
+    capturedExternalIds = [];
+
+    mocks.select.mockImplementation(() => {
+      let table: unknown;
+      const query = {
+        from: (t: unknown) => {
+          table = t;
+          return query;
+        },
+        where: () => query,
+        then: (resolve: (rows: unknown[]) => unknown) => {
+          if (table === accounts) return Promise.resolve(userAccounts).then(resolve);
+          return Promise.resolve([]).then(resolve);
+        },
+      };
+      return query;
+    });
+
+    mocks.insert.mockImplementation(() => ({
+      values: (vals: Record<string, unknown>) => {
+        capturedExternalIds.push(String(vals.externalId));
+        return {
+          onConflictDoNothing: () => ({
+            returning: async () => [{ id: `tx_${capturedExternalIds.length}` }],
+          }),
+        };
+      },
+    }));
+  });
+
+  it("gera externalId distintos para duas compras no mesmo dia com timestamp > 60s", async () => {
+    const first = await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+      timestamp: "2026-12-08T10:00:00.000Z",
+    });
+    const second = await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+      timestamp: "2026-12-08T10:02:00.000Z",
+    });
+
+    expect(first).toMatchObject({ ok: true, duplicate: false });
+    expect(second).toMatchObject({ ok: true, duplicate: false });
+    expect(capturedExternalIds).toHaveLength(2);
+    expect(capturedExternalIds[0]).not.toBe(capturedExternalIds[1]);
+  });
+
+  it("gera o mesmo externalId para envios dentro da mesma janela de 60s", async () => {
+    await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+      timestamp: "2026-12-08T10:00:10.000Z",
+    });
+    await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+      timestamp: 1796724050, // 2026-12-08T10:00:50Z em segundos
+    });
+
+    expect(capturedExternalIds).toHaveLength(2);
+    expect(capturedExternalIds[0]).toBe(capturedExternalIds[1]);
+  });
+
+  it("usa occurrence para idempotência e gera chaves distintas para occurrences diferentes", async () => {
+    await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+      occurrence: "compra-1",
+    });
+    await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+      occurrence: "compra-1",
+    });
+    await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+      occurrence: "compra-2",
+    });
+
+    expect(capturedExternalIds).toHaveLength(3);
+    expect(capturedExternalIds[0]).toBe(capturedExternalIds[1]);
+    expect(capturedExternalIds[0]).not.toBe(capturedExternalIds[2]);
+  });
+
+  it("preserva a chave original quando occurrence e timestamp estão ausentes ou timestamp é inválido", async () => {
+    await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+    });
+    await ingestExternalTransaction("user_1", {
+      amount: "15,00",
+      merchant: "Padaria Central",
+      cardName: "Itaú",
+      date: "2026-12-08",
+      timestamp: "invalid-timestamp",
+    });
+
+    expect(capturedExternalIds).toHaveLength(2);
+    expect(capturedExternalIds[0]).toBe(capturedExternalIds[1]);
+  });
+});

@@ -95,6 +95,8 @@ export const externalIngestSchema = z
       .string()
       .refine(isValidCalendarDate, { message: "Data inválida. Use YYYY-MM-DD." })
       .optional(),
+    occurrence: z.string().trim().min(1).max(64).optional(),
+    timestamp: z.union([z.string().trim().min(1).max(64), z.number().finite()]).optional(),
     kind: z.enum(["EXPENSE", "INCOME"]).default("EXPENSE"),
   })
   .strict()
@@ -556,9 +558,27 @@ export async function ingestExternalTransaction(
   }
 
   const normalized = normalizeDescription(description);
+  let idempotencySuffix = "";
+  if (data.occurrence) {
+    idempotencySuffix = `|occ:${data.occurrence}`;
+  } else if (data.timestamp !== undefined) {
+    const ms =
+      typeof data.timestamp === "number"
+        ? data.timestamp < 1e12
+          ? data.timestamp * 1000
+          : data.timestamp
+        : Date.parse(data.timestamp);
+    if (Number.isFinite(ms)) {
+      const bucket = Math.floor(ms / 60_000);
+      idempotencySuffix = `|ts:${bucket}`;
+    }
+  }
   const idempotencyKey = crypto
     .createHash("sha256")
-    .update(`${userId}|${account.id}|${dateStr}|${amountCents}|${normalized.key}`, "utf8")
+    .update(
+      `${userId}|${account.id}|${dateStr}|${amountCents}|${normalized.key}${idempotencySuffix}`,
+      "utf8",
+    )
     .digest("hex")
     .slice(0, 24);
   const externalId = `ingest:${idempotencyKey}`;

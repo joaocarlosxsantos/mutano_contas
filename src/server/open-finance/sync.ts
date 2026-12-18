@@ -242,7 +242,17 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
             ?? resolveTransactionInvoiceRef({ accountType: batch.local.type, closingDay: batch.local.closingDay, dueDay: batch.local.dueDay, date }) : null;
           const amountCents = Math.abs(value);
           const matchedIngest = !wasExisting
-            ? findMatchingIngestTransaction({ kind, amountCents, date, description: row.description }, availableIngestRows)
+            ? findMatchingIngestTransaction(
+                {
+                  kind,
+                  amountCents,
+                  date,
+                  description: row.description,
+                  installmentNumber,
+                  installmentTotal,
+                },
+                availableIngestRows,
+              )
             : null;
           if (matchedIngest) {
             const idx = availableIngestRows.indexOf(matchedIngest);
@@ -294,6 +304,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
                   externalId: candidate.row.id,
                   origin: "PLUGGY",
                   externalStatus: candidate.row.status,
+                  amountCents: candidate.amountCents,
                   invoiceRef: candidate.invoiceRef,
                   installmentNumber: candidate.installmentNumber,
                   installmentTotal: candidate.installmentTotal,

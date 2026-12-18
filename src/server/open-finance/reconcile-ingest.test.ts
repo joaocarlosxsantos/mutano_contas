@@ -105,4 +105,102 @@ describe("findMatchingIngestTransaction", () => {
       ),
     ).toBeNull();
   });
+
+  it("concilia compra parcelada ingest:% (valor cheio 60000) com parcela Pluggy 1/6 (10000)", () => {
+    const ingestRows = [
+      makeIngestRow({
+        id: "tx_ingest_parcelado",
+        amountCents: 60000,
+        description: "Amazon",
+      }),
+    ];
+
+    const match = findMatchingIngestTransaction(
+      {
+        kind: "EXPENSE",
+        amountCents: 10000,
+        date: new Date("2026-12-09T12:00:00.000Z"),
+        description: "AMAZON.COM.BR",
+        installmentNumber: 1,
+        installmentTotal: 6,
+      },
+      ingestRows,
+    );
+
+    expect(match?.id).toBe("tx_ingest_parcelado");
+  });
+
+  it("aceita tolerância de arredondamento de 1 centavo por parcela e rejeita acima", () => {
+    const ingestRows = [
+      makeIngestRow({
+        id: "tx_ingest_3x",
+        amountCents: 60000,
+        description: "Mercado Livre",
+      }),
+    ];
+
+    const withinTolerance = findMatchingIngestTransaction(
+      {
+        kind: "EXPENSE",
+        amountCents: 19999,
+        date: new Date("2026-12-08T12:00:00.000Z"),
+        description: "MERCADO LIVRE*LOJA",
+        installmentNumber: 1,
+        installmentTotal: 3,
+      },
+      ingestRows,
+    );
+    expect(withinTolerance?.id).toBe("tx_ingest_3x");
+
+    const outsideTolerance = findMatchingIngestTransaction(
+      {
+        kind: "EXPENSE",
+        amountCents: 19998,
+        date: new Date("2026-12-08T12:00:00.000Z"),
+        description: "MERCADO LIVRE*LOJA",
+        installmentNumber: 1,
+        installmentTotal: 3,
+      },
+      ingestRows,
+    );
+    expect(outsideTolerance).toBeNull();
+  });
+
+  it("não concilia parcela >= 2/N contra valor cheio e exige descrição compatível", () => {
+    const ingestRows = [
+      makeIngestRow({
+        id: "tx_ingest_parcelado",
+        amountCents: 60000,
+        description: "Amazon",
+      }),
+    ];
+
+    expect(
+      findMatchingIngestTransaction(
+        {
+          kind: "EXPENSE",
+          amountCents: 10000,
+          date: new Date("2026-12-08T12:00:00.000Z"),
+          description: "AMAZON.COM.BR",
+          installmentNumber: 2,
+          installmentTotal: 6,
+        },
+        ingestRows,
+      ),
+    ).toBeNull();
+
+    expect(
+      findMatchingIngestTransaction(
+        {
+          kind: "EXPENSE",
+          amountCents: 10000,
+          date: new Date("2026-12-08T12:00:00.000Z"),
+          description: "MAGAZINE LUIZA",
+          installmentNumber: 1,
+          installmentTotal: 6,
+        },
+        ingestRows,
+      ),
+    ).toBeNull();
+  });
 });
