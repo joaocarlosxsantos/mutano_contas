@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const data = vi.hoisted(() => ({
   income: 0, expense: 0, previousExpense: 0, comparisonExpense: 0, expectedIncome: 0, hasCard: false,
+  lastReviewedMonth: null as string | null,
 }));
 vi.mock("@/lib/auth", () => ({ requireUserId: async () => "owner" }));
 vi.mock("@/server/queries", () => ({
-  getUser: async () => ({ name: "Teste", monthlyIncomeCents: data.expectedIncome, emergencyMonths: 6, usageProfile: "manual" }),
+  getUser: async () => ({ name: "Teste", monthlyIncomeCents: data.expectedIncome, emergencyMonths: 6, usageProfile: "manual", lastReviewedMonth: data.lastReviewedMonth }),
   getMonthSummary: async (_id: string, ref: { month: number }) => ({ incomeCents: ref.month === 3 ? data.income : 0, expenseCents: ref.month === 3 ? data.expense : data.previousExpense, fixedCents: 0, variableCents: 0 }),
   getMonthSummaryThroughDay: async (_id: string, ref: { month: number }) => ({ incomeCents: 0, expenseCents: ref.month === 3 ? data.comparisonExpense : data.previousExpense, fixedCents: 0, variableCents: 0 }),
   getMonthlySeries: async () => [], getCategoryBreakdown: async () => [], getCardCategoryBreakdown: async () => [],
@@ -32,6 +33,18 @@ const spyCardCommitments = vi.hoisted(() => vi.fn(async () => emptyFutureCardCom
 const spyMerchantInsights = vi.hoisted(() => vi.fn(async () => emptyMerchantInsights()));
 const spyCashFlowTimeline = vi.hoisted(() => vi.fn(async () => null));
 const spyNetWorthTrend = vi.hoisted(() => vi.fn(async () => null));
+const spyMonthlyReview = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("@/server/monthly-review", () => ({
+  getMonthlyReviewSummary: spyMonthlyReview,
+  isMonthlyReviewDue: (now: Date, lastReviewedMonth: string | null | undefined) => {
+    const day = now.getUTCDate();
+    const y = now.getUTCFullYear();
+    const m = now.getUTCMonth() + 1;
+    const prev = m === 1 ? { year: y - 1, month: 12 } : { year: y, month: m - 1 };
+    const key = `${prev.year}-${String(prev.month).padStart(2, "0")}`;
+    return { due: day >= 1 && day <= 5 && lastReviewedMonth !== key, targetMonthRef: prev, targetMonthKey: key };
+  },
+}));
 vi.mock("@/server/net-worth-trend", () => ({ getNetWorthTrend: spyNetWorthTrend }));
 vi.mock("@/server/dashboard-forecast", () => ({ getDashboardForecast: spyForecast }));
 vi.mock("@/server/card-installments", () => ({ getFutureCardCommitments: spyCardCommitments }));
@@ -40,6 +53,7 @@ vi.mock("@/server/cash-flow-timeline", () => ({ getCashFlowTimeline: spyCashFlow
 vi.mock("@/server/telegram/spending-forecast", () => ({ loadSpendingForecast: spyDaily }));
 vi.mock("@/components/month-switcher", () => ({ MonthSwitcher: () => null }));
 vi.mock("@/components/recurring-banner", () => ({ RecurringBanner: () => null }));
+vi.mock("@/components/monthly-review-banner", () => ({ MonthlyReviewBanner: () => null }));
 vi.mock("@/app/(app)/painel/onboarding-card", () => ({ OnboardingCard: () => null }));
 
 import DashboardPage from "@/app/(app)/painel/page";
@@ -67,7 +81,7 @@ function containsDailyBudget(node: ReactNode): boolean {
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-03-31T12:00:00Z"));
-  Object.assign(data, { income: 0, expense: 0, previousExpense: 0, comparisonExpense: 0, expectedIncome: 0, hasCard: false });
+  Object.assign(data, { income: 0, expense: 0, previousExpense: 0, comparisonExpense: 0, expectedIncome: 0, hasCard: false, lastReviewedMonth: null });
   spyForecast.mockClear();
   spyDaily.mockClear();
   spyAtypical.mockClear();
@@ -75,6 +89,7 @@ beforeEach(() => {
   spyMerchantInsights.mockClear();
   spyCashFlowTimeline.mockClear();
   spyNetWorthTrend.mockClear();
+  spyMonthlyReview.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 const params = () => ({ searchParams: Promise.resolve({ m: "2026-03" }) });
@@ -104,10 +119,25 @@ describe("cota diária nas páginas", () => {
     expect(spyCardCommitments).not.toHaveBeenCalled();
     expect(spyCashFlowTimeline).toHaveBeenCalledTimes(1);
     expect(spyNetWorthTrend).toHaveBeenCalledTimes(1);
+    expect(spyMonthlyReview).not.toHaveBeenCalled();
 
     data.hasCard = true;
     await DashboardPage(params());
     expect(spyCardCommitments).toHaveBeenCalledTimes(1);
+  });
+  it("só consulta getMonthlyReviewSummary nos dias 1-5 quando hasData e ainda não revisado", async () => {
+    vi.setSystemTime(new Date("2026-03-03T12:00:00Z"));
+    await DashboardPage(params());
+    expect(spyMonthlyReview).not.toHaveBeenCalled();
+
+    data.income = 500000;
+    data.lastReviewedMonth = "2026-02";
+    await DashboardPage(params());
+    expect(spyMonthlyReview).not.toHaveBeenCalled();
+
+    data.lastReviewedMonth = null;
+    await DashboardPage(params());
+    expect(spyMonthlyReview).toHaveBeenCalledTimes(1);
   });
   it("insights não mostra a cota acima do estado vazio", async () => {
     expect(containsDailyBudget(await InsightsPage(params()))).toBe(false);

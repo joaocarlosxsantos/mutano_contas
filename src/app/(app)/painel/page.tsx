@@ -68,6 +68,8 @@ import { PlanningTabs } from "./planning-tabs";
 import { CardInstallmentsCommitment } from "@/components/card-installments-commitment";
 import { CashFlowTimelineCard } from "@/components/cash-flow-timeline-card";
 import { computePerceivedValue } from "@/lib/perceived-value";
+import { getMonthlyReviewSummary, isMonthlyReviewDue } from "@/server/monthly-review";
+import { MonthlyReviewBanner } from "@/components/monthly-review-banner";
 
 async function resolveLocale(): Promise<Locale> {
   try {
@@ -186,6 +188,7 @@ export default async function DashboardPage({
     futureCardCommitments,
     cashFlowTimeline,
     netWorthTrend,
+    monthlyReview,
   } = await (async () => {
     try {
       const now = new Date();
@@ -279,8 +282,9 @@ export default async function DashboardPage({
   const calendar = forecastCalendar(ref, now);
   const isCurrentMonth = calendar.period === "current";
   const emptyTotals: ForecastTotals = { incomeCents: 0, expenseCents: 0, variableCents: 0, count: 0 };
+  const reviewDue = isMonthlyReviewDue(now, user.lastReviewedMonth);
 
-  const [forecast, dailyAnalysis, atypicalSpending, futureCardCommitments, cashFlowTimeline, netWorthTrend] = hasData
+  const [forecast, dailyAnalysis, atypicalSpending, futureCardCommitments, cashFlowTimeline, netWorthTrend, monthlyReview] = hasData
     ? await Promise.all([
         getDashboardForecast(userId, ref, {
           now,
@@ -307,6 +311,12 @@ export default async function DashboardPage({
           console.error("[painel/net-worth-trend]", sanitizeServerErrorForLog(err));
           return null;
         }),
+        reviewDue.due
+          ? getMonthlyReviewSummary(userId, reviewDue.targetMonthRef).catch((err) => {
+              console.error("[painel/monthly-review]", sanitizeServerErrorForLog(err));
+              return null;
+            })
+          : null,
       ])
     : [
         dashboardForecast({
@@ -318,6 +328,7 @@ export default async function DashboardPage({
         }),
         null,
         [],
+        null,
         null,
         null,
         null,
@@ -363,6 +374,7 @@ export default async function DashboardPage({
         futureCardCommitments,
         cashFlowTimeline,
         netWorthTrend,
+        monthlyReview,
       };
     } catch (err) {
       if (
@@ -383,6 +395,8 @@ export default async function DashboardPage({
         description={dict["Resumo do mês: entradas, saídas e saldo."]}
         action={<MonthSwitcher value={ref} />}
       />
+
+      {monthlyReview ? <MonthlyReviewBanner summary={monthlyReview} className="mb-4" /> : null}
 
       <AtypicalSpendingBanner items={atypicalSpending} userId={userId} />
 
