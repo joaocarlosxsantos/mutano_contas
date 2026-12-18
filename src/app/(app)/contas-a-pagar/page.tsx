@@ -6,6 +6,8 @@ import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
 import { Wallet } from "lucide-react";
 import { requireUserId } from "@/lib/auth";
 import { getBillGroupings, getBillRulesStatus, getBillsForMonth } from "@/server/queries";
+import { getCashFlowTimeline } from "@/server/cash-flow-timeline";
+import { CashFlowTimelineCard } from "@/components/cash-flow-timeline-card";
 import { monthRefFromParam, monthLabel } from "@/lib/dates";
 import { PageHeader } from "@/components/page-header";
 import { MonthSwitcher } from "@/components/month-switcher";
@@ -32,10 +34,11 @@ export default async function BillsPage({
   const ref = monthRefFromParam(sp.m);
   const activeTab: BillsTabType = sp.aba === "compartilhadas" ? "compartilhadas" : "contas";
 
-  const [groupings, rulesStatus, bills] = await Promise.all([
+  const [groupings, rulesStatus, bills, cashFlowTimeline] = await Promise.all([
     getBillGroupings(userId),
     getBillRulesStatus(userId, ref),
     getBillsForMonth(userId, ref),
+    getCashFlowTimeline(userId),
   ]);
 
   const individualCount = bills.filter((b) => b.type === "INDIVIDUAL").length;
@@ -88,6 +91,10 @@ export default async function BillsPage({
         </div>
 
         <div className="space-y-4 lg:sticky lg:top-6 lg:self-start">
+          {cashFlowTimeline && cashFlowTimeline.eventCount > 0 ? (
+            <CashFlowTimelineCard timeline={cashFlowTimeline} locale={locale} compact />
+          ) : null}
+
           <Card className="min-w-0">
             <h2 className="mb-3 text-[0.75rem] font-semibold tracking-normal text-[var(--text-muted)]">{translatePlanning(locale, "Nova conta")}</h2>
             <MobileDisclosure label={translatePlanning(locale, "Preencher nova conta")}><NewBillForm groupings={groupings} monthRef={ref} /></MobileDisclosure>

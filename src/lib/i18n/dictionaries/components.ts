@@ -317,7 +317,22 @@ export const ptBR = {
   "Média:": "Média:",
   "Ver últimos lançamentos": "Ver últimos lançamentos",
   "Ocultar lançamentos": "Ocultar lançamentos",
-  "Ver no extrato": "Ver no extrato"
+  "Ver no extrato": "Ver no extrato",
+  "Linha do tempo do caixa": "Linha do tempo do caixa",
+  "Projeção diária de saldo para os próximos {days} dias.": "Projeção diária de saldo para os próximos {days} dias.",
+  "Projeção dos próximos {days} dias": "Projeção dos próximos {days} dias",
+  "Horizonte de dias": "Horizonte de dias",
+  "30 dias": "30 dias",
+  "60 dias": "60 dias",
+  "Saldo projetado": "Saldo projetado",
+  "Menor saldo projetado": "Menor saldo projetado",
+  "Saldo ao fim do período": "Saldo ao fim do período",
+  "em {date}": "em {date}",
+  "Atenção: saldo projetado fica negativo por {days} dia(s) neste horizonte.": "Atenção: saldo projetado fica negativo por {days} dia(s) neste horizonte.",
+  "Entradas previstas": "Entradas previstas",
+  "Saídas previstas": "Saídas previstas",
+  "Movimentações do dia": "Movimentações do dia",
+  "Sem eventos futuros projetados.": "Sem eventos futuros projetados."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -637,7 +652,22 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Média:": "Avg:",
   "Ver últimos lançamentos": "View latest transactions",
   "Ocultar lançamentos": "Hide transactions",
-  "Ver no extrato": "View in statement"
+  "Ver no extrato": "View in statement",
+  "Linha do tempo do caixa": "Cash flow timeline",
+  "Projeção diária de saldo para os próximos {days} dias.": "Daily balance projection for the next {days} days.",
+  "Projeção dos próximos {days} dias": "Next {days} days projection",
+  "Horizonte de dias": "Day horizon",
+  "30 dias": "30 days",
+  "60 dias": "60 days",
+  "Saldo projetado": "Projected balance",
+  "Menor saldo projetado": "Lowest projected balance",
+  "Saldo ao fim do período": "End-of-period balance",
+  "em {date}": "on {date}",
+  "Atenção: saldo projetado fica negativo por {days} dia(s) neste horizonte.": "Heads up: projected balance goes negative for {days} day(s) in this horizon.",
+  "Entradas previstas": "Expected inflows",
+  "Saídas previstas": "Expected outflows",
+  "Movimentações do dia": "Day events",
+  "Sem eventos futuros projetados.": "No upcoming projected events."
 };
 
 export function getComponentsDict(locale: Locale) { return locale === "en" ? en : ptBR; }

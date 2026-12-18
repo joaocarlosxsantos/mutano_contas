@@ -34,6 +34,7 @@ import {
 import { dashboardForecast, forecastCalendar, type ForecastTotals } from "@/lib/dashboard-forecast";
 import { getDashboardForecast } from "@/server/dashboard-forecast";
 import { getFutureCardCommitments } from "@/server/card-installments";
+import { getCashFlowTimeline } from "@/server/cash-flow-timeline";
 import { loadSpendingForecast } from "@/server/telegram/spending-forecast";
 import { AtypicalSpendingBanner } from "@/components/atypical-spending-banner";
 import { getAtypicalSpendingToday } from "@/server/queries";
@@ -63,6 +64,7 @@ import { MoneyInMotionCard } from "./money-in-motion-card";
 import { ValueGainedCard } from "./value-gained-card";
 import { PlanningTabs } from "./planning-tabs";
 import { CardInstallmentsCommitment } from "@/components/card-installments-commitment";
+import { CashFlowTimelineCard } from "@/components/cash-flow-timeline-card";
 import { computePerceivedValue } from "@/lib/perceived-value";
 
 async function resolveLocale(): Promise<Locale> {
@@ -180,6 +182,7 @@ export default async function DashboardPage({
     dailyAnalysis,
     atypicalSpending,
     futureCardCommitments,
+    cashFlowTimeline,
   } = await (async () => {
     try {
       const now = new Date();
@@ -274,7 +277,7 @@ export default async function DashboardPage({
   const isCurrentMonth = calendar.period === "current";
   const emptyTotals: ForecastTotals = { incomeCents: 0, expenseCents: 0, variableCents: 0, count: 0 };
 
-  const [forecast, dailyAnalysis, atypicalSpending, futureCardCommitments] = hasData
+  const [forecast, dailyAnalysis, atypicalSpending, futureCardCommitments, cashFlowTimeline] = hasData
     ? await Promise.all([
         getDashboardForecast(userId, ref, {
           now,
@@ -291,6 +294,12 @@ export default async function DashboardPage({
               }
             )
           : null,
+        isCurrentMonth
+          ? getCashFlowTimeline(userId, now).catch((err) => {
+              console.error("[painel/cash-flow-timeline]", sanitizeServerErrorForLog(err));
+              return null;
+            })
+          : null,
       ])
     : [
         dashboardForecast({
@@ -302,6 +311,7 @@ export default async function DashboardPage({
         }),
         null,
         [],
+        null,
         null,
       ];
 
@@ -343,6 +353,7 @@ export default async function DashboardPage({
         dailyAnalysis,
         atypicalSpending,
         futureCardCommitments,
+        cashFlowTimeline,
       };
     } catch (err) {
       if (
@@ -524,6 +535,10 @@ export default async function DashboardPage({
         )}
         <ForecastCard locale={locale} forecast={forecast} monthName={monthLabel(ref, locale)} />
       </section>
+
+      {isCurrentMonth && cashFlowTimeline ? (
+        <CashFlowTimelineCard timeline={cashFlowTimeline} locale={locale} className="mt-4" />
+      ) : null}
 
       <section
         className={`t-panel-reveal t-stagger-4 mt-4 grid min-w-0 w-full max-w-full grid-cols-1 gap-4 ${cardBreakdown.length > 0 ? "lg:grid-cols-12" : ""}`}
