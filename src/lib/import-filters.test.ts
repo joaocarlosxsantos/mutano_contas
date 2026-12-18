@@ -32,8 +32,25 @@ test("débito com valor exato, descrição forte e vencimento na janela é exact
   assert.equal(matchCardPaymentDebit({ date: "2026-11-10", amountCents: 150_000, description: "PAGAMENTO FATURA" }, [INVOICE]), "exact");
 });
 
-test("débito dentro de ±1% com descrição forte é exact", () => {
-  assert.equal(matchCardPaymentDebit({ date: "2026-11-11", amountCents: 151_000, description: "PGTO CARTAO" }, [INVOICE]), "exact");
+test("débito dentro de ±1% com descrição forte (±5d) é só suggested", () => {
+  assert.equal(matchCardPaymentDebit({ date: "2026-11-11", amountCents: 151_000, description: "PGTO CARTAO" }, [INVOICE]), "suggested");
+});
+
+test("débito exato com descrição forte a 5 dias do vencimento é exact", () => {
+  assert.equal(matchCardPaymentDebit({ date: "2026-11-15", amountCents: 150_000, description: "PAGAMENTO FATURA" }, [INVOICE]), "exact");
+});
+
+test("data inválida não casa", () => {
+  assert.equal(matchCardPaymentDebit({ date: "2026-13-45", amountCents: 150_000, description: "PAGAMENTO FATURA" }, [INVOICE]), "none");
+});
+
+test("reconhece débito automático de fatura e isInvoicePaymentLine na descrição bancária", () => {
+  assert.equal(isBankInvoicePaymentDescription("DEBITO AUTOMATICO FATURA"), true);
+  assert.equal(isBankInvoicePaymentDescription("DEB AUT FATURA"), true);
+  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO ON LINE"), true);
+  assert.equal(isBankInvoicePaymentDescription("PIX JOAO"), false);
+  assert.equal(isBankInvoicePaymentDescription("TED MARIA"), false);
+  assert.equal(isBankInvoicePaymentDescription("BOLETO CONDOMINIO"), false);
 });
 
 test("valor exato com descrição fraca (PIX JOAO) é só suggested", () => {

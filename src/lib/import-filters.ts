@@ -27,9 +27,12 @@ export function isInvoicePaymentLine(description: string): boolean {
 
 const BANK_INVOICE_PAYMENT_RE = /\b(pagamento|pgto|pagto)\s+(de\s+|da\s+|do\s+)?(fatura|cartao|cart)\b|\bfatura\s+(do\s+)?cartao\b/;
 
-/** Descrição de débito bancário que diz claramente "pagamento de fatura/cartão". */
+/** Descrição de débito bancário que diz claramente "pagamento de fatura/cartão" ou débito automático de fatura. */
 export function isBankInvoicePaymentDescription(description: string): boolean {
-  return BANK_INVOICE_PAYMENT_RE.test(normalize(description));
+  const n = normalize(description);
+  return isInvoicePaymentLine(description)
+    || BANK_INVOICE_PAYMENT_RE.test(n)
+    || /\bdeb(ito)?\s+aut(omatico)?\s+fatura\b/.test(n);
 }
 
 export type CardPaymentMatch = "exact" | "suggested" | "none";
@@ -37,16 +40,18 @@ export type CardPaymentMatch = "exact" | "suggested" | "none";
 const MATCH_WINDOW_DAYS = 5;
 const DAY_MS = 86_400_000;
 
-/** Diferença em dias civis (UTC) entre duas datas YYYY-MM-DD. */
+/** Diferença em dias civis (UTC) entre duas datas YYYY-MM-DD; Infinity se alguma data for inválida. */
 function civilDayDiff(a: string, b: string): number {
-  return Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / DAY_MS;
+  const diff = Math.abs(Date.parse(`${a}T00:00:00Z`) - Date.parse(`${b}T00:00:00Z`)) / DAY_MS;
+  return Number.isNaN(diff) ? Infinity : diff;
 }
 
 /**
  * Casa um débito do banco com faturas de cartão.
- * - exact: valor igual (ou até 1%) à fatura, vencimento até ±5 dias, e descrição forte.
- * - suggested: mesma janela de data e valor até o total, com descrição forte; ou valor exato sem descrição forte.
- * - none: qualquer outro caso (descrição comum com valor diferente, fora da janela, etc.).
+ * - exact: valor igual à fatura, vencimento até ±5 dias, e descrição forte. Só este marca isCardPayment automaticamente.
+ * - suggested: descrição forte com vencimento em ±5 dias e (valor até 1% acima/abaixo do total ou até o total, pagamento parcial);
+ *   ou valor exato no mesmo dia sem descrição forte.
+ * - none: qualquer outro caso (data inválida, fora da janela, descrição comum com valor diferente, etc.).
  */
 export function matchCardPaymentDebit(
   debit: { date: string; amountCents: number; description: string },
@@ -56,12 +61,14 @@ export function matchCardPaymentDebit(
   let best: CardPaymentMatch = "none";
   for (const invoice of invoices) {
     if (invoice.totalAmountCents <= 0 || debit.amountCents <= 0) continue;
-    if (civilDayDiff(debit.date, invoice.dueDate) > MATCH_WINDOW_DAYS) continue;
+    const days = civilDayDiff(debit.date, invoice.dueDate);
+    if (days > MATCH_WINDOW_DAYS) continue;
     const diff = Math.abs(debit.amountCents - invoice.totalAmountCents);
-    const tolerance = Math.round(invoice.totalAmountCents * 0.01);
-    if (diff <= tolerance && strong) return "exact";
-    if (diff === 0) best = "suggested";
-    else if (strong && debit.amountCents <= invoice.totalAmountCents) best = "suggested";
+    if (diff === 0 && strong) return "exact";
+    if (
+      (!strong && diff === 0)
+      || (strong && (diff * 100 <= invoice.totalAmountCents || debit.amountCents <= invoice.totalAmountCents))
+    ) best = "suggested";
   }
   return best;
 }

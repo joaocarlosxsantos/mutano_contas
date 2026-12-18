@@ -10,7 +10,6 @@ import {
   getRecurringStatus,
   getTransactionSplits,
   getTransactions,
-  getOpenFinanceInvoices,
   getTransferCounterparts,
 } from "@/server/queries";
 import { monthRefFromParam, monthLabel } from "@/lib/dates";
@@ -80,7 +79,7 @@ export default async function TransactionsPage({
     sp.accountId || (sp.acc && sp.acc !== "CARD" && sp.acc !== "OTHER"),
   );
 
-  const [accounts, categories, rawTransactions, recurring, receivables, invoices, cardInvoices] = await Promise.all([
+  const [accounts, categories, rawTransactions, recurring, receivables, cardInvoices] = await Promise.all([
     getAccounts(userId),
     getCategories(userId),
     getTransactions(
@@ -101,7 +100,6 @@ export default async function TransactionsPage({
     ),
     getRecurringStatus(userId, ref),
     getReceivablesByPerson(userId, ref),
-    getOpenFinanceInvoices(userId),
     getCardInvoicesForMatching(userId),
   ]);
 
@@ -187,8 +185,9 @@ export default async function TransactionsPage({
   });
 
   for (const transaction of plain) {
-    const sameConditions = !transaction.isCard && transaction.accountType !== "INVESTMENT" && transaction.kind === "EXPENSE";
-    transaction.possibleCardPayment = sameConditions && (hasPossibleCardPaymentMatch({ date: transaction.date, amountCents: transaction.amountCents, origin: transaction.origin ?? "", isCardPayment: Boolean(transaction.isCardPayment) }, invoices)
+    const bankAccount = transaction.accountType === "CHECKING" || transaction.accountType === "SAVINGS";
+    const sameConditions = bankAccount && !transaction.isCard && transaction.kind === "EXPENSE";
+    transaction.possibleCardPayment = sameConditions && (hasPossibleCardPaymentMatch({ date: transaction.date, amountCents: transaction.amountCents, origin: transaction.origin ?? "", isCardPayment: Boolean(transaction.isCardPayment) }, cardInvoices)
       || (!transaction.isCardPayment && transaction.origin !== "MANUAL" && matchCardPaymentDebit({ date: transaction.date, amountCents: transaction.amountCents, description: transaction.description }, cardInvoices) !== "none"));
   }
 

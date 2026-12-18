@@ -481,9 +481,16 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
     expect(inserted[0]).toMatchObject({ externalId: "pluggy_cp", isCardPayment: true });
   });
 
-  it("aceita diferença de até 1% do total da fatura no match exato", async () => {
+  it("diferença de 1% do total vira suggested e não marca isCardPayment", async () => {
     invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
     const { inserted } = prepareDebit("PGTO FATURA CARTAO", 148.5);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(inserted[0]).toMatchObject({ isCardPayment: false });
+  });
+
+  it("débito automático de fatura com valor exato marca isCardPayment na inserção", async () => {
+    invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
+    const { inserted } = prepareDebit("DEBITO AUTOMATICO FATURA", 150);
     await syncOpenFinanceForUser("owner", id, "manual");
     expect(inserted[0]).toMatchObject({ isCardPayment: true });
   });
