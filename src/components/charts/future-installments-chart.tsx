@@ -4,6 +4,7 @@ import { useId } from "react";
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
 import type { FutureInstallmentMonth } from "@/lib/card-installments";
 import { monthShortLabel } from "@/lib/dates";
+import type { Locale } from "@/lib/i18n/config";
 import { useLocale } from "@/lib/i18n/context";
 import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 import { formatAxisCents } from "@/lib/money";
@@ -25,6 +26,25 @@ const commitmentSeries = [
   { key: "recurringCents", name: "Assinaturas no cartão", color: VIZ.variable },
 ];
 
+export function toFutureInstallmentsChartRows(
+  months: FutureInstallmentMonth[],
+  locale: Locale,
+) {
+  return months.map((row) => {
+    const match = /^(\d{4})-(\d{2})$/.exec(row.ref);
+    const label = match
+      ? monthShortLabel({ year: Number(match[1]), month: Number(match[2]) }, locale)
+      : row.ref;
+    return {
+      monthRef: row.ref,
+      label,
+      installmentsCents: row.installmentsCents,
+      recurringCents: row.recurringCents,
+      totalCents: row.totalCents,
+    };
+  });
+}
+
 export function FutureInstallmentsChart({
   months,
   loading = false,
@@ -37,19 +57,7 @@ export function FutureInstallmentsChart({
   const { hidden } = useHideValues();
   const patternId = `installments-${useId()}`;
 
-  const data = months.map((row) => {
-    const match = /^(\d{4})-(\d{2})$/.exec(row.ref);
-    const label = match
-      ? monthShortLabel({ year: Number(match[1]), month: Number(match[2]) }, locale)
-      : row.ref;
-    return {
-      ref: row.ref,
-      label,
-      installmentsCents: row.installmentsCents,
-      recurringCents: row.recurringCents,
-      totalCents: row.totalCents,
-    };
-  });
+  const data = toFutureInstallmentsChartRows(months, locale);
 
   const touch = useChartTouch(data.length, true);
   const scale = getMoneyScale(data.map((row) => row.installmentsCents + row.recurringCents));
@@ -100,7 +108,7 @@ export function FutureInstallmentsChart({
             isAnimationActive={false}
           >
             {data.map((row) => (
-              <Cell key={row.ref} />
+              <Cell key={row.monthRef} />
             ))}
           </Bar>
           <Bar
@@ -113,7 +121,7 @@ export function FutureInstallmentsChart({
             isAnimationActive={false}
           >
             {data.map((row) => (
-              <Cell key={row.ref} />
+              <Cell key={row.monthRef} />
             ))}
           </Bar>
         </BarChart>
