@@ -10,6 +10,8 @@ import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { formatCents, formatCentsPlain } from "@/lib/money";
+import { SensitiveMoney } from "@/components/ui/money";
+import { computeBudgetPacing } from "@/lib/budget-pacing";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { cn } from "@/lib/cn";
 import type { BudgetRow, BudgetStatus } from "@/server/queries";
@@ -31,7 +33,15 @@ const STATUS_TEXT: Record<BudgetStatus, string> = {
   "sem-limite": "var(--text-muted)",
 };
 
-export function BudgetList({ rows, monthRef }: { rows: BudgetRow[]; monthRef: MonthRef }) {
+export function BudgetList({
+  rows,
+  monthRef,
+  monthProgress = 0,
+}: {
+  rows: BudgetRow[];
+  monthRef: MonthRef;
+  monthProgress?: number;
+}) {
   const locale = useLocale();
   const confirm = useConfirm();
   const [applyingAll, startTransition] = useTransition();
@@ -124,14 +134,22 @@ export function BudgetList({ rows, monthRef }: { rows: BudgetRow[]; monthRef: Mo
 
       <ul className="space-y-3 sm:space-y-0 sm:divide-y 2xl:grid 2xl:grid-cols-2 2xl:gap-x-6 2xl:divide-y-0 2xl:[&>li]:border-b">
         {rows.map((row) => (
-          <Row key={row.categoryId} row={row} monthRef={monthRef} />
+          <Row key={row.categoryId} row={row} monthRef={monthRef} monthProgress={monthProgress} />
         ))}
       </ul>
     </div>
   );
 }
 
-function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
+function Row({
+  row,
+  monthRef,
+  monthProgress,
+}: {
+  row: BudgetRow;
+  monthRef: MonthRef;
+  monthProgress: number;
+}) {
   const locale = useLocale();
   const confirm = useConfirm();
   const serverValue = row.limitCents === null ? "" : formatCentsPlain(row.limitCents, locale);
@@ -212,6 +230,17 @@ function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
     row.limitCents !== null && row.status !== "estourou" && row.projectedCents > row.limitCents;
 
   const hasSuggestion = Boolean(row.suggestedLimitCents && row.suggestedLimitCents > 0);
+  const pacing =
+    row.limitCents !== null
+      ? computeBudgetPacing({
+          year: monthRef.year,
+          month: monthRef.month,
+          monthProgress,
+          limitCents: row.limitCents,
+          spentCents: row.spentCents,
+          nature: row.nature,
+        })
+      : null;
 
   return (
     <li
@@ -232,7 +261,7 @@ function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
 
         <div className="col-span-3 flex min-w-0 flex-wrap items-center gap-2">
           <span className="tnum w-full break-all text-[0.875rem] font-semibold sm:w-auto">
-            {formatCents(row.spentCents, locale)}
+            <SensitiveMoney cents={row.spentCents} locale={locale} />
           </span>
           <span className="muted text-[0.8125rem]">{translatePlanning(locale, "de")}</span>
           <div className="relative min-w-0 flex-1 sm:ml-auto sm:flex-none">
@@ -263,7 +292,7 @@ function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
           <span className="text-[var(--text-muted)]">
             {translatePlanning(locale, "sugerido")}{" "}
             <strong className="font-semibold text-[var(--foreground)]">
-              {formatCents(row.suggestedLimitCents!, locale)}
+              <SensitiveMoney cents={row.suggestedLimitCents!} locale={locale} />
             </strong>{" "}
             <span className="text-[0.6875rem] text-[var(--text-muted)]">
               ({translateServer(locale, row.suggestionLabel ?? "")})
@@ -279,26 +308,58 @@ function Row({ row, monthRef }: { row: BudgetRow; monthRef: MonthRef }) {
         </div>
       ) : null}
 
-      {row.limitCents !== null ? (
+      {row.limitCents !== null && pacing ? (
         <>
           <Progress
             label={translatePlanning(locale, "{0}: {1}% do limite", row.name, row.usedPct)}
             value={row.usedPct}
             color={color}
             height={7}
+            marker={pacing.isCurrentMonth ? pacing.expectedPct : undefined}
+            markerLabel={
+              pacing.isCurrentMonth
+                ? translatePlanning(locale, "Ritmo esperado do mês ({0}%)", pacing.expectedPct)
+                : undefined
+            }
           />
           <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-xs [overflow-wrap:anywhere]">
             <span className="tnum font-medium" style={{ color: textColor }}>
               {row.usedPct}{translatePlanning(locale, "% do limite")} </span>
             <span className="muted tnum">
-              {row.remainingCents >= 0
-                ? translatePlanning(locale, "ainda cabem {0}", formatCents(row.remainingCents, locale))
-                : translatePlanning(locale, "passou {0}", formatCents(Math.abs(row.remainingCents), locale))}
+              {(() => {
+                const [before, after] = translatePlanning(
+                  locale,
+                  row.remainingCents >= 0 ? "ainda cabem {0}" : "passou {0}",
+                ).split("{0}");
+                return (
+                  <>
+                    {before}
+                    <SensitiveMoney cents={Math.abs(row.remainingCents)} locale={locale} />
+                    {after}
+                  </>
+                );
+              })()}
             </span>
+            {pacing.isCurrentMonth && pacing.dailyCapCents > 0 ? (() => {
+              const [before, after] = translatePlanning(locale, "até {0}/dia").split("{0}");
+              return (
+                <span className="muted tnum">
+                  {before}
+                  <SensitiveMoney cents={pacing.dailyCapCents} locale={locale} />
+                  {after}
+                </span>
+              );
+            })() : null}
+            {pacing.isAheadOfPace && row.status === "ok" ? (
+              <span className="inline-flex items-center gap-1 font-medium text-[var(--text-warn)]">
+                {translatePlanning(locale, "Ritmo acelerado")}
+              </span>
+            ) : null}
             {projetaEstouro ? (
               <span className="ml-auto inline-flex items-center gap-1.5 text-[var(--text-warn)]">
                 <TrendingUp className="size-3.5" />
-                {translatePlanning(locale, "No ritmo atual fecha em")} {formatCents(row.projectedCents, locale)}
+                {translatePlanning(locale, "No ritmo atual fecha em")}{" "}
+                <SensitiveMoney cents={row.projectedCents} locale={locale} />
               </span>
             ) : null}
             {row.status === "estourou" ? (

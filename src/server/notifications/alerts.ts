@@ -22,7 +22,7 @@ export async function loadAlertEvents(userId: string, now: Date): Promise<Notifi
       .from(bills)
       .where(and(eq(bills.userId, userId), eq(bills.paid, false),
         sql`(${bills.year} * 12 + ${bills.month}) between ${index - 1} and ${index + 1}`)),
-    db.select({ id: budgets.id, categoryId: budgets.categoryId, name: categories.name, limitCents: budgets.limitCents })
+    db.select({ id: budgets.id, categoryId: budgets.categoryId, name: categories.name, nature: categories.nature, limitCents: budgets.limitCents })
       .from(budgets)
       .leftJoin(categories, and(eq(categories.id, budgets.categoryId), eq(categories.userId, userId)))
       .where(and(eq(budgets.userId, userId), eq(budgets.periodYear, year), eq(budgets.periodMonth, month))),
@@ -56,6 +56,7 @@ export async function loadAlertEvents(userId: string, now: Date): Promise<Notifi
       date: new Date(today.getTime() + card.diffDays * DAY).toISOString().slice(0, 10), diffDays: card.diffDays })),
     cardsClosing: context.cardClosings.map((card) => ({ id: card.id, cardName: card.cardName, date: card.closingDate, diffDays: card.diffDays })),
     budgets: budgetRows.map((budget) => ({ id: budget.id, name: budget.name ?? "Categoria sem gastos",
+      nature: budget.nature === "FIXED" ? "FIXED" : budget.nature === "VARIABLE" ? "VARIABLE" : undefined,
       limitCents: Number(budget.limitCents), spentCents: spentByCategory.get(budget.categoryId) ?? 0 })),
     goals: goalRows.map((goal) => ({ id: goal.id, name: goal.name, savedCents: Number(goal.savedCents),
       targetCents: Number(goal.targetCents), targetDate: goal.targetDate ? goal.targetDate.toISOString().slice(0, 10) : null })),

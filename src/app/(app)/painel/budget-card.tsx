@@ -55,6 +55,10 @@ export function BudgetCard({
   const atRisk = overview.rows
     .filter((r) => r.status === "estourou" || r.status === "atencao")
     .slice(0, 3);
+  const expectedPacePct =
+    overview.monthProgress > 0 && overview.monthProgress < 1
+      ? Math.round(overview.monthProgress * 100)
+      : undefined;
 
   return (
     <section aria-label={dict["Orçamento do mês"]} className={cn("h-full", className)}>
@@ -83,7 +87,18 @@ export function BudgetCard({
         value={usage}
         color={color}
         height={4}
+        marker={expectedPacePct}
+        markerLabel={
+          expectedPacePct !== undefined
+            ? dict["Ritmo esperado: {0}% do mês"].replace("{0}", String(expectedPacePct))
+            : undefined
+        }
       />
+      {expectedPacePct !== undefined ? (
+        <p className="mt-1.5 text-[0.6875rem] text-[var(--text-muted)]">
+          {dict["Ritmo esperado: {0}% do mês"].replace("{0}", String(expectedPacePct))}
+        </p>
+      ) : null}
 
       {atRisk.length ? (
         <ul className="mt-3.5 space-y-2 text-xs" role="list">

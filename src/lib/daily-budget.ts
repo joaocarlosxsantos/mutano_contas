@@ -4,6 +4,7 @@ export type DailyBudgetInput = {
   incomeCents: number;
   expenseSoFarCents: number;
   spentTodayCents?: number;
+  pendingCommitmentsCents?: number;
   dayOfMonth: number;
   daysInMonth: number;
 };
@@ -12,6 +13,7 @@ export type DailyBudgetResult = {
   dailyAllowanceCents: number;
   remainingTodayCents: number;
   availableForRestOfMonthCents: number;
+  pendingCommitmentsCents: number;
   daysRemainingWithToday: number;
   status: "ok" | "tight" | "exceeded";
 };
@@ -24,20 +26,26 @@ export function calculateDailyBudget({
   incomeCents,
   expenseSoFarCents,
   spentTodayCents = 0,
+  pendingCommitmentsCents = 0,
   dayOfMonth,
   daysInMonth,
 }: DailyBudgetInput): DailyBudgetResult {
   const safeDaysInMonth = Math.max(1, daysInMonth);
   const clampedDay = Math.min(safeDaysInMonth, Math.max(1, dayOfMonth));
   const daysRemainingWithToday = Math.max(1, safeDaysInMonth - clampedDay + 1);
+  const safePending = Math.max(
+    0,
+    Math.trunc(Number.isFinite(pendingCommitmentsCents ?? 0) ? (pendingCommitmentsCents ?? 0) : 0),
+  );
 
-  const availableForRestOfMonthCents = incomeCents - expenseSoFarCents;
+  const availableForRestOfMonthCents = incomeCents - expenseSoFarCents - safePending;
 
   if (availableForRestOfMonthCents <= 0) {
     return {
       dailyAllowanceCents: 0,
       remainingTodayCents: 0,
       availableForRestOfMonthCents,
+      pendingCommitmentsCents: safePending,
       daysRemainingWithToday,
       status: "exceeded",
     };
@@ -53,6 +61,7 @@ export function calculateDailyBudget({
     dailyAllowanceCents,
     remainingTodayCents,
     availableForRestOfMonthCents,
+    pendingCommitmentsCents: safePending,
     daysRemainingWithToday,
     status,
   };
@@ -75,8 +84,13 @@ export function formatDailyBudgetSummary(budget: DailyBudgetResult): string {
   const totalLeft = formatCents(budget.availableForRestOfMonthCents);
   const days = budget.daysRemainingWithToday;
 
+  const pendingNote =
+    budget.pendingCommitmentsCents > 0
+      ? ` Já reservando ${formatCents(budget.pendingCommitmentsCents)} para contas pendentes.`
+      : "";
+
   return (
     `Hoje você pode gastar até ${remainingToday} ` +
-    `(meta de ${allowance}/dia com base em ${totalLeft} disponíveis para os ${days} dias restantes no mês).`
+    `(meta de ${allowance}/dia com base em ${totalLeft} disponíveis para os ${days} dias restantes no mês).${pendingNote}`
   );
 }

@@ -49,5 +49,71 @@ describe("calculateDailyBudget", () => {
     expect(text).toContain("Hoje você pode gastar até");
     expect(text).toContain("R$");
     expect(text).toContain("15 dias restantes");
+    expect(text).not.toContain("reservando");
+  });
+
+  it("desconta compromissos pendentes da margem diária e muda status para tight ou exceeded", () => {
+    const tight = calculateDailyBudget({
+      incomeCents: 300000,
+      expenseSoFarCents: 150000,
+      pendingCommitmentsCents: 135000,
+      dayOfMonth: 16,
+      daysInMonth: 30,
+    });
+    expect(tight.pendingCommitmentsCents).toBe(135000);
+    expect(tight.availableForRestOfMonthCents).toBe(15000);
+    expect(tight.dailyAllowanceCents).toBe(1000);
+    expect(tight.status).toBe("tight");
+
+    const exceeded = calculateDailyBudget({
+      incomeCents: 300000,
+      expenseSoFarCents: 150000,
+      pendingCommitmentsCents: 160000,
+      dayOfMonth: 16,
+      daysInMonth: 30,
+    });
+    expect(exceeded.pendingCommitmentsCents).toBe(160000);
+    expect(exceeded.availableForRestOfMonthCents).toBe(-10000);
+    expect(exceeded.dailyAllowanceCents).toBe(0);
+    expect(exceeded.remainingTodayCents).toBe(0);
+    expect(exceeded.status).toBe("exceeded");
+    expect(formatDailyBudgetSummary(exceeded)).not.toContain("reservando");
+  });
+
+  it("clampa valores negativos ou não finitos de pendingCommitmentsCents em 0", () => {
+    const neg = calculateDailyBudget({
+      incomeCents: 300000,
+      expenseSoFarCents: 150000,
+      pendingCommitmentsCents: -5000,
+      dayOfMonth: 16,
+      daysInMonth: 30,
+    });
+    expect(neg.pendingCommitmentsCents).toBe(0);
+    expect(neg.availableForRestOfMonthCents).toBe(150000);
+
+    const nan = calculateDailyBudget({
+      incomeCents: 300000,
+      expenseSoFarCents: 150000,
+      pendingCommitmentsCents: Number.NaN,
+      dayOfMonth: 16,
+      daysInMonth: 30,
+    });
+    expect(nan.pendingCommitmentsCents).toBe(0);
+    expect(nan.availableForRestOfMonthCents).toBe(150000);
+  });
+
+  it("inclui nota de reserva no resumo do Telegram quando há compromissos pendentes", () => {
+    const budget = calculateDailyBudget({
+      incomeCents: 300000,
+      expenseSoFarCents: 100000,
+      pendingCommitmentsCents: 50000,
+      dayOfMonth: 16,
+      daysInMonth: 30,
+    });
+
+    const text = formatDailyBudgetSummary(budget);
+    expect(text).toContain("Já reservando");
+    expect(text).toContain("500,00");
+    expect(text).toContain("para contas pendentes");
   });
 });

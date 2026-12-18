@@ -43,6 +43,10 @@ export default async function BudgetPage({
   const usoDoOrcamento = overview.totalLimitCents
     ? (overview.budgetedSpentCents / overview.totalLimitCents) * 100
     : 0;
+  const expectedPacePct =
+    overview.monthProgress > 0 && overview.monthProgress < 1
+      ? Math.round(overview.monthProgress * 100)
+      : undefined;
 
   return (
     <>
@@ -101,7 +105,7 @@ export default async function BudgetPage({
                   ) : null}
                 </div>
 
-                <BudgetList rows={overview.rows} monthRef={ref} />
+                <BudgetList rows={overview.rows} monthRef={ref} monthProgress={overview.monthProgress} />
               </Card>
             </>
           )}
@@ -145,6 +149,12 @@ export default async function BudgetPage({
                     : "var(--color-money-in)"
               }
               height={6}
+              marker={expectedPacePct}
+              markerLabel={
+                expectedPacePct !== undefined
+                  ? translatePlanning(locale, "Ritmo esperado do mês ({0}%)", expectedPacePct)
+                  : undefined
+              }
             />
 
             <ul className="mt-5 space-y-3 text-[0.8125rem]">

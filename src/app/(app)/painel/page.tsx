@@ -372,6 +372,7 @@ export default async function DashboardPage({
             historyDays={dailyAnalysis.historyDays}
             availableBalanceCents={dailyAnalysis.availableBalanceCents}
             reservedCommitmentsCents={dailyAnalysis.reservedCommitmentsCents}
+            pendingBillsCount={pendingBillsCount}
           />
         )}
         <ForecastCard locale={locale} forecast={forecast} monthName={monthLabel(ref, locale)} />
