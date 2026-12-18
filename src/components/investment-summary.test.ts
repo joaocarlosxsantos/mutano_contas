@@ -7,7 +7,7 @@ import { InvestmentSummary } from "./investment-summary";
 function balance(partial = false): BalancesOverview {
   return {
     accounts: [{ id: "investment", name: "CDB", type: "INVESTMENT", institution: null, color: "#000000", openingBalanceCents: 0, openingBalanceDate: null, incomeCents: 0, expenseCents: 0, balanceCents: 2000, transactionCount: 0, financeMode: "integracao", bankBalanceCents: partial ? null : 2000, bankBalanceAt: null }],
-    availableCents: 1000, investedCents: 2000, netWorthCents: 4000, savedInGoalsCents: 1000, debtBalanceCents: 0, totalIncomplete: partial, needsOpeningBalance: false,
+    availableCents: 1000, investedCents: 2000, netWorthCents: 4000, savedInGoalsCents: 1000, allocatedInAccountsCents: 0, debtBalanceCents: 0, totalIncomplete: partial, needsOpeningBalance: false,
   };
 }
 

@@ -225,6 +225,13 @@
       "when": 1797602261952,
       "tag": "0031_broken_lifeguard",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1797612294691,
+      "tag": "0032_purple_havok",
+      "breakpoints": true
     }
   ]
 }

@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Hint } from "@/components/ui/hint";
 import { EmptyState } from "@/components/ui/empty";
-import { Money } from "@/components/ui/money";
+import { Money, SensitiveMoney } from "@/components/ui/money";
 import { type Locale } from "@/lib/i18n/config";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import { AccountList } from "./account-list";
@@ -120,9 +120,19 @@ export default async function AccountsPage() {
             <ul className="space-y-2.5 text-[0.8125rem]">
               <Row label={dict["Disponível em contas"]} value={overview.availableCents} incomplete={overview.totalIncomplete} incompleteLabel={dict["Total incompleto"]} />
               {overview.accounts.some((account) => account.type === "INVESTMENT") ? <Row label={dict["Investido"]} value={overview.investedCents} incomplete={overview.accounts.some((account) => account.type === "INVESTMENT" && account.financeMode === "integracao" && account.bankBalanceCents === null)} incompleteLabel={dict["Total incompleto"]} /> : null}
-              <Row label={dict["Guardado em metas"]} value={overview.savedInGoalsCents} />
+              <Row
+                label={overview.allocatedInAccountsCents > 0 ? dict["Metas externas"] : dict["Guardado em metas"]}
+                value={overview.savedInGoalsCents}
+              />
               <Row label={dict["Dívidas"]} value={-overview.debtBalanceCents} negative />
             </ul>
+
+            {overview.allocatedInAccountsCents > 0 ? (
+              <p className="muted mt-3 text-xs leading-relaxed">
+                <SensitiveMoney cents={overview.allocatedInAccountsCents} locale={locale} />{" "}
+                {dict["em metas vinculadas a contas já estão incluídos no saldo das contas acima e não são somados duas vezes."]}
+              </p>
+            ) : null}
 
             <p className="muted mt-4 text-xs leading-relaxed">
               {overview.totalIncomplete ? dict["Total incompleto: falta snapshot bancário de uma ou mais contas integradas."] : dict["Consolidação baseada em saldos manuais e snapshots bancários disponíveis."]}

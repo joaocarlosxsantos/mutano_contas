@@ -1157,7 +1157,13 @@ export const ptBR = {
   "Ativo": "Ativo",
   "Configurar": "Configurar",
   "Ver conexão": "Ver conexão",
-  "Guia de configuração Pluggy": "Guia de configuração Pluggy"
+  "Guia de configuração Pluggy": "Guia de configuração Pluggy",
+  "Compare o saldo investido com sua meta de investimento. Metas vinculadas a uma conta não são somadas duas vezes no patrimônio líquido, enquanto metas sem vínculo seguem como origem externa.": "Compare o saldo investido com sua meta de investimento. Metas vinculadas a uma conta não são somadas duas vezes no patrimônio líquido, enquanto metas sem vínculo seguem como origem externa.",
+  "Origem do valor": "Origem do valor",
+  "Origem externa (fora das contas)": "Origem externa (fora das contas)",
+  "Origem externa": "Origem externa",
+  "Alterar origem": "Alterar origem",
+  "Origem:": "Origem:"
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -2317,7 +2323,13 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Ativo": "Active",
   "Configurar": "Set up",
   "Ver conexão": "View connection",
-  "Guia de configuração Pluggy": "Pluggy setup guide"
+  "Guia de configuração Pluggy": "Pluggy setup guide",
+  "Compare o saldo investido com sua meta de investimento. Metas vinculadas a uma conta não são somadas duas vezes no patrimônio líquido, enquanto metas sem vínculo seguem como origem externa.": "Compare your invested balance with your investment goal. Goals linked to an account are not counted twice in net worth, while unlinked goals remain as external origin.",
+  "Origem do valor": "Origin of funds",
+  "Origem externa (fora das contas)": "External origin (outside accounts)",
+  "Origem externa": "External origin",
+  "Alterar origem": "Change origin",
+  "Origem:": "Origin:"
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }

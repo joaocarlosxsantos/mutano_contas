@@ -2,7 +2,7 @@
 
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { useLocale } from "@/lib/i18n/context";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { LifeBuoy } from "lucide-react";
 import { upsertEmergencyGoal, contributeToGoal } from "@/server/actions/goals";
 import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
@@ -11,10 +11,11 @@ import { Card } from "@/components/ui/card";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
-import { MoneyInput } from "@/components/ui/field";
+import { MoneyInput, Select } from "@/components/ui/field";
 import { formatCents } from "@/lib/money";
 import { monthsToTarget, monthsOfRunway } from "@/lib/finance";
 import { GoalRecurringControl, type PlainGoalRecurringRule } from "./goal-recurring-control";
+import { GoalOriginBadge, GoalOriginEditor, type OriginAccount } from "./goal-origin-control";
 
 export function EmergencyPanel({
   target,
@@ -23,6 +24,8 @@ export function EmergencyPanel({
   costBase,
   usingRealCost,
   goalId,
+  accountId = null,
+  accounts = [],
   monthlyCapacity,
   recurringRule,
 }: {
@@ -32,11 +35,16 @@ export function EmergencyPanel({
   costBase: number;
   usingRealCost: boolean;
   goalId: string | null;
+  accountId?: string | null;
+  accounts?: OriginAccount[];
   monthlyCapacity: number;
   recurringRule?: PlainGoalRecurringRule | null;
 }) {
   const locale = useLocale();
   const [pending, start] = useTransition();
+  const [selectedAccountId, setSelectedAccountId] = useState(accountId ?? "");
+  const [originOpen, setOriginOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const missing = Math.max(0, target - saved);
   const runway = monthsOfRunway(saved, costBase);
   const eta = monthsToTarget(saved, monthlyCapacity, 0, target);
@@ -49,7 +57,10 @@ export function EmergencyPanel({
           <LifeBuoy className="size-5" />
         </span>
         <div className="min-w-0 flex-1">
-          <h2 className="text-[0.9375rem] font-semibold tracking-tight">{translatePlanning(locale, "Reserva de emergência")}</h2>
+          <div className="flex flex-wrap items-center gap-2">
+            <h2 className="text-[0.9375rem] font-semibold tracking-tight">{translatePlanning(locale, "Reserva de emergência")}</h2>
+            {goalId ? <GoalOriginBadge accountId={accountId} accounts={accounts} /> : null}
+          </div>
           <p className="muted mt-0.5 text-[0.8125rem] leading-snug">
             {months} {translatePlanning(locale, "meses de custo de vida (")}{formatCents(costBase, locale)}{translatePlanning(locale, "/mês")} {usingRealCost ? translatePlanning(locale, ", média real dos seus gastos") : translatePlanning(locale, ", estimado a partir da renda")}).
           </p>
@@ -78,36 +89,85 @@ export function EmergencyPanel({
       </div>
 
       {goalId ? (
-        <form
-          className="mt-5 flex flex-wrap items-end gap-2"
-          action={async (formData) => {
-            await contributeToGoal(goalId, formData);
-          }}
-        >
-          <div className="min-w-40 flex-1">
-            <label className="mb-1.5 block text-[0.8125rem] font-medium">{translatePlanning(locale, "Registrar aporte")}</label>
-            <MoneyInput className="min-h-12 min-w-0 max-w-full text-base!" name="amount" inputMode="decimal" placeholder={translatePlanning(locale, "0,00")} required />
-          </div>
-          <Button className="min-h-11 min-w-11" type="submit" name="mode" value="add">
-            {translatePlanning(locale, "Guardar")} </Button>
-          <Button className="min-h-11 min-w-11"
-            type="submit"
-            name="mode"
-            value="withdraw"
-            variant="outline"
-            formNoValidate={false}
-            title={translatePlanning(locale, "Registrar um resgate da reserva")}
+        <>
+          <form
+            className="mt-5 flex flex-wrap items-end gap-2"
+            action={async (formData) => {
+              await contributeToGoal(goalId, formData);
+            }}
           >
-            {translatePlanning(locale, "Resgatar")} </Button>
-        </form>
+            <div className="min-w-40 flex-1">
+              <label className="mb-1.5 block text-[0.8125rem] font-medium">{translatePlanning(locale, "Registrar aporte")}</label>
+              <MoneyInput className="min-h-12 min-w-0 max-w-full text-base!" name="amount" inputMode="decimal" placeholder={translatePlanning(locale, "0,00")} required />
+            </div>
+            <Button className="min-h-11 min-w-11" type="submit" name="mode" value="add">
+              {translatePlanning(locale, "Guardar")} </Button>
+            <Button className="min-h-11 min-w-11"
+              type="submit"
+              name="mode"
+              value="withdraw"
+              variant="outline"
+              formNoValidate={false}
+              title={translatePlanning(locale, "Registrar um resgate da reserva")}
+            >
+              {translatePlanning(locale, "Resgatar")} </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              className="min-h-11 min-w-11"
+              onClick={() => setOriginOpen((v) => !v)}
+            >
+              {originOpen ? translatePlanning(locale, "Fechar") : translatePlanning(locale, "Alterar origem")}
+            </Button>
+          </form>
+
+          <GoalOriginEditor
+            goalId={goalId}
+            accountId={accountId}
+            accounts={accounts}
+            open={originOpen}
+            onClose={() => setOriginOpen(false)}
+          />
+        </>
       ) : (
-        <div className="mt-5">
+        <div className="mt-5 space-y-3">
+          <div>
+            <label className="mb-1.5 block text-[0.8125rem] font-medium" htmlFor="emergency-origin-select">
+              {translatePlanning(locale, "Origem do valor")}
+            </label>
+            <Select
+              id="emergency-origin-select"
+              className="min-h-12 min-w-0 max-w-full text-base!"
+              value={selectedAccountId}
+              disabled={pending}
+              onChange={(e) => setSelectedAccountId(e.target.value)}
+            >
+              <option value="">{translatePlanning(locale, "Origem externa (fora das contas)")}</option>
+              {accounts.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name} ({translatePlanning(locale, a.type)})
+                </option>
+              ))}
+            </Select>
+          </div>
           <Button className="min-h-11 min-w-11"
             disabled={pending || target <= 0}
-            onClick={() => start(async () => void (await upsertEmergencyGoal(target)))}
+            onClick={() => {
+              setError(null);
+              start(async () => {
+                const res = await upsertEmergencyGoal(target, selectedAccountId || null);
+                if (res.error) setError(res.error);
+              });
+            }}
           >
             {pending ? translatePlanning(locale, "Criando...") : translatePlanning(locale, "Criar minha reserva de emergência")}
           </Button>
+          {error ? (
+            <div role="alert">
+              <Hint tone="warn">{error}</Hint>
+            </div>
+          ) : null}
           {target <= 0 ? (
             <p className="muted mt-2 text-xs">
               {translatePlanning(locale, "Informe sua renda em Configurações para o sistema calcular a meta.")} </p>

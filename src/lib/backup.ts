@@ -48,6 +48,7 @@ export type BackupData = {
     color: string;
     note: string | null;
     archived: boolean;
+    accountId?: string | null;
   }>;
   goalContributions: Array<{
     id: string;
@@ -130,7 +131,7 @@ export function buildBackup(rows: {
   accounts: Array<Pick<typeof accountsTable.$inferSelect, "id" | "name" | "type" | "institution" | "color" | "openingBalanceCents" | "archived">>;
   categories: Array<Pick<typeof categoriesTable.$inferSelect, "id" | "name" | "kind" | "nature" | "color" | "keywords" | "archived">>;
   transactions: Array<Pick<typeof transactionsTable.$inferSelect, "id" | "date" | "description" | "amountCents" | "kind" | "nature" | "notes" | "isTransfer" | "installmentNumber" | "installmentTotal">>;
-  goals: Array<Pick<typeof goalsTable.$inferSelect, "id" | "name" | "kind" | "targetCents" | "savedCents" | "targetDate" | "color" | "note" | "archived">>;
+  goals: Array<Pick<typeof goalsTable.$inferSelect, "id" | "name" | "kind" | "targetCents" | "savedCents" | "targetDate" | "color" | "note" | "archived"> & { accountId?: string | null }>;
   goalContributions: Array<Pick<typeof goalContributionsTable.$inferSelect, "id" | "goalId" | "deltaCents" | "date" | "note">>;
   debts: Array<Pick<typeof debtsTable.$inferSelect, "id" | "name" | "creditor" | "kind" | "balanceCents" | "monthlyRateBps" | "minimumPaymentCents" | "dueDay" | "note" | "archived">>;
   debtPayments: Array<Pick<typeof debtPaymentsTable.$inferSelect, "id" | "debtId" | "amountCents" | "date" | "note">>;
@@ -194,6 +195,7 @@ export function buildBackup(rows: {
       color: g.color,
       note: g.note,
       archived: g.archived,
+      accountId: g.accountId ?? null,
     })),
     goalContributions: rows.goalContributions.map((gc) => ({
       id: gc.id,

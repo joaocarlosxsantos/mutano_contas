@@ -16,6 +16,7 @@ import { cn } from "@/lib/cn";
 import { useConfirm } from "@/components/ui/confirm-dialog";
 import { Hint } from "@/components/ui/hint";
 import { GoalRecurringControl, type PlainGoalRecurringRule } from "./goal-recurring-control";
+import { GoalOriginBadge, GoalOriginEditor, type OriginAccount } from "./goal-origin-control";
 
 function localizedKIND_LABEL(locale: Locale): Record<string, string> { return {
   EMERGENCY_FUND: translatePlanning(locale, "Reserva"),
@@ -36,19 +37,23 @@ export type PlainGoal = {
   targetDate: string | null;
   color: string;
   note: string | null;
+  accountId?: string | null;
 };
 
 export function GoalCard({
   goal,
   monthsAtCurrentPace,
   recurringRule,
+  accounts = [],
 }: {
   goal: PlainGoal;
   monthsAtCurrentPace: number | null;
   recurringRule?: PlainGoalRecurringRule | null;
+  accounts?: OriginAccount[];
 }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
+  const [originOpen, setOriginOpen] = useState(false);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const confirm = useConfirm();
@@ -66,6 +71,7 @@ export function GoalCard({
             <span className="muted rounded-md bg-[var(--surface-2)] px-1.5 py-0.5 text-xs font-medium ring-1 ring-[var(--border)] ring-inset">
               {localizedKIND_LABEL(locale)[goal.kind] ?? translatePlanning(locale, "Meta")}
             </span>
+            <GoalOriginBadge accountId={goal.accountId} accounts={accounts} />
             {done ? (
               <span className="rounded-md bg-[var(--color-money-in-soft)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-in)]">
                 {translatePlanning(locale, "concluída")} </span>
@@ -136,13 +142,28 @@ export function GoalCard({
             {translatePlanning(locale, "No ritmo atual: ~")}{monthsAtCurrentPace} {monthsAtCurrentPace === 1 ? translatePlanning(locale, "mês") : translatePlanning(locale, "meses")}
           </span>
         ) : null}
-        <button
-          type="button"
-          onClick={() => setOpen((v) => !v)}
-          className="min-h-11 min-w-11 ml-auto cursor-pointer font-medium text-[var(--text-brand)] hover:underline"
-        >
-          {open ? translatePlanning(locale, "Fechar") : translatePlanning(locale, "Registrar aporte")}
-        </button>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setOriginOpen((v) => !v);
+              setOpen(false);
+            }}
+            className="min-h-11 min-w-11 cursor-pointer font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] hover:underline"
+          >
+            {originOpen ? translatePlanning(locale, "Fechar") : translatePlanning(locale, "Alterar origem")}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen((v) => !v);
+              setOriginOpen(false);
+            }}
+            className="min-h-11 min-w-11 cursor-pointer font-medium text-[var(--text-brand)] hover:underline"
+          >
+            {open ? translatePlanning(locale, "Fechar") : translatePlanning(locale, "Registrar aporte")}
+          </button>
+        </div>
       </div>
 
       {open ? (
@@ -163,6 +184,14 @@ export function GoalCard({
             {translatePlanning(locale, "Resgatar")} </Button>
         </form>
       ) : null}
+
+      <GoalOriginEditor
+        goalId={goal.id}
+        accountId={goal.accountId}
+        accounts={accounts}
+        open={originOpen}
+        onClose={() => setOriginOpen(false)}
+      />
 
       <GoalRecurringControl goalId={goal.id} rule={recurringRule ?? null} />
     </div>

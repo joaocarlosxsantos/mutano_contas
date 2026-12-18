@@ -435,10 +435,11 @@ export const goals = pgTable(
     color: varchar("color", { length: 9 }).notNull().default("#0ea5e9"),
     note: text("note"),
     archived: boolean("archived").notNull().default(false),
+    accountId: varchar("account_id", { length: 32 }).references(() => accounts.id, { onDelete: "set null" }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index("goals_user_idx").on(t.userId)],
+  (t) => [index("goals_user_idx").on(t.userId), index("goals_account_idx").on(t.accountId)],
 );
 
 export const goalContributions = pgTable(

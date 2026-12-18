@@ -46,7 +46,7 @@ it("separates manual and integrated investments from available cash, keeping bot
   query.mockImplementation(async (statement: string, params: unknown[]) => {
     expect(params).toContain("owner");
     if (statement.includes('from "transactions"')) return { rows: [["cash", "INCOME", 1000, 1], ["manual-investment", "EXPENSE", 2000, 1], ["pluggy-investment", "INCOME", 500000, 1]] };
-    if (statement.includes('from "goals"')) return { rows: [[5000]] };
+    if (statement.includes('from "goals"')) return { rows: [[5000, null]] };
     if (statement.includes('from "debts"')) return { rows: [[3000]] };
     return { rows: rows.map((row) => Object.keys(getTableColumns(accounts)).map((key) => row[key as keyof typeof row] ?? null)) };
   });
@@ -65,4 +65,40 @@ it("marks a missing investment snapshot as incomplete", async () => {
   const row: Record<string, unknown> = { id: "investment", userId: "owner", name: "Investment", type: "INVESTMENT", financeMode: "integracao", openingBalanceCents: 99999, color: "#294f59", archived: false, createdAt: "2026-01-01T00:00:00Z" };
   query.mockImplementation(async (statement: string) => ({ rows: statement.includes('from "accounts"') ? [Object.keys(getTableColumns(accounts)).map((key) => row[key] ?? null)] : [] }));
   expect(await getBalances("owner")).toMatchObject({ investedCents: 0, availableCents: 0, totalIncomplete: true });
+});
+
+it("handles external goals, account-linked goals without double counting, and archived-account goals", async () => {
+  const fixture = (id: string, type: string, openingBalanceCents: number) => ({
+    id, userId: "owner", name: id, type, financeMode: "manual", openingBalanceCents, bankBalanceCents: null,
+    color: "#294f59", archived: false, createdAt: "2026-01-01T00:00:00Z",
+  });
+  const rows = [
+    fixture("checking-1", "CHECKING", 10000),
+    fixture("inv-1", "INVESTMENT", 40000),
+  ];
+  query.mockImplementation(async (statement: string) => {
+    if (statement.includes('from "transactions"')) return { rows: [] };
+    if (statement.includes('from "goals"')) {
+      return {
+        rows: [
+          [5000, null], // meta externa
+          [12000, "checking-1"], // vinculada a CHECKING ativa -> allocatedInAccountsCents
+          [8000, "inv-1"], // vinculada a INVESTMENT ativa -> allocatedInAccountsCents
+          [3000, "archived-acc"], // vinculada a conta arquivada -> savedInGoalsCents
+        ],
+      };
+    }
+    if (statement.includes('from "debts"')) return { rows: [[0]] };
+    return { rows: rows.map((row) => Object.keys(getTableColumns(accounts)).map((key) => row[key as keyof typeof row] ?? null)) };
+  });
+
+  const result = await getBalances("owner");
+  expect(result).toMatchObject({
+    availableCents: 10000,
+    investedCents: 40000,
+    savedInGoalsCents: 8000, // 5000 (externa) + 3000 (conta arquivada)
+    allocatedInAccountsCents: 20000, // 12000 + 8000
+    debtBalanceCents: 0,
+    netWorthCents: 58000, // 10000 + 40000 + 8000 (sem contar 20000 duas vezes)
+  });
 });

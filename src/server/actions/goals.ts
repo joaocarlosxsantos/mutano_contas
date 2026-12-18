@@ -6,7 +6,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { and, eq } from "drizzle-orm";
 import { db } from "@/db";
-import { goalContributions, goals } from "@/db/schema";
+import { accounts, goalContributions, goals } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { effectiveDelta } from "@/lib/effectiveDelta";
 import { parseMoneyToCents, MAX_CENTS } from "@/lib/money";
@@ -22,6 +22,30 @@ function refresh() {
   revalidatePath("/metas");
   revalidatePath("/painel");
   revalidatePath("/projecoes");
+  revalidatePath("/contas");
+}
+
+async function resolveGoalAccountId(
+  userId: string,
+  rawAccountId: unknown,
+  locale: Locale,
+): Promise<{ accountId: string | null; error?: undefined } | { accountId?: undefined; error: string }> {
+  const normalized = typeof rawAccountId === "string" ? rawAccountId.trim() : "";
+  if (!normalized) {
+    return { accountId: null };
+  }
+
+  const [account] = await db
+    .select({ id: accounts.id, type: accounts.type })
+    .from(accounts)
+    .where(and(eq(accounts.id, normalized), eq(accounts.userId, userId), eq(accounts.archived, false)))
+    .limit(1);
+
+  if (!account || account.type === "CREDIT_CARD") {
+    return { error: translateServer(locale, "Selecione uma conta válida para vincular a meta.") };
+  }
+
+  return { accountId: account.id };
 }
 
 function localizedgoalSchema(locale: Locale) { return z.object({
@@ -58,6 +82,9 @@ export async function createGoal(_prev: ActionState, formData: FormData): Promis
     const savedCents = Math.abs(parseMoneyToCents(d.saved ?? "0"));
     if (savedCents > MAX_CENTS) return { error: translateServer(locale, "Valor muito alto.") };
 
+    const resolvedOrigin = await resolveGoalAccountId(userId, formData.get("accountId"), locale);
+    if (resolvedOrigin.error) return { error: resolvedOrigin.error };
+
     await db.insert(goals).values({
       userId,
       name: d.name,
@@ -68,6 +95,7 @@ export async function createGoal(_prev: ActionState, formData: FormData): Promis
       // a coluna guarda só hex (#rrggbb); qualquer outra coisa cai na cor padrão
       color: d.color && /^#[0-9a-fA-F]{6}$/.test(d.color) ? d.color : "#2349C9",
       note: d.note || null,
+      accountId: resolvedOrigin.accountId,
     });
 
     refresh();
@@ -144,13 +172,43 @@ export async function deleteGoal(goalId: string): Promise<ActionState> {
   }
 }
 
+export async function updateGoalOrigin(goalId: string, accountId: string | null): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
+  try {
+    const userId = await requireUserId();
+    const resolvedOrigin = await resolveGoalAccountId(userId, accountId, locale);
+    if (resolvedOrigin.error) return { error: resolvedOrigin.error };
+
+    const updated = await db
+      .update(goals)
+      .set({ accountId: resolvedOrigin.accountId, updatedAt: new Date() })
+      .where(and(eq(goals.id, goalId), eq(goals.userId, userId)))
+      .returning({ id: goals.id });
+
+    if (updated.length === 0) return { error: translateServer(locale, "Meta não encontrada.") };
+
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("updateGoalOrigin error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
+  }
+}
+
 /** Cria (ou atualiza) a meta de reserva de emergência calculada pelo sistema. */
-export async function upsertEmergencyGoal(targetCents: number): Promise<ActionState> {
+export async function upsertEmergencyGoal(targetCents: number, accountId?: string | null): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   try {
     const userId = await requireUserId();
     if (!Number.isSafeInteger(targetCents) || targetCents <= 0 || targetCents > MAX_CENTS) {
       return { error: translateServer(locale, "Valor inválido.") };
+    }
+
+    let resolvedAccountId: string | null | undefined;
+    if (accountId !== undefined) {
+      const resolved = await resolveGoalAccountId(userId, accountId, locale);
+      if (resolved.error) return { error: resolved.error };
+      resolvedAccountId = resolved.accountId;
     }
 
     const [existing] = await db
@@ -162,7 +220,12 @@ export async function upsertEmergencyGoal(targetCents: number): Promise<ActionSt
     if (existing) {
       await db
         .update(goals)
-        .set({ targetCents, archived: false, updatedAt: new Date() })
+        .set({
+          targetCents,
+          archived: false,
+          ...(resolvedAccountId !== undefined ? { accountId: resolvedAccountId } : {}),
+          updatedAt: new Date(),
+        })
         .where(and(eq(goals.id, existing.id), eq(goals.userId, userId)));
     } else {
       await db.insert(goals).values({
@@ -172,6 +235,7 @@ export async function upsertEmergencyGoal(targetCents: number): Promise<ActionSt
         targetCents,
         color: "#0891b2",
         note: translateServer(locale, "Dinheiro para imprevistos. Deve ficar em algo com liquidez diária."),
+        ...(resolvedAccountId !== undefined ? { accountId: resolvedAccountId } : {}),
       });
     }
 

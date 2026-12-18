@@ -72,6 +72,8 @@ export async function getExternalAccountsData(userId: string) {
       investmentsFormatted: fmt(balances.investedCents),
       savedInGoalsCents: balances.savedInGoalsCents,
       savedInGoalsFormatted: fmt(balances.savedInGoalsCents),
+      allocatedInAccountsCents: balances.allocatedInAccountsCents,
+      allocatedInAccountsFormatted: fmt(balances.allocatedInAccountsCents),
       debtBalanceCents: balances.debtBalanceCents,
       debtBalanceFormatted: fmt(balances.debtBalanceCents),
       totalNetWorthCents: balances.netWorthCents,

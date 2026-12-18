@@ -12,6 +12,7 @@ import { monthlySavingsNeeded } from "@/lib/finance";
 import { formatDate } from "@/lib/dates";
 
 import { GOAL_COLORS } from "@/lib/goal-colors";
+import type { OriginAccount } from "./goal-origin-control";
 
 const initial: ActionState = {};
 
@@ -24,13 +25,14 @@ function localizedKINDS(locale: Locale) { return [
 ]; }
 
 
-export function GoalComposer() {
+export function GoalComposer({ accounts = [] }: { accounts?: OriginAccount[] }) {
   const locale = useLocale();
   const [state, formAction] = useActionState(createGoal, initial);
   const ref = useRef<HTMLFormElement>(null);
   const [target, setTarget] = useState("");
   const [saved, setSaved] = useState("");
   const [targetDate, setTargetDate] = useState("");
+  const [accountId, setAccountId] = useState("");
 
   const targetCents = parseMoneyToCents(target);
   const savedCents = parseMoneyToCents(saved);
@@ -43,6 +45,7 @@ export function GoalComposer() {
       setTarget("");
       setSaved("");
       setTargetDate("");
+      setAccountId("");
     }
   }, [state]);
 
@@ -57,6 +60,22 @@ export function GoalComposer() {
           {localizedKINDS(locale).map((k) => (
             <option key={k.value} value={k.value}>
               {k.label}
+            </option>
+          ))}
+        </Select>
+      </Field>
+
+      <Field label={translatePlanning(locale, "Origem do valor")}>
+        <Select
+          className="min-h-12 min-w-0 max-w-full text-base!"
+          name="accountId"
+          value={accountId}
+          onChange={(e) => setAccountId(e.target.value)}
+        >
+          <option value="">{translatePlanning(locale, "Origem externa (fora das contas)")}</option>
+          {accounts.map((a) => (
+            <option key={a.id} value={a.id}>
+              {a.name} ({translatePlanning(locale, a.type)})
             </option>
           ))}
         </Select>

@@ -1208,6 +1208,7 @@ export type BalancesOverview = {
   /** Soma das contas de investimento (fora de availableCents, dentro do patrimônio). */
   investedCents: number;
   savedInGoalsCents: number;
+  allocatedInAccountsCents: number;
   debtBalanceCents: number;
   netWorthCents: number;
   /** Alguma conta ainda está sem saldo inicial informado? */
@@ -1230,6 +1231,7 @@ export async function getBalances(userId: string, connection: Pick<typeof db, "s
       availableCents: 0,
       investedCents: 0,
       savedInGoalsCents: 0,
+      allocatedInAccountsCents: 0,
       debtBalanceCents: 0,
       netWorthCents: 0,
       needsOpeningBalance: false,
@@ -1237,7 +1239,7 @@ export async function getBalances(userId: string, connection: Pick<typeof db, "s
     };
   }
 
-  const [movements, savedInGoals, debtRows] = await Promise.all([
+  const [movements, goalRows, debtRows] = await Promise.all([
     // Só contam os lançamentos a partir da data do saldo inicial de cada conta.
     connection
       .select({
@@ -1257,7 +1259,13 @@ export async function getBalances(userId: string, connection: Pick<typeof db, "s
       )
       .groupBy(txTable.accountId, txTable.kind),
 
-    getTotalSavedCents(userId, connection),
+    connection
+      .select({
+        savedCents: goalsTable.savedCents,
+        accountId: goalsTable.accountId,
+      })
+      .from(goalsTable)
+      .where(and(eq(goalsTable.userId, userId), eq(goalsTable.archived, false))),
 
     connection
       .select({ total: sql<number>`coalesce(sum(${debtsTable.balanceCents}), 0)::int` })
@@ -1303,11 +1311,24 @@ export async function getBalances(userId: string, connection: Pick<typeof db, "s
   const investedCents = sumOf(accounts.filter((a) => a.type === "INVESTMENT"));
   const debtBalanceCents = Number(debtRows[0]?.total ?? 0);
 
+  const activeAccountIds = new Set(accountRows.map((a) => a.id));
+  let allocatedInAccountsCents = 0;
+  let savedInGoals = 0;
+  for (const g of goalRows) {
+    const saved = Number(g.savedCents ?? 0);
+    if (g.accountId && activeAccountIds.has(g.accountId)) {
+      allocatedInAccountsCents += saved;
+    } else {
+      savedInGoals += saved;
+    }
+  }
+
   return {
     accounts,
     availableCents,
     investedCents,
     savedInGoalsCents: savedInGoals,
+    allocatedInAccountsCents,
     debtBalanceCents,
     netWorthCents: netWorth({
       availableCents: availableCents + investedCents,

@@ -10,7 +10,7 @@ describe("saldo Telegram na conexão da transação", () => {
     const results = [
       [{ ...account, id: "manual" }, { ...account, id: "integrated", financeMode: "integracao", bankBalanceCents: 2000 }, { ...account, id: "card", type: "CREDIT_CARD", openingBalanceCents: 99999 }],
       [{ accountId: "manual", kind: "INCOME", total: 500, count: 1 }, { accountId: "manual", kind: "EXPENSE", total: 200, count: 1 }],
-      [{ total: 100 }],
+      [{ savedCents: 100, accountId: null }],
       [{ total: 300 }],
     ];
     const select = vi.fn(() => {

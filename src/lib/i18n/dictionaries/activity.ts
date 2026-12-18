@@ -661,7 +661,9 @@ export const ptBR = {
   "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.": "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.",
   "Saúde & Reserva": "Saúde & Reserva",
   "Orçamento & 50/30/20": "Orçamento & 50/30/20",
-  "Análises & Dívidas": "Análises & Dívidas"
+  "Análises & Dívidas": "Análises & Dívidas",
+  "Metas externas": "Metas externas",
+  "em metas vinculadas a contas já estão incluídos no saldo das contas acima e não são somados duas vezes.": "em metas vinculadas a contas já estão incluídos no saldo das contas acima e não são somados duas vezes."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -1325,7 +1327,9 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Indicadores de reserva, orçamento, proporção 50/30/20 e patrimônio.": "Emergency reserve, budget, 50/30/20 split, and net worth indicators.",
   "Saúde & Reserva": "Health & Reserve",
   "Orçamento & 50/30/20": "Budget & 50/30/20",
-  "Análises & Dívidas": "Analytics & Debt"
+  "Análises & Dívidas": "Analytics & Debt",
+  "Metas externas": "External goals",
+  "em metas vinculadas a contas já estão incluídos no saldo das contas acima e não são somados duas vezes.": "in goals linked to accounts are already included in the account balances above and are not counted twice."
 };
 
 export type ActivityKey = keyof typeof ptBR;

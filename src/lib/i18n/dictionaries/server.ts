@@ -417,6 +417,7 @@ export const ptBR = {
   "Saldo retornado pela Pluggy é inválido.": "Saldo retornado pela Pluggy é inválido.",
   "Data de atualização do saldo inválida.": "Data de atualização do saldo inválida.",
   "Confira os empréstimos selecionados.": "Confira os empréstimos selecionados.",
+  "Selecione uma conta válida para vincular a meta.": "Selecione uma conta válida para vincular a meta.",
   "User not found": "User not found"
 };
 
@@ -837,6 +838,7 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Saldo retornado pela Pluggy é inválido.": "Balance returned by Pluggy is invalid.",
   "Data de atualização do saldo inválida.": "Invalid balance update timestamp.",
   "Confira os empréstimos selecionados.": "Check the selected loans.",
+  "Selecione uma conta válida para vincular a meta.": "Select a valid account to link the goal.",
   "User not found": "User not found"
 };
 

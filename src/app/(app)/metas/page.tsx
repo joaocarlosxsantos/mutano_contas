@@ -61,6 +61,12 @@ export default async function GoalsPage() {
     0,
     balanceCents(summary) || Math.round((user.monthlyIncomeCents * user.savingsTargetPct) / 100),
   );
+  const originAccounts = balances.accounts.map((a) => ({
+    id: a.id,
+    name: a.name,
+    type: a.type,
+    institution: a.institution,
+  }));
 
   return (
     <>
@@ -71,7 +77,7 @@ export default async function GoalsPage() {
 
       <GoalRecurringBanner count={goalRecurring.pending.length} amountCents={goalRecurring.pendingAmountCents} />
       <InvestmentSummary balance={balances}>
-        {translatePlanning(locale, "Compare o saldo investido com sua meta de investimento. Ele não é atribuído automaticamente às metas; os valores guardados continuam separados.")} </InvestmentSummary>
+        {translatePlanning(locale, "Compare o saldo investido com sua meta de investimento. Metas vinculadas a uma conta não são somadas duas vezes no patrimônio líquido, enquanto metas sem vínculo seguem como origem externa.")} </InvestmentSummary>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
@@ -82,6 +88,8 @@ export default async function GoalsPage() {
             costBase={costBase}
             usingRealCost={avgCost > 0}
             goalId={emergency?.id ?? null}
+            accountId={emergency?.accountId ?? null}
+            accounts={originAccounts}
             monthlyCapacity={monthlyCapacity}
             recurringRule={emergency ? (ruleByGoal.get(emergency.id) ?? null) : null}
           />
@@ -107,7 +115,9 @@ export default async function GoalsPage() {
                       targetDate: goal.targetDate ? goal.targetDate.toISOString().slice(0, 10) : null,
                       color: goal.color,
                       note: goal.note,
+                      accountId: goal.accountId ?? null,
                     }}
+                    accounts={originAccounts}
                     monthsAtCurrentPace={monthsToTarget(
                       goal.savedCents,
                       monthlyCapacity,
@@ -141,7 +151,7 @@ export default async function GoalsPage() {
                   : translatePlanning(locale, "Cadastre lançamentos para o sistema estimar quanto você consegue guardar.")
               }
             />
-            <MobileDisclosure label={translatePlanning(locale, "Preencher nova meta")}><GoalComposer /></MobileDisclosure>
+            <MobileDisclosure label={translatePlanning(locale, "Preencher nova meta")}><GoalComposer accounts={originAccounts} /></MobileDisclosure>
           </Card>
         </div>
       </div>
