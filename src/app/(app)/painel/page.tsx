@@ -35,6 +35,8 @@ import { dashboardForecast, forecastCalendar, type ForecastTotals } from "@/lib/
 import { getDashboardForecast } from "@/server/dashboard-forecast";
 import { getFutureCardCommitments } from "@/server/card-installments";
 import { getCashFlowTimeline } from "@/server/cash-flow-timeline";
+import { getNetWorthTrend } from "@/server/net-worth-trend";
+import { NetWorthTrendCard } from "@/components/net-worth-trend-card";
 import { loadSpendingForecast } from "@/server/telegram/spending-forecast";
 import { AtypicalSpendingBanner } from "@/components/atypical-spending-banner";
 import { getAtypicalSpendingToday } from "@/server/queries";
@@ -183,6 +185,7 @@ export default async function DashboardPage({
     atypicalSpending,
     futureCardCommitments,
     cashFlowTimeline,
+    netWorthTrend,
   } = await (async () => {
     try {
       const now = new Date();
@@ -277,7 +280,7 @@ export default async function DashboardPage({
   const isCurrentMonth = calendar.period === "current";
   const emptyTotals: ForecastTotals = { incomeCents: 0, expenseCents: 0, variableCents: 0, count: 0 };
 
-  const [forecast, dailyAnalysis, atypicalSpending, futureCardCommitments, cashFlowTimeline] = hasData
+  const [forecast, dailyAnalysis, atypicalSpending, futureCardCommitments, cashFlowTimeline, netWorthTrend] = hasData
     ? await Promise.all([
         getDashboardForecast(userId, ref, {
           now,
@@ -300,6 +303,10 @@ export default async function DashboardPage({
               return null;
             })
           : null,
+        getNetWorthTrend(userId).catch((err) => {
+          console.error("[painel/net-worth-trend]", sanitizeServerErrorForLog(err));
+          return null;
+        }),
       ])
     : [
         dashboardForecast({
@@ -311,6 +318,7 @@ export default async function DashboardPage({
         }),
         null,
         [],
+        null,
         null,
         null,
       ];
@@ -354,6 +362,7 @@ export default async function DashboardPage({
         atypicalSpending,
         futureCardCommitments,
         cashFlowTimeline,
+        netWorthTrend,
       };
     } catch (err) {
       if (
@@ -761,12 +770,15 @@ export default async function DashboardPage({
                           </Link>
                         </div>
                         {hasData ? (
-                          <PatrimonyChart
-                            availableCents={balances.availableCents}
-                            investedCents={balances.investedCents}
-                            invoicesAndDebtsCents={balances.debtBalanceCents + totalCardInvoicesCents}
-                            netWorthCents={balances.netWorthCents}
-                          />
+                          <>
+                            <PatrimonyChart
+                              availableCents={balances.availableCents}
+                              investedCents={balances.investedCents}
+                              invoicesAndDebtsCents={balances.debtBalanceCents + totalCardInvoicesCents}
+                              netWorthCents={balances.netWorthCents}
+                            />
+                            {netWorthTrend ? <NetWorthTrendCard trend={netWorthTrend} className="mt-4" /> : null}
+                          </>
                         ) : (
                           <p className="muted py-6 text-center text-[0.8125rem]">
                             {dict["Sem despesas registradas neste mês."]}

@@ -31,6 +31,8 @@ const spyAtypical = vi.hoisted(() => vi.fn(async () => []));
 const spyCardCommitments = vi.hoisted(() => vi.fn(async () => emptyFutureCardCommitments()));
 const spyMerchantInsights = vi.hoisted(() => vi.fn(async () => emptyMerchantInsights()));
 const spyCashFlowTimeline = vi.hoisted(() => vi.fn(async () => null));
+const spyNetWorthTrend = vi.hoisted(() => vi.fn(async () => null));
+vi.mock("@/server/net-worth-trend", () => ({ getNetWorthTrend: spyNetWorthTrend }));
 vi.mock("@/server/dashboard-forecast", () => ({ getDashboardForecast: spyForecast }));
 vi.mock("@/server/card-installments", () => ({ getFutureCardCommitments: spyCardCommitments }));
 vi.mock("@/server/merchant-insights", () => ({ getMerchantInsights: spyMerchantInsights }));
@@ -72,6 +74,7 @@ beforeEach(() => {
   spyCardCommitments.mockClear();
   spyMerchantInsights.mockClear();
   spyCashFlowTimeline.mockClear();
+  spyNetWorthTrend.mockClear();
 });
 afterEach(() => vi.useRealTimers());
 const params = () => ({ searchParams: Promise.resolve({ m: "2026-03" }) });
@@ -91,6 +94,7 @@ describe("cota diária nas páginas", () => {
     expect(spyAtypical).not.toHaveBeenCalled();
     expect(spyCardCommitments).not.toHaveBeenCalled();
     expect(spyCashFlowTimeline).not.toHaveBeenCalled();
+    expect(spyNetWorthTrend).not.toHaveBeenCalled();
 
     data.income = 500000;
     await DashboardPage(params());
@@ -99,6 +103,7 @@ describe("cota diária nas páginas", () => {
     expect(spyAtypical).toHaveBeenCalledTimes(1);
     expect(spyCardCommitments).not.toHaveBeenCalled();
     expect(spyCashFlowTimeline).toHaveBeenCalledTimes(1);
+    expect(spyNetWorthTrend).toHaveBeenCalledTimes(1);
 
     data.hasCard = true;
     await DashboardPage(params());
