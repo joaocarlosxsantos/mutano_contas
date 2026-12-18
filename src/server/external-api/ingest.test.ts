@@ -895,7 +895,7 @@ describe("selectIngestAccount", () => {
     });
   });
 
-  it("aplica fallback seguro de cartão único apenas com bandeira real e todas as travas negativas", () => {
+  it("aplica fallback estrito de rótulo genérico de bandeira e rejeita bancos/marcas, last4 e bandeiras conflitantes", () => {
     const singleItauAccounts = [
       {
         id: "acc_itau_checking",
@@ -906,8 +906,8 @@ describe("selectIngestAccount", () => {
         dueDay: null,
       },
       {
-        id: "acc_itau_9999",
-        name: "Itaú 9999",
+        id: "acc_itau_card",
+        name: "Cartão Itaú",
         type: "CREDIT_CARD",
         institution: "Itaú",
         closingDay: 10,
@@ -915,9 +915,22 @@ describe("selectIngestAccount", () => {
       },
     ];
 
+    const singleItauMasterAccounts = [
+      singleItauAccounts[0]!,
+      {
+        id: "acc_itau_master",
+        name: "Itaú Mastercard",
+        type: "CREDIT_CARD",
+        institution: "Itaú",
+        closingDay: 10,
+        dueDay: 17,
+      },
+    ];
+
+    // Rótulos genéricos de bandeira aceitos quando cartão não conflita
     expect(
       selectIngestAccount(singleItauAccounts, {
-        cardName: "Smiles Visa Infinite",
+        cardName: "Visa Gold",
         merchant: "Padaria Central",
       }),
     ).toEqual({
@@ -933,8 +946,40 @@ describe("selectIngestAccount", () => {
       account: singleItauAccounts[1],
       matchedBy: "single_card",
     });
+    expect(
+      selectIngestAccount(singleItauAccounts, {
+        cardName: "American Express Gold",
+        merchant: "Restaurante",
+      }),
+    ).toEqual({
+      account: singleItauAccounts[1],
+      matchedBy: "single_card",
+    });
 
-    // 1. Rejeita benefícios/vales mesmo com bandeira
+    // Bandeira conflitante com o cartão cadastrado
+    expect(
+      selectIngestAccount(singleItauMasterAccounts, {
+        cardName: "Visa Gold",
+        merchant: "Padaria Central",
+      }),
+    ).toEqual({ ignoredReason: "unmatched_card" });
+
+    // Bancos/marcas extras não listados ou conflitantes são rejeitados pela allowlist estrita
+    for (const extraBrandCard of [
+      "BMG Visa",
+      "Smiles Visa Infinite",
+      "American Airlines Visa",
+      "Nubank Visa",
+      "Bradesco Elo",
+      "Mercado Pago Visa",
+      "Banco do Brasil Visa",
+    ]) {
+      expect(
+        selectIngestAccount(singleItauAccounts, { cardName: extraBrandCard, merchant: "Loja" }),
+      ).toEqual({ ignoredReason: "unmatched_card" });
+    }
+
+    // Rejeita benefícios/vales mesmo com bandeira
     for (const benefitCard of [
       "Flash Mastercard",
       "Caju Visa",
@@ -949,31 +994,37 @@ describe("selectIngestAccount", () => {
       ).toEqual({ ignoredReason: "unmatched_card" });
     }
 
-    // 2. Rejeita banco conflitante
-    for (const otherBankCard of [
-      "Nubank Visa",
-      "Bradesco Elo",
-      "Mercado Pago Visa",
-      "Banco do Brasil Visa",
-    ]) {
-      expect(
-        selectIngestAccount(singleItauAccounts, { cardName: otherBankCard, merchant: "Loja" }),
-      ).toEqual({ ignoredReason: "unmatched_card" });
-    }
-
-    // 3. Rejeita last4 conflitante
+    // Rejeita last4 informado no fallback quando o cartão cadastrado não possui dígitos no nome
     expect(
       selectIngestAccount(singleItauAccounts, { cardName: "Visa Gold 1234", merchant: "Loja" }),
     ).toEqual({ ignoredReason: "unmatched_card" });
+    expect(
+      selectIngestAccount(singleItauAccounts, {
+        cardName: "Visa Gold",
+        last4: "1234",
+        merchant: "Loja",
+      }),
+    ).toEqual({ ignoredReason: "unmatched_card" });
 
-    // 4. Rejeita nomes de loja sem bandeira real (não aceita gold/black genéricos)
+    // Alias co-branded com last4 continua casando na passada 1 via alias (latam -> itau)
+    expect(
+      selectIngestAccount(singleItauAccounts, {
+        cardName: "Latam Pass Visa Gold 1234",
+        merchant: "ZIG* Layback Bar Do L",
+      }),
+    ).toEqual({
+      account: singleItauAccounts[1],
+      matchedBy: "tokens",
+    });
+
+    // Rejeita nomes de loja sem bandeira real ou com tokens extras
     for (const storeName of ["ZIG* Layback Bar Do L", "Gold Fitness", "Black Burger"]) {
       expect(
         selectIngestAccount(singleItauAccounts, { cardName: storeName, merchant: "Outro" }),
       ).toEqual({ ignoredReason: "unmatched_card" });
     }
 
-    // 5. Rejeita cardName === merchant (bug do iOS Atalhos enviando Nome em vez de Cartão)
+    // Rejeita cardName === merchant e rótulos de loja com bandeira ("Visa Store")
     expect(
       selectIngestAccount(singleItauAccounts, { cardName: "Visa Store", merchant: "Visa Store" }),
     ).toEqual({ ignoredReason: "unmatched_card" });

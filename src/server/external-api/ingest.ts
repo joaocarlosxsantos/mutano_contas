@@ -192,66 +192,6 @@ const CARD_TOKEN_ALIASES: Record<string, readonly string[]> = {
   ultrablue: ["btg"],
 };
 
-const BENEFIT_CARD_TOKENS = new Set([
-  "alelo",
-  "sodexo",
-  "pluxee",
-  "ticket",
-  "vr",
-  "flash",
-  "caju",
-  "swile",
-  "ben",
-  "verocard",
-  "greencard",
-  "vale",
-  "alimentacao",
-  "refeicao",
-  "beneficio",
-  "beneficios",
-  "ifood",
-]);
-
-const KNOWN_BANK_TOKENS = new Set([
-  "itau",
-  "nubank",
-  "bradesco",
-  "santander",
-  "inter",
-  "c6",
-  "btg",
-  "xp",
-  "caixa",
-  "bb",
-  "picpay",
-  "neon",
-  "safra",
-  "sicoob",
-  "sicredi",
-  "digio",
-  "original",
-  "pan",
-  "next",
-  "rico",
-  "porto",
-  "will",
-  "banrisul",
-  "mercadopago",
-  "pagbank",
-  "pagseguro",
-  "stone",
-  "nomad",
-  "wise",
-  "revolut",
-]);
-
-const COMPOUND_BANK_PHRASES: ReadonlyArray<readonly [RegExp, string]> = [
-  [/(?:^| )mercado pago(?:$| )/, "mercadopago"],
-  [/(?:^| )banco do brasil(?:$| )/, "bb"],
-  [/(?:^| )porto (?:seguro|bank)(?:$| )/, "porto"],
-  [/(?:^| )banco pan(?:$| )/, "pan"],
-];
-
 const PAYMENT_NETWORK_TOKENS = new Set([
   "visa",
   "mastercard",
@@ -261,41 +201,82 @@ const PAYMENT_NETWORK_TOKENS = new Set([
   "diners",
 ]);
 
-function isBenefitCardLabel(normalized: string): boolean {
-  if (!normalized) return false;
-  if (/(?:^| )green card(?:$| )/.test(normalized)) return true;
-  return normalized.split(" ").some((token) => BENEFIT_CARD_TOKENS.has(token));
+const GENERIC_CARD_MODIFIER_TOKENS = new Set([
+  "gold",
+  "platinum",
+  "black",
+  "infinite",
+  "signature",
+  "nanquim",
+  "grafite",
+  "mais",
+  "classic",
+  "standard",
+  "world",
+  "elite",
+  "internacional",
+  "nacional",
+  "cartao",
+  "credito",
+  "credit",
+  "card",
+  "virtual",
+  "digital",
+  "fisico",
+  "de",
+  "do",
+  "da",
+]);
+
+function normalizeNetworkPhrases(normalized: string): string {
+  return normalized
+    .replace(/(?:^| )american express(?:$| )/g, " amex ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
-function extractKnownBankTokens(normalized: string): Set<string> {
+function extractPaymentNetworks(normalized: string): Set<string> {
   const result = new Set<string>();
-  if (!normalized) return result;
-  for (const token of expandCreditCardTokens(normalized)) {
-    if (KNOWN_BANK_TOKENS.has(token)) {
+  const phrased = normalizeNetworkPhrases(normalized);
+  if (!phrased) return result;
+  for (const token of phrased.split(" ")) {
+    if (PAYMENT_NETWORK_TOKENS.has(token)) {
       result.add(token);
-    }
-  }
-  for (const [pattern, bankToken] of COMPOUND_BANK_PHRASES) {
-    if (pattern.test(normalized)) {
-      result.add(bankToken);
     }
   }
   return result;
 }
 
-function hasConflictingBankToken(target: string, singleCardBankTokens: ReadonlySet<string>): boolean {
-  for (const bankToken of extractKnownBankTokens(target)) {
-    if (!singleCardBankTokens.has(bankToken)) {
-      return true;
+function isGenericPaymentNetworkLabel(normalized: string): boolean {
+  const phrased = normalizeNetworkPhrases(normalized);
+  if (!phrased) return false;
+  const tokens = phrased.split(" ");
+  let hasNetwork = false;
+  for (const token of tokens) {
+    if (PAYMENT_NETWORK_TOKENS.has(token)) {
+      hasNetwork = true;
+    } else if (!GENERIC_CARD_MODIFIER_TOKENS.has(token)) {
+      return false;
     }
   }
-  return false;
+  return hasNetwork;
 }
 
-function hasPaymentNetworkToken(normalized: string): boolean {
-  if (!normalized) return false;
-  if (/(?:^| )american express(?:$| )/.test(normalized)) return true;
-  return normalized.split(" ").some((token) => PAYMENT_NETWORK_TOKENS.has(token));
+function hasConflictingPaymentNetwork(
+  target: string,
+  singleCard: IngestAccountCandidate,
+): boolean {
+  const cardNetworks = extractPaymentNetworks(
+    normalizeCardLabel(`${singleCard.name} ${singleCard.institution ?? ""}`),
+  );
+  if (cardNetworks.size === 0) return false;
+  const targetNetworks = extractPaymentNetworks(target);
+  for (const network of targetNetworks) {
+    if (cardNetworks.has(network)) {
+      return false;
+    }
+  }
+  return true;
 }
 
 function extractCardTokens(normalized: string): string[] {
@@ -455,27 +436,15 @@ export function selectIngestAccount(
       return fallbackMatch;
     }
 
-    if (creditCards.length === 1 && target) {
+    if (creditCards.length === 1 && target && targetLast4s.length === 0) {
       const singleCard = creditCards[0]!;
-      const singleCardBankTokens = new Set([
-        ...extractKnownBankTokens(normalizeCardLabel(singleCard.name)),
-        ...extractKnownBankTokens(singleCard.institution ? normalizeCardLabel(singleCard.institution) : ""),
-      ]);
-
-      const blockedByBenefit = isBenefitCardLabel(target);
-      const blockedByBank = hasConflictingBankToken(target, singleCardBankTokens);
-      const missingNetwork = !hasPaymentNetworkToken(target);
-      const blockedByLast4 =
-        targetLast4s.length > 0 && extractLast4Candidates(singleCard.name).length > 0;
       const blockedByMerchantEqualsCard =
         Boolean(selector.merchant) && normalizeCardLabel(selector.merchant!) === target;
 
       if (
-        !blockedByBenefit &&
-        !blockedByBank &&
-        !missingNetwork &&
-        !blockedByLast4 &&
-        !blockedByMerchantEqualsCard
+        !blockedByMerchantEqualsCard &&
+        isGenericPaymentNetworkLabel(target) &&
+        !hasConflictingPaymentNetwork(target, singleCard)
       ) {
         return { account: singleCard, matchedBy: "single_card" };
       }
