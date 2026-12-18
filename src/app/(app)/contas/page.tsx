@@ -4,6 +4,8 @@ import { NewAccount } from "./new-account";
 import { Wallet } from "lucide-react";
 import { requireUserId } from "@/lib/auth";
 import { getBalances } from "@/server/queries";
+import { getNetWorthTrend } from "@/server/net-worth-trend";
+import { NetWorthTrendCard } from "@/components/net-worth-trend-card";
 import { PageHeader } from "@/components/page-header";
 import { Card, CardHeader } from "@/components/ui/card";
 import { Hint } from "@/components/ui/hint";
@@ -34,7 +36,13 @@ export default async function AccountsPage() {
   const userId = await requireUserId();
   const profile = await getUsageProfile(userId);
   const manualEntry = canUseCapability(profile, "manual-entry");
-  const overview = await getBalances(userId);
+  const [overview, netWorthTrend] = await Promise.all([
+    getBalances(userId),
+    getNetWorthTrend(userId).catch((err) => {
+      console.error("[contas/net-worth-trend]", err instanceof Error ? err.name : "unknown");
+      return null;
+    }),
+  ]);
 
   if (!overview.accounts.length) {
     return (
@@ -138,6 +146,8 @@ export default async function AccountsPage() {
               {overview.totalIncomplete ? dict["Total incompleto: falta snapshot bancário de uma ou mais contas integradas."] : dict["Consolidação baseada em saldos manuais e snapshots bancários disponíveis."]}
             </p>
           </Card>
+
+          {netWorthTrend ? <NetWorthTrendCard trend={netWorthTrend} /> : null}
 
         </div>
       </div>
