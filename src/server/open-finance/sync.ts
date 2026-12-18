@@ -12,6 +12,7 @@ import { anchorPluggyCivilDate, isBeforeCutoff } from "./cutoff";
 import { categorizeBatch, getCategorizerProvider, type CategorizationCategory } from "@/server/categorization";
 import { isExternalIdentityTombstoned } from "./deletion-policy";
 import { findMatchingIngestTransaction, type ExistingIngestRow } from "./reconcile-ingest";
+import { matchCardPaymentDebit } from "@/lib/import-filters";
 
 import { notificationDispatcher } from "@/server/notifications/dispatcher";
 import { describeSyncFailure, pluggyItemFailure, type SyncStage } from "./sync-failure";
@@ -189,6 +190,18 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
     stage = "persist";
     await db.transaction(async (tx) => {
       signal?.throwIfAborted();
+      const storedInvoices = await tx.select({ dueDate: openFinanceInvoices.dueDate, totalAmountCents: openFinanceInvoices.totalAmountCents }).from(openFinanceInvoices).where(eq(openFinanceInvoices.userId, userId));
+      const cardInvoices: Array<{ dueDate: string; totalAmountCents: number }> = [
+        ...storedInvoices
+          .filter((invoice): invoice is typeof invoice & { totalAmountCents: number } => invoice.totalAmountCents !== null)
+          .map((invoice) => ({ dueDate: invoice.dueDate.toISOString().slice(0, 10), totalAmountCents: invoice.totalAmountCents })),
+        ...prepared.flatMap((entry) => entry.remote.type === "CREDIT"
+          ? entry.bills.flatMap((bill) => {
+            const totalAmountCents = bill.totalAmountCurrencyCode === "BRL" ? amountToCents(bill.totalAmount) : null;
+            return totalAmountCents === null ? [] : [{ dueDate: new Date(bill.dueDate).toISOString().slice(0, 10), totalAmountCents }];
+          })
+          : []),
+      ];
       for (const batch of prepared) {
         signal?.throwIfAborted();
         const [current] = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, batch.local.id), eq(accounts.userId, userId), eq(accounts.externalConnectionId, connection.id), eq(accounts.financeMode, "integracao"), eq(accounts.archived, false))).for("update").limit(1);
@@ -214,7 +227,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           .where(and(eq(transactions.userId, userId), eq(transactions.accountId, batch.local.id), like(transactions.externalId, "ingest:%")));
         const availableIngestRows: ExistingIngestRow[] = ingestRowsRaw.filter((row) => row.externalId?.startsWith("ingest:"));
         await tx.update(accounts).set(batch.remote.type === "BANK" ? { bankBalanceCents: batch.snapshot, bankBalanceAt: batch.snapshotAt } : { bankBalanceCents: batch.snapshot, bankBalanceAt: batch.snapshotAt, creditLimitCents: amountToCents(batch.remote.creditData?.creditLimit), availableCreditCents: amountToCents(batch.remote.creditData?.availableCreditLimit), creditSnapshotAt: batch.snapshotAt }).where(and(eq(accounts.id, batch.local.id), eq(accounts.userId, userId), eq(accounts.financeMode, "integracao")));
-        const validRows: Array<{ row: typeof batch.transactions.transactions[number]; amountCents: number; kind: ReturnType<typeof transactionKind>; date: Date; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null; matchedIngest: ExistingIngestRow | null }> = [];
+        const validRows: Array<{ row: typeof batch.transactions.transactions[number]; amountCents: number; kind: ReturnType<typeof transactionKind>; date: Date; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null; matchedIngest: ExistingIngestRow | null; wasExisting: boolean }> = [];
         for (const row of batch.transactions.transactions) {
           if (row.accountId !== batch.remote.id) { batch.summary.invalid++; continue; }
           if (isBeforeCutoff(row.date, cutoff)) { batch.summary.ignoredByDate++; continue; }
@@ -258,7 +271,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
             const idx = availableIngestRows.indexOf(matchedIngest);
             if (idx !== -1) availableIngestRows.splice(idx, 1);
           }
-          validRows.push({ row, amountCents, kind, date, invoiceRef, installmentNumber, installmentTotal, matchedIngest });
+          validRows.push({ row, amountCents, kind, date, invoiceRef, installmentNumber, installmentTotal, matchedIngest, wasExisting });
           existingExternalIds.add(row.id);
           if (wasExisting || matchedIngest) batch.summary.updated++;
           else batch.summary.inserted++;
@@ -292,7 +305,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           }
         }
         if (validRows.length) {
-          const upsertRows: Array<{ id: string; userId: string; accountId: string; date: Date; description: string; amountCents: number; kind: ReturnType<typeof transactionKind>; nature: "FIXED" | "VARIABLE"; categoryId: string | null; isTransfer: boolean; origin: "PLUGGY"; externalId: string; externalStatus: string; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null }> = [];
+          const upsertRows: Array<{ id: string; userId: string; accountId: string; date: Date; description: string; amountCents: number; kind: ReturnType<typeof transactionKind>; nature: "FIXED" | "VARIABLE"; categoryId: string | null; isTransfer: boolean; origin: "PLUGGY"; externalId: string; externalStatus: string; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null; isCardPayment: boolean }> = [];
           for (let index = 0; index < validRows.length; index++) {
             const candidate = validRows[index]!;
             const category = categorized.results[index]!;
@@ -315,7 +328,10 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
                 })
                 .where(and(eq(transactions.id, match.id), eq(transactions.userId, userId)));
             } else {
-              upsertRows.push({ id: createId(), userId, accountId: batch.local.id, date: candidate.date, description: candidate.row.description, amountCents: candidate.amountCents, kind: candidate.kind, nature: category.nature ?? "VARIABLE", categoryId: category.categoryId, isTransfer: category.isTransfer, origin: "PLUGGY" as const, externalId: candidate.row.id, externalStatus: candidate.row.status, invoiceRef: candidate.invoiceRef, installmentNumber: candidate.installmentNumber, installmentTotal: candidate.installmentTotal });
+              // isCardPayment só na inserção: o onConflictDoUpdate abaixo não o altera, preservando decisões manuais.
+              const isCardPayment = !candidate.wasExisting && (batch.local.type === "CHECKING" || batch.local.type === "SAVINGS") && candidate.kind === "EXPENSE" && !category.isTransfer
+                && matchCardPaymentDebit({ date: candidate.date.toISOString().slice(0, 10), amountCents: candidate.amountCents, description: candidate.row.description }, cardInvoices) === "exact";
+              upsertRows.push({ id: createId(), userId, accountId: batch.local.id, date: candidate.date, description: candidate.row.description, amountCents: candidate.amountCents, kind: candidate.kind, nature: category.nature ?? "VARIABLE", categoryId: category.categoryId, isTransfer: category.isTransfer, origin: "PLUGGY" as const, externalId: candidate.row.id, externalStatus: candidate.row.status, invoiceRef: candidate.invoiceRef, installmentNumber: candidate.installmentNumber, installmentTotal: candidate.installmentTotal, isCardPayment });
             }
           }
           if (upsertRows.length) {

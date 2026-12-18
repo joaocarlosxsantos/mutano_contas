@@ -44,7 +44,7 @@ const mocks = vi.hoisted(() => {
     connections: [] as MockConnection[],
     accounts: [] as MockAccount[],
     transactions: [] as Array<{ id?: string; userId?: string; accountId?: string; externalId?: string | null; origin?: string }>,
-    invoices: [] as Array<{ id: string; userId: string; accountId: string; externalId: string }>,
+    invoices: [] as Array<{ id: string; userId: string; accountId: string; externalId: string; dueDate?: Date; totalAmountCents?: number | null }>,
     tombstones: [] as Array<{ userId: string; accountId: string; externalId: string }>,
     credentials: [] as Array<{ userId: string; clientIdEnvelope?: string; clientSecretEnvelope?: string }>,
     remoteAccounts: [] as MockPluggyAccount[],
@@ -263,7 +263,7 @@ describe("Open Finance deletion actions", () => {
     mocks.state.transactions = [
       { id: VALID_TX_ID, userId: "user-a", accountId: VALID_ACC_ID, externalId: "ext-1", origin: "PLUGGY" },
     ];
-    mocks.state.invoices = [{ id: VALID_INV_ID, userId: "user-a", accountId: VALID_ACC_ID, externalId: "bill-1" }];
+    mocks.state.invoices = [{ id: VALID_INV_ID, userId: "user-a", accountId: VALID_ACC_ID, externalId: "bill-1", dueDate: new Date("2026-11-10T00:00:00Z"), totalAmountCents: 150_000 }];
     mocks.state.tombstones = [{ userId: "user-a", accountId: VALID_ACC_ID, externalId: "tomb-1" }];
     mocks.state.credentials = [{ userId: "user-a" }];
 
