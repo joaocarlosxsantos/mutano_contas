@@ -6,12 +6,15 @@ import { Target } from "lucide-react";
 import { requireUserId } from "@/lib/auth";
 import {
   getAvgMonthlyCostCents,
+  getBudgetOverview,
+  getDebtOverview,
   getGoalRecurringStatus,
   getGoals,
   getMonthSummary,
   getUser,
   getBalances,
 } from "@/server/queries";
+import { SavingsTranslatorCard } from "@/components/savings-translator-card";
 import { InvestmentSummary } from "@/components/investment-summary";
 import { currentMonthRef } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
@@ -34,13 +37,15 @@ export default async function GoalsPage() {
   const userId = await requireUserId();
   const ref = currentMonthRef();
 
-  const [user, goals, avgCost, summary, goalRecurring, balances] = await Promise.all([
+  const [user, goals, avgCost, summary, goalRecurring, balances, budgetOverview, debtOverview] = await Promise.all([
     getUser(userId),
     getGoals(userId),
     getAvgMonthlyCostCents(userId, 3),
     getMonthSummary(userId, ref),
     getGoalRecurringStatus(userId, ref),
     getBalances(userId),
+    getBudgetOverview(userId, ref),
+    getDebtOverview(userId),
   ]);
 
   // Uma regra por meta é o fluxo pensado na interface — se existir mais de
@@ -136,6 +141,32 @@ export default async function GoalsPage() {
               />
             )}
           </Card>
+
+          <SavingsTranslatorCard
+            categories={budgetOverview.rows.map((r) => ({
+              categoryId: r.categoryId,
+              name: r.name,
+              color: r.color,
+              spentCents: r.spentCents,
+              suggestedLimitCents: r.suggestedLimitCents ?? null,
+              nature: r.nature,
+            }))}
+            goals={goals.map((g) => ({
+              id: g.id,
+              name: g.name,
+              savedCents: g.savedCents,
+              targetCents: g.targetCents,
+              kind: g.kind,
+            }))}
+            debts={debtOverview.debts.map((d) => ({
+              id: d.id,
+              name: d.name,
+              balanceCents: d.balanceCents,
+              monthlyRateBps: d.monthlyRateBps,
+              minimumPaymentCents: d.minimumPaymentCents,
+            }))}
+            baselineMonthlyCapacityCents={monthlyCapacity}
+          />
 
           <Hint tone="info" title={translatePlanning(locale, "Está endividado? A ordem muda.")}>
             {translatePlanning(locale, "Se você paga juros de rotativo ou cheque especial, quitar essa dívida rende mais que qualquer investimento. Monte uma reserva mínima de 1 mês, cadastre a dívida como meta de quitação e ataque a de maior juros primeiro.")} </Hint>
