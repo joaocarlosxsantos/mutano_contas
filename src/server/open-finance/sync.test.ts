@@ -7,7 +7,7 @@ vi.mock("@/server/usage-profile", () => ({ getProfileRestriction: mocks.restrict
 vi.mock("./crypto", () => ({ decryptSecret: () => "test-value" }));
 vi.mock("./client", async importOriginal => ({ ...await importOriginal<typeof import("./client")>(), authenticatePluggy: mocks.auth, getPluggyItem: mocks.item, getPluggyItemStatus: mocks.itemStatus, getPluggyAccounts: mocks.remote, getPluggyTransactions: mocks.remoteTx, getPluggyBills: async () => [] }));
 vi.mock("@/server/notifications/dispatcher", () => ({ notificationDispatcher: { dispatch: mocks.dispatch } }));
-import { accounts, openFinanceConnections, openFinanceCredentials, transactions } from "@/db/schema";
+import { accounts, openFinanceConnections, openFinanceCredentials, openFinanceInvoices, transactions } from "@/db/schema";
 import { SYNC_STALE_LOCK_MS, SYNC_COOLDOWN_MS, syncOpenFinanceForUser } from "./sync";
 
 const id = "c0000000000000000000000001";
@@ -15,12 +15,16 @@ let connection: { id: string; userId: string; lastAttemptAt: Date | null; lastSy
 let claimed: boolean;
 let existingTransaction: boolean;
 let predicates: SQL[];
+let invoiceRows: Array<{ dueDate: Date; totalAmountCents: number }>;
+let invoicePredicates: SQL[];
+let localType: string;
 beforeEach(() => {
   vi.resetAllMocks(); vi.useFakeTimers(); vi.setSystemTime(new Date("2026-11-12T11:00Z"));
   vi.spyOn(console, "error").mockImplementation(() => {});
   vi.spyOn(console, "info").mockImplementation(() => {});
   connection = { id, userId: "owner", lastAttemptAt: null, lastSyncedAt: null, importFromDate: new Date("2026-11-01"), itemIdEnvelope: "test" };
   claimed = false; existingTransaction = false; predicates = [];
+  invoiceRows = []; invoicePredicates = []; localType = "CHECKING";
   mocks.restriction.mockResolvedValue(null); mocks.auth.mockResolvedValue("test-key");
   mocks.item.mockResolvedValue({ status: "UPDATED", executionStatus: "SUCCESS" });
   mocks.itemStatus.mockResolvedValue({ status: "UPDATED", executionStatus: "SUCCESS" }); mocks.remote.mockResolvedValue([]);
@@ -32,9 +36,10 @@ beforeEach(() => {
         const params = new PgDialect().sqlToQuery(predicate).params;
         return params.includes("owner") ? [{ ...connection }] : [];
       }
-      if (table === accounts) return [{ id: "local", name: "Test", type: "CHECKING", externalAccountId: "remote" }];
+      if (table === accounts) return [{ id: "local", name: "Test", type: localType, externalAccountId: "remote" }];
       if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
       if (table === transactions && existingTransaction) return [{ externalId: "new" }];
+      if (table === openFinanceInvoices) { invoicePredicates.push(predicate); return invoiceRows; }
       return [];
     };
     const query = { from: (value: unknown) => { table = value; return query; }, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
@@ -442,5 +447,96 @@ describe("núcleo de sync comum ao botão, painel e Telegram", () => {
       installmentTotal: 6,
       categoryId: "cat_compras",
     });
+  });
+});
+
+describe("PMO-06: pagamento de fatura detectado no sync", () => {
+  function prepareDebit(description: string, amount: number, type: "DEBIT" | "CREDIT" = "DEBIT") {
+    const inserted: Array<Record<string, unknown>> = [];
+    const conflicts: Array<{ set: Record<string, unknown> }> = [];
+    mocks.remote.mockResolvedValue([{ id: "remote", type: "BANK", currencyCode: "BRL", balance: 10 }]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [{ id: "pluggy_cp", accountId: "remote", date: "2026-11-10", amount, type, description, currencyCode: "BRL" }],
+      invalid: 0,
+    });
+    mocks.transaction.mockImplementation(async callback => callback({
+      select: mocks.select,
+      update: () => ({ set: () => ({ where: async () => {} }) }),
+      insert: () => ({
+        values: (rows: Array<Record<string, unknown>>) => {
+          inserted.push(...rows);
+          return { onConflictDoUpdate: async (arg: { set: Record<string, unknown> }) => { conflicts.push(arg); } };
+        },
+      }),
+    }));
+    return { inserted, conflicts };
+  }
+  const invoiceDue = new Date("2026-11-10T00:00:00Z");
+
+  it("marca isCardPayment na inserção quando há fatura exata em CHECKING", async () => {
+    invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
+    const { inserted } = prepareDebit("PAGAMENTO FATURA CARTAO", 150);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0]).toMatchObject({ externalId: "pluggy_cp", isCardPayment: true });
+  });
+
+  it("diferença de 1% do total vira suggested e não marca isCardPayment", async () => {
+    invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
+    const { inserted } = prepareDebit("PGTO FATURA CARTAO", 148.5);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(inserted[0]).toMatchObject({ isCardPayment: false });
+  });
+
+  it("débito automático de fatura com valor exato marca isCardPayment na inserção", async () => {
+    invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
+    const { inserted } = prepareDebit("DEBITO AUTOMATICO FATURA", 150);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(inserted[0]).toMatchObject({ isCardPayment: true });
+  });
+
+  it("não marca isCardPayment sem fatura correspondente", async () => {
+    const { inserted } = prepareDebit("PAGAMENTO FATURA CARTAO", 150);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(inserted[0]).toMatchObject({ isCardPayment: false });
+  });
+
+  it("não marca isCardPayment quando a conta não é CHECKING/SAVINGS", async () => {
+    localType = "CREDIT_CARD";
+    invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
+    const { inserted } = prepareDebit("PAGAMENTO FATURA CARTAO", 150);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(inserted.some(row => row.isCardPayment === true)).toBe(false);
+  });
+
+  it("PIX com valor exato de fatura permanece sem marcação automática", async () => {
+    invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
+    const { inserted } = prepareDebit("PIX JOAO", 150);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(inserted[0]).toMatchObject({ isCardPayment: false });
+  });
+
+  it("não marca isCardPayment quando a data está a mais de 5 dias do vencimento", async () => {
+    invoiceRows = [{ dueDate: new Date("2026-11-16T00:00:00Z"), totalAmountCents: 15_000 }];
+    const { inserted } = prepareDebit("PAGAMENTO FATURA CARTAO", 150);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(inserted[0]).toMatchObject({ isCardPayment: false });
+  });
+
+  it("onConflictDoUpdate não inclui isCardPayment (preserva decisão manual)", async () => {
+    invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
+    const { conflicts } = prepareDebit("PAGAMENTO FATURA CARTAO", 150);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(conflicts).toHaveLength(1);
+    expect(conflicts[0]!.set).not.toHaveProperty("isCardPayment");
+  });
+
+  it("consulta openFinanceInvoices filtrando por userId", async () => {
+    invoiceRows = [{ dueDate: invoiceDue, totalAmountCents: 15_000 }];
+    prepareDebit("PAGAMENTO FATURA CARTAO", 150);
+    await syncOpenFinanceForUser("owner", id, "manual");
+    expect(invoicePredicates).toHaveLength(1);
+    const query = new PgDialect().sqlToQuery(invoicePredicates[0]!);
+    expect(query.params).toContain("owner");
   });
 });

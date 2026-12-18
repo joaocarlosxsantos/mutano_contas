@@ -416,7 +416,7 @@ function Row({
             </span>
           ) : null}
           {tx.isCardPayment ? <span className="rounded bg-[var(--color-save-soft)] px-1.5 py-0.5 text-xs font-medium text-[var(--text-brand)]" title={dict["Conta no cash; excluído do accrual"]}>{dict["pagamento de fatura"]}</span> : null}
-          {tx.possibleCardPayment ? <span className="muted text-xs" title={dict["Mesmo valor e mês de uma compra no cartão; sugestão sem classificação automática"]}>{dict["possível pagamento de fatura"]}</span> : null}
+          {tx.possibleCardPayment ? <span className="muted text-xs" title={dict["Valor ou data próximos de uma fatura de cartão; sugestão sem classificação automática"]}>{dict["possível pagamento de fatura"]}</span> : null}
           {tx.origin && tx.origin !== "MANUAL" && !tx.isCard && tx.accountType !== "INVESTMENT" && tx.kind === "EXPENSE" ? <button type="button" disabled={pending} aria-pressed={Boolean(tx.isCardPayment)} onClick={() => runRowAction(() => setTransactionCardPayment(tx.id, !tx.isCardPayment), dict["Não foi possível atualizar o pagamento de fatura. Tente novamente."])} className="min-h-11 min-w-11 cursor-pointer rounded border px-1.5 py-0.5 text-xs text-[var(--text-brand)] hover:bg-[var(--surface-2)]">{tx.isCardPayment ? dict["Desmarcar pagamento"] : dict["Marcar pagamento"]}</button> : null}
           {tx.installmentNumber && tx.installmentTotal ? (
             <span

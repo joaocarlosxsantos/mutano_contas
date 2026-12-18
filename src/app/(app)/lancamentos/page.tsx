@@ -10,11 +10,12 @@ import {
   getRecurringStatus,
   getTransactionSplits,
   getTransactions,
-  getOpenFinanceInvoices,
   getTransferCounterparts,
 } from "@/server/queries";
 import { monthRefFromParam, monthLabel } from "@/lib/dates";
 import { hasPossibleCardPaymentMatch } from "@/server/open-finance/schemas";
+import { getCardInvoicesForMatching } from "@/server/open-finance/card-invoices";
+import { matchCardPaymentDebit } from "@/lib/import-filters";
 import { PageHeader } from "@/components/page-header";
 import { RecurringBanner } from "@/components/recurring-banner";
 import { Card } from "@/components/ui/card";
@@ -78,7 +79,7 @@ export default async function TransactionsPage({
     sp.accountId || (sp.acc && sp.acc !== "CARD" && sp.acc !== "OTHER"),
   );
 
-  const [accounts, categories, rawTransactions, recurring, receivables, invoices] = await Promise.all([
+  const [accounts, categories, rawTransactions, recurring, receivables, cardInvoices] = await Promise.all([
     getAccounts(userId),
     getCategories(userId),
     getTransactions(
@@ -99,7 +100,7 @@ export default async function TransactionsPage({
     ),
     getRecurringStatus(userId, ref),
     getReceivablesByPerson(userId, ref),
-    getOpenFinanceInvoices(userId),
+    getCardInvoicesForMatching(userId),
   ]);
 
   const txIds = rawTransactions.map((t) => t.id);
@@ -184,7 +185,10 @@ export default async function TransactionsPage({
   });
 
   for (const transaction of plain) {
-    transaction.possibleCardPayment = !transaction.isCard && transaction.accountType !== "INVESTMENT" && transaction.kind === "EXPENSE" && hasPossibleCardPaymentMatch({ date: transaction.date, amountCents: transaction.amountCents, origin: transaction.origin ?? "", isCardPayment: Boolean(transaction.isCardPayment) }, invoices);
+    const bankAccount = transaction.accountType === "CHECKING" || transaction.accountType === "SAVINGS";
+    const sameConditions = bankAccount && !transaction.isCard && transaction.kind === "EXPENSE";
+    transaction.possibleCardPayment = sameConditions && (hasPossibleCardPaymentMatch({ date: transaction.date, amountCents: transaction.amountCents, origin: transaction.origin ?? "", isCardPayment: Boolean(transaction.isCardPayment) }, cardInvoices)
+      || (!transaction.isCardPayment && transaction.origin !== "MANUAL" && matchCardPaymentDebit({ date: transaction.date, amountCents: transaction.amountCents, description: transaction.description }, cardInvoices) !== "none"));
   }
 
   const plainCategories = categories.map((c) => ({
