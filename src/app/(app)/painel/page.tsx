@@ -91,7 +91,51 @@ export default async function DashboardPage({
   const { m } = await searchParams;
   const ref = monthRefFromParam(m);
 
-  const now = new Date();
+  const {
+    user,
+    summary,
+    series,
+    breakdown,
+    cardBreakdown,
+    avgCost,
+    saved,
+    emergencySaved,
+    budget,
+    recurring,
+    debts,
+    goals,
+    onboarding,
+    balances,
+    monthBills,
+    creditCards,
+    position,
+    alerts,
+    totalCardInvoicesCents,
+    paidBillsCount,
+    pendingBillsCount,
+    pendingBillsCents,
+    sobrou,
+    rate,
+    costBase,
+    emergencyTarget,
+    runway,
+    split,
+    fixedShare,
+    health,
+    hasData,
+    previousMonthExpenseCents,
+    budgetsTotal,
+    budgetsWithinLimit,
+    recurringCount,
+    perceivedValue,
+    isCurrentMonth,
+    forecast,
+    dailyAnalysis,
+    atypicalSpending,
+    futureCardCommitments,
+  } = await (async () => {
+    try {
+      const now = new Date();
   const [
     user,
     summary,
@@ -193,7 +237,15 @@ export default async function DashboardPage({
         isCurrentMonth ? loadSpendingForecast(userId, undefined, now) : null,
         isCurrentMonth ? getAtypicalSpendingToday(userId, now) : [],
         creditCards.length > 0
-          ? getFutureCardCommitments(userId, { now, monthlyIncomeCents: user.monthlyIncomeCents })
+          ? getFutureCardCommitments(userId, { now, monthlyIncomeCents: user.monthlyIncomeCents }).catch(
+              (err) => {
+                console.error(
+                  "[painel/card-installments]",
+                  err instanceof Error ? `${err.name}: ${err.message.slice(0, 200)}` : "unknown_error"
+                );
+                return null;
+              }
+            )
           : null,
       ])
     : [
@@ -208,6 +260,68 @@ export default async function DashboardPage({
         [],
         null,
       ];
+
+      return {
+        user,
+        summary,
+        series,
+        breakdown,
+        cardBreakdown,
+        avgCost,
+        saved,
+        emergencySaved,
+        budget,
+        recurring,
+        debts,
+        goals,
+        onboarding,
+        balances,
+        monthBills,
+        creditCards,
+        position,
+        alerts,
+        totalCardInvoicesCents,
+        paidBillsCount,
+        pendingBillsCount,
+        pendingBillsCents,
+        sobrou,
+        rate,
+        costBase,
+        emergencyTarget,
+        runway,
+        split,
+        fixedShare,
+        health,
+        hasData,
+        previousMonthExpenseCents,
+        budgetsTotal,
+        budgetsWithinLimit,
+        recurringCount,
+        perceivedValue,
+        isCurrentMonth,
+        forecast,
+        dailyAnalysis,
+        atypicalSpending,
+        futureCardCommitments,
+      };
+    } catch (err) {
+      if (
+        typeof (err as { digest?: unknown })?.digest === "string" &&
+        (err as { digest: string }).digest.startsWith("NEXT_")
+      ) {
+        throw err;
+      }
+      console.error("[painel/server-error]", {
+        name: err instanceof Error ? err.name : typeof err,
+        message: err instanceof Error ? err.message.slice(0, 240) : String(err).slice(0, 240),
+        stackHead:
+          err instanceof Error
+            ? (err.stack ?? "").split("\n").slice(0, 4).join(" | ").slice(0, 400)
+            : "",
+      });
+      throw err;
+    }
+  })();
 
   return (
     <>

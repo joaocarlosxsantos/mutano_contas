@@ -12,6 +12,7 @@ vi.mock("@/lib/i18n/use-translation", () => ({
         "Não foi possível carregar os dados": "Unable to load the data",
         "Tente novamente para recuperar esta tela.": "Try again to recover this screen.",
         "Tentar novamente": "Try again",
+        "Código do erro:": "Error code:",
       };
       return map[key] ?? key;
     }
@@ -19,7 +20,7 @@ vi.mock("@/lib/i18n/use-translation", () => ({
   },
 }));
 
-import ErrorPage from "./error";
+import ErrorPage, { formatSafeErrorReference } from "./error";
 
 describe("App ErrorPage", () => {
   it("renders alert role and calls reset() when retry button is clicked", () => {
@@ -47,5 +48,53 @@ describe("App ErrorPage", () => {
     const html = renderToStaticMarkup(createElement(ErrorPage, { error: new Error("boom"), reset }));
     expect(html).toContain("Unable to load the data");
     expect(html).toContain("Try again");
+  });
+
+  it("displays digest reference and hides error.message when error.digest is present", () => {
+    const reset = vi.fn();
+    state.locale = "pt-BR";
+    const err = Object.assign(new Error("secret internal details"), {
+      digest: "NEXT_1234-abc_XYZ",
+    });
+
+    expect(formatSafeErrorReference(err)).toBe("digest:NEXT_1234-abc_XYZ");
+
+    const html = renderToStaticMarkup(createElement(ErrorPage, { error: err, reset }));
+    expect(html).toContain("Código do erro:");
+    expect(html).toContain("digest:NEXT_1234-abc_XYZ");
+    expect(html).not.toContain("secret internal details");
+  });
+
+  it("sanitizes URLs, emails, and 4+ digit numbers on client-side errors without digest", () => {
+    const reset = vi.fn();
+    state.locale = "en";
+    const err = new TypeError(
+      "Failed fetch https://api.example.com/v1/user for alice@example.com id 987654"
+    );
+
+    const ref = formatSafeErrorReference(err);
+    expect(ref).toBe("TypeError: Failed fetch [url] for [email] id [num]");
+
+    const html = renderToStaticMarkup(createElement(ErrorPage, { error: err, reset }));
+    expect(html).toContain("Error code:");
+    expect(html).toContain("TypeError: Failed fetch [url] for [email] id [num]");
+    expect(html).not.toContain("alice@example.com");
+    expect(html).not.toContain("987654");
+    expect(html).not.toContain("api.example.com");
+  });
+
+  it("returns only safeName when message contains sensitive keywords", () => {
+    const cases = [
+      "postgres://user:pass@localhost:5432/db",
+      "SELECT * FROM users WHERE id = 1",
+      "Authorization: Bearer abc123",
+      "Invalid token provided",
+      "Missing secret key",
+    ];
+
+    for (const msg of cases) {
+      const err = new Error(msg);
+      expect(formatSafeErrorReference(err)).toBe("Error");
+    }
   });
 });
