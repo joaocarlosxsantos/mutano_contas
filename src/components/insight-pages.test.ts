@@ -24,7 +24,7 @@ import { emptyFutureCardCommitments } from "@/lib/card-installments";
 import { emptyMerchantInsights } from "@/lib/merchant-insights";
 const spyForecast = vi.hoisted(() => vi.fn(async () => ({})));
 const spyDaily = vi.hoisted(() => vi.fn(async () => ({
-  daily: { dailyAllowanceCents: 0, remainingTodayCents: 0, availableForRestOfMonthCents: 0, daysRemainingWithToday: 1, status: "exceeded" },
+  daily: { dailyAllowanceCents: 0, remainingTodayCents: 0, availableForRestOfMonthCents: 0, pendingCommitmentsCents: 0, daysRemainingWithToday: 1, status: "exceeded" },
   spentTodayCents: 0, historyDays: 0,
 })));
 const spyAtypical = vi.hoisted(() => vi.fn(async () => []));

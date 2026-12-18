@@ -10,6 +10,7 @@ export function DailyBudgetCard({
   historyDays,
   availableBalanceCents,
   reservedCommitmentsCents,
+  pendingBillsCount,
   className,
   locale = "pt-BR",
 }: {
@@ -18,6 +19,7 @@ export function DailyBudgetCard({
   historyDays: number;
   availableBalanceCents?: number | null;
   reservedCommitmentsCents?: number;
+  pendingBillsCount?: number;
   className?: string;
   locale?: Locale;
 }) {
@@ -76,6 +78,14 @@ export function DailyBudgetCard({
         {dailyBudget.remainingTodayCents === 0 && (
           <p className="mt-1.5 text-xs text-[var(--text-out)]">{dict["Sem margem para novos gastos variáveis hoje."]}</p>
         )}
+        {reservedCommitmentsCents && reservedCommitmentsCents > 0 && pendingBillsCount && pendingBillsCount > 0 ? (
+          <p className="muted mt-1.5 text-xs">
+            {(pendingBillsCount === 1
+              ? dict["Inclui {0} conta pendente"]
+              : dict["Inclui {0} contas pendentes"]
+            ).replace("{0}", String(pendingBillsCount))}
+          </p>
+        ) : null}
         {historyDays < 14 && (
           <p className="muted mt-1.5 text-xs">{dict["Histórico curto (menos de 14 dias). Use esta estimativa com cuidado."]}</p>
         )}

@@ -1,3 +1,4 @@
+import { daysInMonthForRef, isBudgetPacingAlertEligible } from "@/lib/budget-pacing";
 import { formatCents } from "@/lib/money";
 import { safeLabel } from "@/server/telegram/ai-policy";
 import { eventSchema, type NotificationEvent } from "./policy";
@@ -23,6 +24,7 @@ export interface AlertBudgetFact {
   name: string;
   spentCents: number;
   limitCents: number;
+  nature?: "FIXED" | "VARIABLE";
 }
 export interface AlertGoalFact {
   id: string;
@@ -74,6 +76,10 @@ function cardClosingEvent(userId: string, card: AlertCardFact): NotificationEven
 /** Alertas deterministas: mesma ocorrência gera a mesma dedupeKey e nunca repete. */
 export function buildAlertEvents(userId: string, facts: AlertFacts, day: string): NotificationEvent[] {
   const month = day.slice(0, 7);
+  const year = Number(day.slice(0, 4));
+  const monthNum = Number(day.slice(5, 7));
+  const dayOfMonth = Number(day.slice(8, 10));
+  const daysInMonth = daysInMonthForRef(year, monthNum);
 
   const bills = facts.bills.map((bill) => ({ bill, event: billEvent(userId, bill) }));
   const overdue = bills.filter(({ bill }) => bill.diffDays === -1).map(({ event }) => event);
@@ -88,7 +94,7 @@ export function buildAlertEvents(userId: string, facts: AlertFacts, day: string)
   const closingToday = cardsClosing.filter(({ card }) => card.diffDays === 0).map(({ event }) => event);
   const closingTomorrow = cardsClosing.filter(({ card }) => card.diffDays === 1).map(({ event }) => event);
 
-  const exceeded: NotificationEvent[] = [], warning: NotificationEvent[] = [];
+  const exceeded: NotificationEvent[] = [], warning: NotificationEvent[] = [], pacing: NotificationEvent[] = [];
   for (const budget of facts.budgets) {
     if (budget.limitCents <= 0) continue;
     const pct = percent(budget.spentCents, budget.limitCents);
@@ -101,6 +107,16 @@ export function buildAlertEvents(userId: string, facts: AlertFacts, day: string)
       warning.push(eventSchema.parse({ userId, category: "budget", type: "BUDGET_WARNING_80",
         body: `Orçamento em alerta: ${name}, ${pct}% (${values}).`, actionUrl: "/orcamento",
         dedupeKey: `budget:${budget.id}:80:${month}` }));
+    } else if (isBudgetPacingAlertEligible({
+      dayOfMonth,
+      daysInMonth,
+      spentCents: budget.spentCents,
+      limitCents: budget.limitCents,
+      nature: budget.nature,
+    })) {
+      pacing.push(eventSchema.parse({ userId, category: "budget", type: "BUDGET_PACING",
+        body: `Ritmo acelerado em ${name}: ${pct}% do limite no dia ${dayOfMonth} (${values}).`, actionUrl: "/orcamento",
+        dedupeKey: `budget:${budget.id}:pacing:${month}` }));
     }
   }
 
@@ -127,5 +143,5 @@ export function buildAlertEvents(userId: string, facts: AlertFacts, day: string)
 
   // Keep every eligible fact in-app; the shared external delivery quota handles interruptions.
   return [...sync, ...overdue, ...dueToday, ...cardsDueToday, ...closingToday, ...exceeded,
-    ...dueIn3, ...cardsDueTomorrow, ...cardsDueIn3, ...closingTomorrow, ...warning, ...goalsLate, ...goalsReached];
+    ...dueIn3, ...cardsDueTomorrow, ...cardsDueIn3, ...closingTomorrow, ...warning, ...pacing, ...goalsLate, ...goalsReached];
 }

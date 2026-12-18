@@ -344,6 +344,7 @@ export function spendingForecast(input: {
     dailyAllowanceCents: allowance,
     remainingTodayCents: remaining,
     availableForRestOfMonthCents: free,
+    pendingCommitmentsCents: reservedCommitmentsCents,
     daysRemainingWithToday: denominatorDays,
     status: free <= 0 ? "exceeded" : remaining < 2000 ? "tight" : "ok",
   };

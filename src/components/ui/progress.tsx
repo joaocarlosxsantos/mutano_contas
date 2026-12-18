@@ -7,6 +7,8 @@ export function Progress({
   className,
   height = 6,
   ticks,
+  marker,
+  markerLabel,
 }: {
   value: number; // 0-100
   /** Nome acessível da barra. Sem ele o leitor de tela anuncia só o número. */
@@ -15,8 +17,11 @@ export function Progress({
   className?: string;
   height?: number;
   ticks?: number[];
+  marker?: number;
+  markerLabel?: string;
 }) {
   const v = Math.max(0, Math.min(100, value));
+  const m = marker !== undefined ? Math.max(0, Math.min(100, marker)) : undefined;
   return (
     <div
       className={cn(
@@ -43,6 +48,17 @@ export function Progress({
           aria-hidden="true"
         />
       ))}
+      {m !== undefined ? (
+        <span
+          className="pointer-events-none absolute top-0 bottom-0 w-[2px] bg-[var(--text)]/70"
+          style={{
+            left: `${m}%`,
+            transform: m === 0 ? "translateX(0%)" : m === 100 ? "translateX(-100%)" : "translateX(-50%)",
+          }}
+          aria-hidden="true"
+          title={markerLabel}
+        />
+      ) : null}
     </div>
   );
 }

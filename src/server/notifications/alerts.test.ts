@@ -101,4 +101,32 @@ describe("deterministic notification alerts", () => {
     expect(pushPayload(event, DEFAULT_NOTIFICATION_PREFERENCES, "id").title).toBe("Mutano Contas");
     expect(pushPayload(event, { ...DEFAULT_NOTIFICATION_PREFERENCES, discretePushMode: true }, "id").body).not.toContain("1.500");
   });
+
+  it("orçamento pacing: dispara no dia 10 para VARIABLE com 60%, ignora FIXED, fora da janela, <40% e >=80%", () => {
+    const eventsDay10 = buildAlertEvents("owner", facts({ budgets: [
+      { id: "b-var", name: "Delivery", spentCents: 30000, limitCents: 50000, nature: "VARIABLE" },
+      { id: "b-fix", name: "Aluguel", spentCents: 30000, limitCents: 50000, nature: "FIXED" },
+      { id: "b-80", name: "Mercado", spentCents: 40000, limitCents: 50000, nature: "VARIABLE" },
+      { id: "b-low", name: "Farmácia", spentCents: 19000, limitCents: 50000, nature: "VARIABLE" },
+    ] }), "2026-11-10");
+
+    expect(types(eventsDay10)).toEqual(["BUDGET_WARNING_80", "BUDGET_PACING"]);
+    expect(eventsDay10[1]).toMatchObject({
+      category: "budget",
+      type: "BUDGET_PACING",
+      actionUrl: "/orcamento",
+      dedupeKey: "budget:b-var:pacing:2026-11",
+    });
+    expect(eventsDay10[1].body).toContain("Ritmo acelerado em Delivery: 60% do limite no dia 10");
+
+    const day3 = buildAlertEvents("owner", facts({ budgets: [
+      { id: "b-var", name: "Delivery", spentCents: 30000, limitCents: 50000, nature: "VARIABLE" },
+    ] }), "2026-11-03");
+    expect(day3).toEqual([]);
+
+    const day28 = buildAlertEvents("owner", facts({ budgets: [
+      { id: "b-var", name: "Delivery", spentCents: 39000, limitCents: 50000, nature: "VARIABLE" },
+    ] }), "2026-11-28");
+    expect(day28).toEqual([]);
+  });
 });
