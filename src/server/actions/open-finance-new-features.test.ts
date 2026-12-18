@@ -16,6 +16,7 @@ const mocks = vi.hoisted(() => ({
   getPluggyLoans: vi.fn(),
   getPluggyItem: vi.fn(),
   getPluggyItemResources: vi.fn(),
+  triggerPluggyItemUpdate: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -57,6 +58,7 @@ vi.mock("@/server/open-finance/client", async (importOriginal) => {
     getPluggyLoans: mocks.getPluggyLoans,
     getPluggyItem: mocks.getPluggyItem,
     getPluggyItemResources: mocks.getPluggyItemResources,
+    triggerPluggyItemUpdate: mocks.triggerPluggyItemUpdate,
   };
 });
 
@@ -101,7 +103,9 @@ import {
   getOpenFinanceSetup,
   importPluggyLoans,
   listPluggyLoansForImport,
+  triggerPluggyConnectionRefresh,
 } from "./open-finance";
+import { PluggyHttpError } from "@/server/open-finance/client";
 
 beforeEach(() => {
   mocks.userId = "user-owner-1";
@@ -188,5 +192,86 @@ describe("getOpenFinanceSetup pendingResourceTypes", () => {
     expect(mocks.getPluggyItemResources).toHaveBeenCalledWith("api-key-1", "item-1", "PENDING_AUTHORISATION");
     expect(setup.connections[0]?.pendingResourceTypes).toEqual(["LOAN", "INVESTMENT"]);
     expect(setup.connections[1]?.pendingResourceTypes).toEqual([]);
+  });
+});
+
+describe("triggerPluggyConnectionRefresh", () => {
+  it("solicita atualização na Pluggy com sucesso e retorna status UPDATING", async () => {
+    const connId = "a0000000000000000000000001";
+    mocks.dbConnections = [{ id: connId, itemIdEnvelope: "enc:item-secret-1" }];
+    mocks.triggerPluggyItemUpdate.mockResolvedValueOnce({
+      id: "item-secret-1",
+      status: "UPDATING",
+      executionStatus: "CREATED",
+      lastUpdatedAt: "2026-12-18T14:00:00.000Z",
+      nextAutoSyncAt: null,
+      autoSyncDisabled: false,
+    });
+
+    const res = await triggerPluggyConnectionRefresh({ connectionId: connId });
+    expect(mocks.triggerPluggyItemUpdate).toHaveBeenCalledWith("api-key-1", "item-secret-1");
+    expect(res).toMatchObject({
+      ok: true,
+      status: "UPDATING",
+      executionStatus: "CREATED",
+      lastUpdatedAt: "2026-12-18T14:00:00.000Z",
+      nextAutoSyncAt: null,
+    });
+    expect((res as { message: string }).message).toContain("UPDATING");
+  });
+
+  it("bloqueia perfil manual", async () => {
+    mocks.profile = "manual";
+    const res = await triggerPluggyConnectionRefresh({ connectionId: "a0000000000000000000000002" });
+    expect(res).toMatchObject({ error: expect.any(String) });
+    expect(mocks.triggerPluggyItemUpdate).not.toHaveBeenCalled();
+  });
+
+  it("bloqueia acesso IDOR quando conexão não pertence ao usuário ou não existe", async () => {
+    mocks.dbConnections = [];
+    const res = await triggerPluggyConnectionRefresh("a0000000000000000000000003");
+    expect(res).toEqual({ error: "Conexão não encontrada." });
+    expect(mocks.triggerPluggyItemUpdate).not.toHaveBeenCalled();
+  });
+
+  it("aplica rate limit de 1 hora por conexão", async () => {
+    const connId = "a0000000000000000000000004";
+    mocks.dbConnections = [{ id: connId, itemIdEnvelope: "enc:item-rl" }];
+    mocks.triggerPluggyItemUpdate.mockResolvedValueOnce({
+      id: "item-rl",
+      status: "UPDATING",
+      executionStatus: null,
+      lastUpdatedAt: null,
+      nextAutoSyncAt: null,
+      autoSyncDisabled: null,
+    });
+
+    const first = await triggerPluggyConnectionRefresh({ connectionId: connId });
+    expect(first).toMatchObject({ ok: true });
+
+    const second = await triggerPluggyConnectionRefresh({ connectionId: connId });
+    expect(second).toEqual({
+      error: "Aguarde 1 hora antes de solicitar outra atualização na Pluggy.",
+    });
+    expect(mocks.triggerPluggyItemUpdate).toHaveBeenCalledTimes(1);
+  });
+
+  it("retorna erro sanitizado em PluggyHttpError sem expor itemId ou apiKey", async () => {
+    const connId = "a0000000000000000000000005";
+    mocks.dbConnections = [{ id: connId, itemIdEnvelope: "enc:secret-item-id-99" }];
+    mocks.triggerPluggyItemUpdate.mockRejectedValueOnce(
+      new PluggyHttpError(400, "ITEM_UPDATE_BLOCKED", "Proxy item [redacted] cannot be updated", "/items/:id"),
+    );
+
+    const res = await triggerPluggyConnectionRefresh({ connectionId: connId });
+    expect(res).toEqual({
+      error: expect.any(String),
+      httpStatus: 400,
+      code: "ITEM_UPDATE_BLOCKED",
+      providerMessage: "Proxy item [redacted] cannot be updated",
+    });
+    const serialized = JSON.stringify(res);
+    expect(serialized).not.toContain("secret-item-id-99");
+    expect(serialized).not.toContain("api-key-1");
   });
 });

@@ -1163,7 +1163,10 @@ export const ptBR = {
   "Origem externa (fora das contas)": "Origem externa (fora das contas)",
   "Origem externa": "Origem externa",
   "Alterar origem": "Alterar origem",
-  "Origem:": "Origem:"
+  "Origem:": "Origem:",
+  "Solicitar atualização na Pluggy": "Solicitar atualização na Pluggy",
+  "Solicitando...": "Solicitando...",
+  "Não foi possível solicitar atualização na Pluggy.": "Não foi possível solicitar atualização na Pluggy."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -2329,7 +2332,10 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Origem externa (fora das contas)": "External origin (outside accounts)",
   "Origem externa": "External origin",
   "Alterar origem": "Change origin",
-  "Origem:": "Origin:"
+  "Origem:": "Origin:",
+  "Solicitar atualização na Pluggy": "Request Pluggy update",
+  "Solicitando...": "Requesting...",
+  "Não foi possível solicitar atualização na Pluggy.": "Could not request a Pluggy update."
 };
 
 export function getPlanningDict(locale: Locale) { return locale === "en" ? en : ptBR; }

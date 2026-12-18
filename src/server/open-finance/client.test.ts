@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { authenticatePluggy, createPluggyConnectToken, getPluggyAccountBalance, getPluggyAccounts, getPluggyBills, getPluggyInvestmentSnapshot, investmentRemoteId, getPluggyItem, getPluggyItemResources, getPluggyItemStatus, getPluggyLoans, getPluggyTransactions, PluggyHttpError, pluggyErrorForUser } from "./client";
+import { authenticatePluggy, createPluggyConnectToken, getPluggyAccountBalance, getPluggyAccounts, getPluggyBills, getPluggyInvestmentSnapshot, investmentRemoteId, getPluggyItem, getPluggyItemResources, getPluggyItemStatus, getPluggyLoans, getPluggyTransactions, PluggyHttpError, pluggyErrorForUser, triggerPluggyItemUpdate } from "./client";
 
 afterEach(() => vi.unstubAllGlobals());
 
@@ -376,5 +376,73 @@ describe("Pluggy client", () => {
     const loanUrl = new URL(String(fetchMock.mock.calls[1]?.[0]));
     expect(loanUrl.pathname).toBe("/loans");
     expect(loanUrl.searchParams.get("itemId")).toBe("item-1");
+  });
+
+  it("triggerPluggyItemUpdate envia PATCH /items/:id com {} e X-API-KEY, normaliza status e redige segredos em erro", async () => {
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        id: "item-1",
+        status: "UPDATING",
+        executionStatus: "CREATED",
+        lastUpdatedAt: "2026-12-18T14:00:00.000Z",
+        nextAutoSyncAt: "2026-12-19T14:00:00.000Z",
+        autoSyncDisabled: false,
+        extraProviderField: "ignored-safely",
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        id: "item-2",
+        status: null,
+      }), { status: 200 }))
+      .mockResolvedValueOnce(new Response(JSON.stringify({
+        code: "ITEM_UPDATE_NOT_ALLOWED",
+        message: "Cannot update item secret-item-xyz using key secret-api-key-123",
+      }), { status: 403 }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    const updated = await triggerPluggyItemUpdate("secret-api-key-123", "item-1");
+    expect(updated).toEqual({
+      id: "item-1",
+      status: "UPDATING",
+      executionStatus: "CREATED",
+      lastUpdatedAt: "2026-12-18T14:00:00.000Z",
+      nextAutoSyncAt: "2026-12-19T14:00:00.000Z",
+      autoSyncDisabled: false,
+    });
+    expect(fetchMock).toHaveBeenNthCalledWith(
+      1,
+      "https://api.pluggy.ai/items/item-1",
+      expect.objectContaining({
+        method: "PATCH",
+        body: "{}",
+        headers: expect.objectContaining({
+          "content-type": "application/json",
+          "X-API-KEY": "secret-api-key-123",
+        }),
+      }),
+    );
+
+    const fallback = await triggerPluggyItemUpdate("secret-api-key-123", "item-2");
+    expect(fallback.status).toBe("UNKNOWN");
+
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      let caught: unknown;
+      try {
+        await triggerPluggyItemUpdate("secret-api-key-123", "secret-item-xyz");
+      } catch (error) {
+        caught = error;
+      }
+      expect(caught).toBeInstanceOf(PluggyHttpError);
+      expect(caught).toMatchObject({
+        status: 403,
+        code: "ITEM_UPDATE_NOT_ALLOWED",
+        endpoint: "/items/:id",
+      });
+      expect((caught as PluggyHttpError).providerMessage).not.toContain("secret-item-xyz");
+      expect((caught as PluggyHttpError).providerMessage).not.toContain("secret-api-key-123");
+      expect((caught as PluggyHttpError).providerMessage).toContain("[redacted]");
+    } finally {
+      log.mockRestore();
+    }
   });
 });
