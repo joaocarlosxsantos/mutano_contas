@@ -80,6 +80,7 @@ export const users = pgTable("users", {
   savingsTargetPct: integer("savings_target_pct").notNull().default(20),
   onboardedAt: timestamp("onboarded_at", { withTimezone: true }),
   lastLoginAt: timestamp("last_login_at", { withTimezone: true }),
+  lastReviewedMonth: varchar("last_reviewed_month", { length: 7 }),
 
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
@@ -616,6 +617,8 @@ export const budgets = pgTable(
     periodMonth: integer("period_month").notNull(),
     /** Limite do mês, em centavos. */
     limitCents: integer("limit_cents").notNull(),
+    /** Se verdadeiro, acumula a sobra do mês anterior no limite efetivo. */
+    rollover: boolean("rollover").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },

@@ -232,6 +232,13 @@
       "when": 1797612294691,
       "tag": "0032_purple_havok",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1797635398258,
+      "tag": "0033_mature_guardsmen",
+      "breakpoints": true
     }
   ]
 }

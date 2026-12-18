@@ -28,6 +28,11 @@ const removeBudgetSchema = monthRefSchema.extend({
   categoryId: categoryIdSchema,
 });
 
+const toggleBudgetRolloverSchema = monthRefSchema.extend({
+  categoryId: categoryIdSchema,
+  rollover: z.boolean(),
+});
+
 const suggestFromHistorySchema = z.object({
   ref: monthRefSchema,
   months: z.number().int().min(1).max(24),
@@ -145,6 +150,46 @@ export async function removeBudget(categoryId: string, year: number, month: numb
   }
 }
 
+export async function toggleBudgetRollover(input: {
+  categoryId: string;
+  year: number;
+  month: number;
+  rollover: boolean;
+}): Promise<ActionState> {
+  const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
+  try {
+    const userId = await requireUserId();
+
+    const parsed = toggleBudgetRolloverSchema.safeParse(input);
+    if (!parsed.success) {
+      return { error: translateServer(locale, "Período inválido.") };
+    }
+
+    const updated = await db
+      .update(budgets)
+      .set({ rollover: parsed.data.rollover, updatedAt: new Date() })
+      .where(
+        and(
+          eq(budgets.userId, userId),
+          eq(budgets.categoryId, parsed.data.categoryId),
+          eq(budgets.periodYear, parsed.data.year),
+          eq(budgets.periodMonth, parsed.data.month),
+        ),
+      )
+      .returning({ id: budgets.id });
+
+    if (!updated.length) {
+      return { error: translateServer(locale, "Defina um limite antes de ativar o rollover.") };
+    }
+
+    refresh();
+    return { ok: true };
+  } catch (err) {
+    console.error("toggleBudgetRollover error:", err);
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
+  }
+}
+
 /**
  * Copia os limites do mês anterior para o mês atual.
  * Não sobrescreve limites já definidos — o que você ajustou continua valendo.
@@ -162,7 +207,11 @@ export async function copyPreviousMonth(ref: MonthRef): Promise<{ copied: number
     const previous = shiftMonth(validRef, -1);
 
     const source = await db
-      .select({ categoryId: budgets.categoryId, limitCents: budgets.limitCents })
+      .select({
+        categoryId: budgets.categoryId,
+        limitCents: budgets.limitCents,
+        rollover: budgets.rollover,
+      })
       .from(budgets)
       .where(
         and(
@@ -183,6 +232,7 @@ export async function copyPreviousMonth(ref: MonthRef): Promise<{ copied: number
           periodYear: validRef.year,
           periodMonth: validRef.month,
           limitCents: b.limitCents,
+          rollover: b.rollover,
         })),
       )
       .onConflictDoNothing()

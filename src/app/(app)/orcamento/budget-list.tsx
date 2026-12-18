@@ -4,7 +4,7 @@ import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { useLocale } from "@/lib/i18n/context";
 import { useState, useTransition } from "react";
 import { AlertTriangle, Check, Sparkles, TrendingUp } from "lucide-react";
-import { applyAllBudgetSuggestions, applyBudgetSuggestion, setBudget } from "@/server/actions/budgets";
+import { applyAllBudgetSuggestions, applyBudgetSuggestion, setBudget, toggleBudgetRollover } from "@/server/actions/budgets";
 import { Progress } from "@/components/ui/progress";
 import { Button } from "@/components/ui/button";
 import { Hint } from "@/components/ui/hint";
@@ -226,8 +226,28 @@ function Row({
     });
   }
 
+  async function handleToggleRollover() {
+    if (row.limitCents === null) return;
+    setActionError(null);
+    start(async () => {
+      try {
+        const result = (await toggleBudgetRollover({
+          categoryId: row.categoryId,
+          year: monthRef.year,
+          month: monthRef.month,
+          rollover: !row.rollover,
+        })) as { error?: string } | void;
+        if (result?.error) {
+          setActionError(result.error);
+        }
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível atualizar o rollover. Tente novamente."));
+      }
+    });
+  }
+
   const projetaEstouro =
-    row.limitCents !== null && row.status !== "estourou" && row.projectedCents > row.limitCents;
+    row.limitCents !== null && row.status !== "estourou" && row.projectedCents > row.effectiveLimitCents;
 
   const hasSuggestion = Boolean(row.suggestedLimitCents && row.suggestedLimitCents > 0);
   const pacing =
@@ -236,7 +256,7 @@ function Row({
           year: monthRef.year,
           month: monthRef.month,
           monthProgress,
-          limitCents: row.limitCents,
+          limitCents: row.effectiveLimitCents,
           spentCents: row.spentCents,
           nature: row.nature,
         })
@@ -366,6 +386,28 @@ function Row({
               <span className="ml-auto inline-flex items-center gap-1.5 text-[var(--text-out)]">
                 <AlertTriangle className="size-3.5" />
                 {translatePlanning(locale, "Limite estourado")} </span>
+            ) : null}
+          </div>
+          <div className="mt-2 flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={pending}
+              aria-pressed={Boolean(row.rollover)}
+              onClick={handleToggleRollover}
+              className={cn(
+                "inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-lg border px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:opacity-50",
+                row.rollover
+                  ? "border-[var(--color-brand)]/40 bg-[var(--color-brand)]/10 text-[var(--text-brand)]"
+                  : "border-[var(--border)] bg-[var(--surface-2)] text-[var(--text-muted)] hover:text-[var(--foreground)]",
+              )}
+            >
+              {translatePlanning(locale, "Acumular sobra")}
+            </button>
+            {row.rollover && row.rolloverCarryCents > 0 ? (
+              <span className="tnum inline-flex items-center gap-1 rounded-md bg-[var(--surface-2)] px-2 py-1 text-xs font-medium text-[var(--text-in)]">
+                +<SensitiveMoney cents={row.rolloverCarryCents} locale={locale} />{" "}
+                {translatePlanning(locale, "do mês anterior")}
+              </span>
             ) : null}
           </div>
         </>

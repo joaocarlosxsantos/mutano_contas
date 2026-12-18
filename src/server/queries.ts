@@ -28,6 +28,7 @@ import { monthlyInterestCents } from "@/lib/debts";
 import { accountBalance, netWorth } from "@/lib/balances";
 import { detectSubscriptions } from "@/lib/subscriptions";
 import { calculateCategorySuggestion, getCategoryHistoryWindow } from "@/lib/budget-suggestions";
+import { computeBudgetRollover } from "@/lib/budget-rollover";
 import { transactionDateOrder, transactionsInInvoice } from "./transaction-dates";
 import { getCivilToday, invoiceCycle } from "@/lib/invoices";
 import { endOfCutoffDay, isAtypicalCategorySpending } from "@/lib/insight-metrics";
@@ -814,6 +815,9 @@ export type BudgetRow = {
   nature: "FIXED" | "VARIABLE";
   /** null = categoria ainda sem limite definido para o mês. */
   limitCents: number | null;
+  rollover: boolean;
+  rolloverCarryCents: number;
+  effectiveLimitCents: number;
   spentCents: number;
   /** Quanto ainda cabe (negativo = estourou). */
   remainingCents: number;
@@ -889,6 +893,7 @@ export async function getBudgetOverview(userId: string, ref: MonthRef): Promise<
       .select({
         categoryId: budgetsTable.categoryId,
         limitCents: budgetsTable.limitCents,
+        rollover: budgetsTable.rollover,
       })
       .from(budgetsTable)
       .where(
@@ -901,7 +906,10 @@ export async function getBudgetOverview(userId: string, ref: MonthRef): Promise<
     getCategoryBreakdownRange(userId, m3, ref),
     getMonthSummary(userId, ref),
     db
-      .select({ id: budgetsTable.id })
+      .select({
+        categoryId: budgetsTable.categoryId,
+        limitCents: budgetsTable.limitCents,
+      })
       .from(budgetsTable)
       .where(
         and(
@@ -909,8 +917,7 @@ export async function getBudgetOverview(userId: string, ref: MonthRef): Promise<
           eq(budgetsTable.periodYear, previous.year),
           eq(budgetsTable.periodMonth, previous.month),
         ),
-      )
-      .limit(1),
+      ),
     db
       .select({
         id: categoriesTable.id,
@@ -933,16 +940,34 @@ export async function getBudgetOverview(userId: string, ref: MonthRef): Promise<
   const breakdownM2 = breakdownByMonth.get(monthRefToParam(m2)) ?? [];
   const breakdownM3 = breakdownByMonth.get(monthRefToParam(m3)) ?? [];
 
-  const limitById = new Map(budgetRows.map((b) => [b.categoryId, b.limitCents]));
+  const budgetById = new Map(budgetRows.map((b) => [b.categoryId, b]));
+  const prevLimitById = new Map(previousBudgets.map((b) => [b.categoryId, b.limitCents]));
+  const prevSpentById = new Map(breakdownM1.map((s) => [s.id, s.totalCents]));
   const spentById = new Map(spending.map((s) => [s.id, s.totalCents]));
   const progress = monthProgressFor(ref);
 
   // Todas as categorias de gasto aparecem — é aqui que o usuário define o teto,
   // inclusive das que ainda não tiveram movimento no mês.
   const rows: BudgetRow[] = allCategories.map((c) => {
-    const limitCents = limitById.get(c.id) ?? null;
+    const budget = budgetById.get(c.id);
+    const limitCents = budget?.limitCents ?? null;
+    const rollover = budget?.rollover ?? false;
     const spentCents = spentById.get(c.id) ?? 0;
-    const usedPct = limitCents ? Math.round((spentCents / limitCents) * 1000) / 10 : 0;
+
+    const { rolloverCarryCents, effectiveLimitCents } =
+      limitCents === null
+        ? { rolloverCarryCents: 0, effectiveLimitCents: 0 }
+        : computeBudgetRollover({
+            limitCents,
+            rollover,
+            previousLimitCents: prevLimitById.get(c.id) ?? null,
+            previousSpentCents: prevSpentById.get(c.id) ?? 0,
+          });
+
+    const usedPct =
+      limitCents !== null && effectiveLimitCents > 0
+        ? Math.round((spentCents / effectiveLimitCents) * 1000) / 10
+        : 0;
 
     const historyM1 = breakdownM1.find((s) => s.id === c.id)?.totalCents ?? 0;
     const historyM2 = breakdownM2.find((s) => s.id === c.id)?.totalCents ?? 0;
@@ -956,8 +981,11 @@ export async function getBudgetOverview(userId: string, ref: MonthRef): Promise<
       color: c.color,
       nature: c.nature as "FIXED" | "VARIABLE",
       limitCents,
+      rollover,
+      rolloverCarryCents,
+      effectiveLimitCents,
       spentCents,
-      remainingCents: limitCents === null ? 0 : limitCents - spentCents,
+      remainingCents: limitCents === null ? 0 : effectiveLimitCents - spentCents,
       usedPct,
       status: statusFor(limitCents, usedPct),
       projectedCents: progress > 0 ? Math.round(spentCents / progress) : spentCents,
@@ -978,7 +1006,9 @@ export async function getBudgetOverview(userId: string, ref: MonthRef): Promise<
 
   return {
     rows,
-    totalLimitCents: budgetRows.reduce((acc, b) => acc + b.limitCents, 0),
+    totalLimitCents: rows
+      .filter((r) => r.limitCents !== null)
+      .reduce((acc, r) => acc + r.effectiveLimitCents, 0),
     totalSpentCents: summary.expenseCents,
     budgetedSpentCents: rows
       .filter((r) => r.limitCents !== null)

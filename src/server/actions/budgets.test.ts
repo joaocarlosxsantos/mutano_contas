@@ -6,12 +6,16 @@ import {
   removeBudget,
   setBudget,
   suggestFromHistory,
+  toggleBudgetRollover,
 } from "./budgets";
 
 const selectLimitMock = vi.fn();
 const deleteWhereMock = vi.fn();
 const insertOnConflictUpdateMock = vi.fn();
 const selectWhereMock = vi.fn();
+const updateSetMock = vi.fn();
+const updateWhereMock = vi.fn();
+const updateReturningMock = vi.fn();
 
 vi.mock("next/cache", () => ({
   revalidatePath: vi.fn(),
@@ -47,6 +51,19 @@ vi.mock("@/db", () => ({
     delete: () => ({
       where: deleteWhereMock,
     }),
+    update: () => ({
+      set: (values: unknown) => {
+        updateSetMock(values);
+        return {
+          where: (...args: unknown[]) => {
+            updateWhereMock(...args);
+            return {
+              returning: () => updateReturningMock(),
+            };
+          },
+        };
+      },
+    }),
   },
 }));
 
@@ -56,6 +73,9 @@ describe("budgets server actions validation", () => {
     deleteWhereMock.mockReset();
     insertOnConflictUpdateMock.mockReset();
     selectWhereMock.mockReset();
+    updateSetMock.mockReset();
+    updateWhereMock.mockReset();
+    updateReturningMock.mockReset();
   });
 
   it("rejeita entradas inválidas em setBudget", async () => {
@@ -154,5 +174,29 @@ describe("budgets server actions validation", () => {
       { categoryId: "c1", limitCents: 1000 },
     ]);
     expect(errRes).toEqual({ applied: 0, error: "Não foi possível concluir. Tente novamente." });
+  });
+
+  it("toggleBudgetRollover valida entrada, exige limite existente e atualiza com sucesso", async () => {
+    expect(
+      await toggleBudgetRollover({ categoryId: "", year: 2026, month: 11, rollover: true }),
+    ).toEqual({ error: "Período inválido." });
+    expect(
+      await toggleBudgetRollover({ categoryId: "c1", year: 2026, month: 13, rollover: true }),
+    ).toEqual({ error: "Período inválido." });
+    expect(updateSetMock).not.toHaveBeenCalled();
+
+    updateReturningMock.mockResolvedValueOnce([]);
+    expect(
+      await toggleBudgetRollover({ categoryId: "c1", year: 2026, month: 11, rollover: true }),
+    ).toEqual({ error: "Defina um limite antes de ativar o rollover." });
+    expect(updateWhereMock).toHaveBeenCalledTimes(1);
+
+    updateReturningMock.mockResolvedValueOnce([{ id: "budget-1" }]);
+    expect(
+      await toggleBudgetRollover({ categoryId: "c1", year: 2026, month: 11, rollover: true }),
+    ).toEqual({ ok: true });
+    expect(updateSetMock).toHaveBeenLastCalledWith(
+      expect.objectContaining({ rollover: true, updatedAt: expect.any(Date) }),
+    );
   });
 });
