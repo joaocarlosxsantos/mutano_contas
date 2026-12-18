@@ -97,4 +97,12 @@ describe("App ErrorPage", () => {
       expect(formatSafeErrorReference(err)).toBe("Error");
     }
   });
+
+  it("masks formatted CPF and phone numbers", () => {
+    const err = new Error("Cliente 123.456.789-00 tel (11) 98765-4321 falhou");
+    const ref = formatSafeErrorReference(err);
+    expect(ref).toBe("Error: Cliente [num] tel [num] falhou");
+    expect(ref).not.toContain("123.456.789-00");
+    expect(ref).not.toContain("98765-4321");
+  });
 });

@@ -34,6 +34,10 @@ export function formatSafeErrorReference(
   const safeMsg = error.message
     .replace(/https?:\/\/\S+/g, "[url]")
     .replace(/\S+@\S+/g, "[email]")
+    .replace(
+      /(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,3}\)?[\s.-]?)?\d{3,5}[\s.-]\d{2,4}(?:[\s.-]\d{2,4})*/g,
+      "[num]"
+    )
     .replace(/\d{4,}/g, "[num]")
     .replace(/\s+/g, " ")
     .trim()
