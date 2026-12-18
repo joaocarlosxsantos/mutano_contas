@@ -71,6 +71,7 @@ export default async function GoalsPage() {
     name: a.name,
     type: a.type,
     institution: a.institution,
+    financeMode: a.financeMode,
   }));
 
   return (

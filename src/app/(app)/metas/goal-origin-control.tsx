@@ -13,6 +13,7 @@ export type OriginAccount = {
   name: string;
   type: string;
   institution: string | null;
+  financeMode?: string;
 };
 
 export function resolveOriginLabel(accountId: string | null | undefined, accounts: OriginAccount[], externalLabel: string): string {
