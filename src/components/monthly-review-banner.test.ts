@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { PrivacyValuesContext } from "@/components/privacy-values";
 import { I18nProvider } from "@/lib/i18n/context";
 import type { MonthlyReviewSummary } from "@/server/monthly-review";
-import { MonthlyReviewBanner } from "./monthly-review-banner";
+import { MonthlyReviewBanner, resolveFocusTrapTarget } from "./monthly-review-banner";
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn() }),
@@ -42,6 +42,7 @@ describe("MonthlyReviewBanner", () => {
 
     expect(ptHtml).toContain('role="dialog"');
     expect(ptHtml).toContain('aria-modal="true"');
+    expect(ptHtml).toContain('tabindex="-1"');
     expect(ptHtml).toContain("min-h-11");
     expect(ptHtml).toContain("Revisar");
     expect(ptHtml).toContain("Dispensar");
@@ -76,5 +77,32 @@ describe("MonthlyReviewBanner", () => {
     expect(html).not.toContain("1.800,00");
     expect(html).toContain("Aportar em Reserva");
     expect(html).toContain("Abater dívida: Cartão");
+  });
+});
+
+describe("resolveFocusTrapTarget", () => {
+  it("retorna null para lista vazia", () => {
+    expect(resolveFocusTrapTarget([], null, false)).toBeNull();
+    expect(resolveFocusTrapTarget([], "a", true)).toBeNull();
+  });
+
+  it("move foco para primeiro/último quando o foco ativo está fora do modal", () => {
+    const items = ["first", "middle", "last"] as const;
+    expect(resolveFocusTrapTarget(items, null, false)).toBe("first");
+    expect(resolveFocusTrapTarget(items, null, true)).toBe("last");
+    expect(resolveFocusTrapTarget(items, "outside" as unknown as (typeof items)[number], false)).toBe("first");
+    expect(resolveFocusTrapTarget(items, "outside" as unknown as (typeof items)[number], true)).toBe("last");
+  });
+
+  it("faz wrap no último elemento com Tab e no primeiro com Shift+Tab", () => {
+    const items = ["first", "middle", "last"] as const;
+    expect(resolveFocusTrapTarget(items, "last", false)).toBe("first");
+    expect(resolveFocusTrapTarget(items, "first", true)).toBe("last");
+  });
+
+  it("retorna null para elemento intermediário mantendo navegação nativa", () => {
+    const items = ["first", "middle", "last"] as const;
+    expect(resolveFocusTrapTarget(items, "middle", false)).toBeNull();
+    expect(resolveFocusTrapTarget(items, "middle", true)).toBeNull();
   });
 });

@@ -230,6 +230,37 @@ export async function generateGoalRecurring(
           error: translateServer(locale, "Selecione uma conta manual válida como origem da transferência."),
         };
       }
+
+      for (const rule of eligibleTarget) {
+        const targetAccountId = goalAccountById.get(rule.goalId);
+        const targetAccount = targetAccountId ? accountById.get(targetAccountId) : undefined;
+        if (!targetAccountId) {
+          return {
+            created: 0,
+            ...(skippedIntegrated > 0 ? { skippedIntegrated } : {}),
+            error: translateServer(locale, "Metas externas não aceitam transferência entre contas."),
+          };
+        }
+        if (
+          !targetAccount ||
+          targetAccount.archived ||
+          targetAccount.financeMode !== "manual" ||
+          targetAccount.type === "CREDIT_CARD"
+        ) {
+          return {
+            created: 0,
+            ...(skippedIntegrated > 0 ? { skippedIntegrated } : {}),
+            error: translateServer(locale, "A conta vinculada à meta não aceita transferências manuais."),
+          };
+        }
+        if (targetAccountId === normalizedSourceId) {
+          return {
+            created: 0,
+            ...(skippedIntegrated > 0 ? { skippedIntegrated } : {}),
+            error: translateServer(locale, "A conta de origem deve ser diferente da conta vinculada à meta."),
+          };
+        }
+      }
     }
 
     let created = 0;

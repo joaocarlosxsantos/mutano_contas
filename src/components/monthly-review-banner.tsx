@@ -12,6 +12,32 @@ import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 import { completeMonthlyReview } from "@/server/actions/monthly-review";
 import type { MonthlyReviewSummary } from "@/server/monthly-review";
 
+const FOCUSABLE_SELECTOR =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+export function resolveFocusTrapTarget<T>(
+  focusables: readonly T[],
+  active: T | null,
+  shiftKey: boolean,
+): T | null {
+  if (focusables.length === 0) return null;
+  const first = focusables[0];
+  const last = focusables[focusables.length - 1];
+  if (active === null || !focusables.includes(active)) {
+    return shiftKey ? last : first;
+  }
+  if (shiftKey && active === first) return last;
+  if (!shiftKey && active === last) return first;
+  return null;
+}
+
+function getFocusableElements(container: HTMLElement | null): HTMLElement[] {
+  if (!container) return [];
+  return Array.from(container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+    (el) => el.getAttribute("aria-hidden") !== "true",
+  );
+}
+
 export function MonthlyReviewBanner({
   summary,
   className,
@@ -31,6 +57,7 @@ export function MonthlyReviewBanner({
   const [error, setError] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
 
   function closeDialog() {
     setOpen(false);
@@ -43,10 +70,24 @@ export function MonthlyReviewBanner({
 
   useEffect(() => {
     if (!open) return;
+    const initialFocusables = getFocusableElements(dialogRef.current);
+    const initialTarget = initialFocusables[0] ?? dialogRef.current;
+    initialTarget?.focus();
+
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === "Escape") {
         e.preventDefault();
         closeDialog();
+        return;
+      }
+      if (e.key === "Tab") {
+        const focusables = getFocusableElements(dialogRef.current);
+        const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        const target = resolveFocusTrapTarget(focusables, active, e.shiftKey);
+        if (target) {
+          e.preventDefault();
+          target.focus();
+        }
       }
     }
     window.addEventListener("keydown", onKeyDown);
@@ -141,6 +182,8 @@ export function MonthlyReviewBanner({
           }}
         >
           <div
+            ref={dialogRef}
+            tabIndex={-1}
             role="dialog"
             aria-modal="true"
             aria-labelledby="monthly-review-title"
