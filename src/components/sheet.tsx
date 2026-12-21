@@ -13,7 +13,10 @@ import { X } from "lucide-react";
 import { cn } from "@/lib/cn";
 import { useLocale } from "@/lib/i18n/context";
 
-const SheetCloseContext = createContext<() => void>(() => {});
+export type SheetCloseOptions = { navigateBack?: boolean };
+export type SheetCloseFn = (options?: SheetCloseOptions) => boolean;
+
+const SheetCloseContext = createContext<SheetCloseFn>(() => false);
 export const useSheetClose = () => useContext(SheetCloseContext);
 
 export type SheetMaxWidth = "sm" | "md" | "lg" | "xl" | "2xl";
@@ -69,7 +72,7 @@ export function Sheet({
   const panelRef = useRef<HTMLElement>(null);
   const closeRef = useRef(onClose);
   const disabledRef = useRef(closeDisabled);
-  const requestCloseRef = useRef<() => void>(() => {});
+  const requestCloseRef = useRef<(navigateBack?: boolean) => boolean>(() => false);
   const dragStart = useRef<number | null>(null);
   const titleId = useId();
   const [visible, setVisible] = useState(false);
@@ -87,6 +90,7 @@ export function Sheet({
     const previousHistoryState = window.history.state;
     const marker = `sheet-${titleId}`;
     let closing = false;
+    let navigatedAway = false;
     let timer: ReturnType<typeof setTimeout>;
 
     dialog.showModal();
@@ -130,12 +134,28 @@ export function Sheet({
       dialog.scrollTop = 0;
     });
 
-    function dismiss(navigateBack = true) {
-      if (closing || disabledRef.current) return;
+    function dismiss(navigateBack = true): boolean {
+      if (closing || disabledRef.current) return false;
+      const hasSheetEntry = window.history.state?.sheet === marker;
+
+      if (!navigateBack) {
+        closing = true;
+        navigatedAway = true;
+        if (hasSheetEntry) {
+          window.history.replaceState(previousHistoryState, "");
+        }
+        dialog.close();
+        if (document.querySelectorAll("dialog[open]").length === 0) {
+          document.body.style.overflow = previousOverflow;
+        }
+        closeRef.current();
+        return hasSheetEntry;
+      }
+
       closing = true;
       setVisible(false);
 
-      if (navigateBack && window.history.state?.sheet === marker) {
+      if (hasSheetEntry) {
         window.history.back();
       }
 
@@ -147,6 +167,7 @@ export function Sheet({
         dialog.close();
         closeRef.current();
       }, duration);
+      return false;
     }
     requestCloseRef.current = dismiss;
 
@@ -220,8 +241,10 @@ export function Sheet({
         document.body.style.overflow = previousOverflow;
       }
 
-      // Devolve o foco ao elemento acionador original
-      previousFocus?.focus({ preventScroll: true });
+      // Devolve o foco ao elemento acionador original apenas se não houve navegação
+      if (!navigatedAway) {
+        previousFocus?.focus({ preventScroll: true });
+      }
     };
   }, [titleId]);
 
@@ -313,7 +336,7 @@ export function Sheet({
 
         {/* Conteúdo com rolagem interna suave quando ultrapassa a altura da viewport */}
         <div data-sheet-content className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-3">
-          <SheetCloseContext.Provider value={() => requestCloseRef.current()}>
+          <SheetCloseContext.Provider value={(options) => requestCloseRef.current(options?.navigateBack ?? true)}>
             {children}
           </SheetCloseContext.Provider>
         </div>

@@ -6,10 +6,10 @@ import { getComponentsTranslator } from "@/lib/i18n/dictionaries/components";
 import { useCallback, useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell } from "lucide-react";
-import { Sheet, useSheetClose } from "./sheet";
+import { ArrowUpRight, Bell } from "lucide-react";
+import { Sheet, useSheetClose, type SheetCloseFn } from "./sheet";
 import { Button } from "./ui/button";
-import { safeNotificationPath } from "./notification-links";
+import { notificationDestinationLabel, safeNotificationPath } from "./notification-links";
 
 type Item = { id: string; title: string; body: string; actionUrl: string; critical: boolean; readAt: string | null; createdAt: string };
 type Feed = { items: Item[]; unreadCount: number; hasMore: boolean; lastSyncedAt?: string | null };
@@ -20,6 +20,25 @@ export async function notificationRequest(url: string, body?: unknown, method = 
   return result;
 }
 function changed() { window.dispatchEvent(new Event("notifications-changed")); }
+
+export function navigateFromNotification(params: {
+  item: Pick<Item, "id" | "actionUrl" | "readAt">;
+  origin: string;
+  closeSheet: SheetCloseFn;
+  router: { push: (href: string) => void; replace: (href: string) => void };
+  markRead?: (id: string) => void;
+}) {
+  const target = safeNotificationPath(params.item.actionUrl, params.origin);
+  if (!params.item.readAt && params.markRead) {
+    params.markRead(params.item.id);
+  }
+  const consumedHistory = params.closeSheet({ navigateBack: false });
+  if (consumedHistory) {
+    params.router.replace(target);
+  } else {
+    params.router.push(target);
+  }
+}
 export function NotificationsFeed({ compact = false }: { compact?: boolean }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
@@ -30,21 +49,49 @@ export function NotificationsFeed({ compact = false }: { compact?: boolean }) {
     try { setFeed(await notificationRequest(`/api/notifications?filter=${filter}&page=${page}`, undefined, "POST", locale)); setError(""); } catch (e) { setError((e as Error).message); }
   }, [filter, page, locale]);
   useEffect(() => { const start = setTimeout(() => void reload(), 0); const timer = setInterval(() => void reload(), 60000); return () => { clearTimeout(start); clearInterval(timer); }; }, [reload]);
-  async function update(action: string, id?: string, url?: string) {
+  async function update(action: string, id?: string) {
     setBusy(true); setError("");
     try {
       await notificationRequest("/api/notifications", { action, ...(id ? { id } : {}) }, "POST", locale);
       changed();
       await reload();
     } catch (e) {
-      if (!url) setError((e as Error).message);
+      setError((e as Error).message);
     } finally {
       setBusy(false);
-      if (url) {
-        closeSheet();
-        router.push(safeNotificationPath(url, window.location.origin));
-      }
     }
+  }
+  function openNotification(item: Item) {
+    if (!item.readAt) {
+      setFeed((prev) =>
+        prev
+          ? {
+              ...prev,
+              unreadCount: Math.max(0, prev.unreadCount - 1),
+              items: prev.items.map((entry) =>
+                entry.id === item.id ? { ...entry, readAt: new Date().toISOString() } : entry,
+              ),
+            }
+          : prev,
+      );
+    }
+    navigateFromNotification({
+      item,
+      origin: window.location.origin,
+      closeSheet,
+      router,
+      markRead: (id) => {
+        void fetch("/api/notifications", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "read", id }),
+          cache: "no-store",
+          keepalive: true,
+        })
+          .then(() => changed())
+          .catch(() => {});
+      },
+    });
   }
   return <div className="space-y-4">
     <div className="flex flex-wrap items-center gap-2">
@@ -64,17 +111,23 @@ export function NotificationsFeed({ compact = false }: { compact?: boolean }) {
         ))}
       </div>
     )}
-    {feed?.items.length===0 && <div className="space-y-2 text-sm text-[var(--text-muted)]"><p>{t(filter === "unread" ? "Nenhum aviso não lido." : filter === "critical" ? "Nenhum aviso crítico." : "Nenhum aviso por aqui.")}</p><Link href="/notificacoes#preferencias" className="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]">{t("Ver preferências de notificações")}</Link></div>}
+    {feed?.items.length===0 && <div className="space-y-2 text-sm text-[var(--text-muted)]"><p>{t(filter === "unread" ? "Nenhum aviso não lido." : filter === "critical" ? "Nenhum aviso crítico." : "Nenhum aviso por aqui.")}</p><Link href="/notificacoes#preferencias" replace={compact} onClick={() => { closeSheet({ navigateBack: false }); }} className="inline-flex min-h-11 items-center underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]">{t("Ver preferências de notificações")}</Link></div>}
     <ul className="divide-y divide-[var(--border)]">{feed?.items.slice(0,compact?10:20).map(item => <li key={item.id} className="flex items-start gap-2 py-3">
-      <button disabled={busy} onClick={() => void update("read",item.id,item.actionUrl)} className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg px-1 text-left transition-colors hover:bg-[var(--surface-2)] active:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">
+      <button type="button" disabled={busy} onClick={() => openNotification(item)} className="min-h-11 min-w-0 flex-1 cursor-pointer rounded-lg px-1 text-left transition-colors hover:bg-[var(--surface-2)] active:bg-[var(--surface-3)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:cursor-not-allowed disabled:opacity-50">
         <span className="flex items-center gap-2 font-medium">{!item.readAt && <span aria-label={t("Não lida")} className="size-2 shrink-0 rounded-full bg-[var(--acento)]" />}{item.critical ? t("Atenção") : item.title}</span>
         <span className="mt-1 block whitespace-pre-line break-words text-sm text-[var(--text-muted)]">{item.body}</span>
-        <time className="mt-1 block text-xs text-[var(--text-muted)]" dateTime={item.createdAt}>{new Intl.DateTimeFormat(getIntlLocale(locale),{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}).format(new Date(item.createdAt))}</time>
+        <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+          <time className="text-[var(--text-muted)]" dateTime={item.createdAt}>{new Intl.DateTimeFormat(getIntlLocale(locale),{timeZone:"America/Sao_Paulo",dateStyle:"short",timeStyle:"short"}).format(new Date(item.createdAt))}</time>
+          <span className="inline-flex items-center gap-1 font-medium text-[var(--text-brand)]">
+            {t(notificationDestinationLabel(item.actionUrl))}
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
+          </span>
+        </span>
       </button>
       <Button size="sm" variant="ghost" disabled={busy} aria-label={t("Dispensar notificação")} onClick={() => void update("archive",item.id)} className="shrink-0 text-[var(--text-muted)] hover:text-[var(--text)]">{t("Dispensar")}</Button>
     </li>)}</ul>
     {!compact && feed && <div className="flex items-center justify-between gap-3"><Button size="sm" variant="soft" disabled={page===1} onClick={() => setPage(p=>p-1)}>{t("Anterior")}</Button><span className="text-sm" aria-live="polite">{t("Página")} {page}</span><Button size="sm" variant="soft" disabled={!feed.hasMore} onClick={() => setPage(p=>p+1)}>{t("Próxima")}</Button></div>}
-    {compact && <Link href="/notificacoes" className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[var(--line)] px-4 text-sm font-medium transition-colors hover:bg-[var(--surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] active:bg-[var(--surface-3)]">{t("Ver todas e configurar notificações")}</Link>}
+    {compact && <Link href="/notificacoes" replace={compact} onClick={() => { closeSheet({ navigateBack: false }); }} className="inline-flex min-h-11 w-full items-center justify-center rounded-xl border border-[var(--line)] px-4 text-sm font-medium transition-colors hover:bg-[var(--surface-2)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] active:bg-[var(--surface-3)]">{t("Ver todas e configurar notificações")}</Link>}
   </div>;
 }
 export function NotificationBell({ mobileOnly = false }: { mobileOnly?: boolean }) {

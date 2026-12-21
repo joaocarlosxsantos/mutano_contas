@@ -131,9 +131,10 @@ function notificationUrl(value) {
 }
 self.addEventListener("push",event=>{
   let data={};try{data=event.data?.json() || {};}catch{}
+  const noticeId=typeof data.noticeId==="string"&&/^[A-Za-z0-9_-]{1,32}$/.test(data.noticeId)?data.noticeId:undefined;
   event.waitUntil(self.registration.showNotification("Mutano Contas",{
     body:typeof data.body==="string"?data.body.slice(0,180):"Você tem uma nova notificação. Abra o app para conferir.",
-    icon:"/icon-192.png",badge:"/icon-192.png",data:{url:notificationUrl(data.url)},
+    icon:"/icon-192.png",badge:"/icon-192.png",data:{url:notificationUrl(data.url),...(noticeId?{noticeId}:{})},
     tag:typeof data.tag==="string"?data.tag.slice(0,80):"mutano-notification",
   }));
 });
