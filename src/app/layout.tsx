@@ -6,7 +6,6 @@ import { Hanken_Grotesk, IBM_Plex_Mono } from "next/font/google";
 import { headers } from "next/headers";
 import { ServiceWorkerRegistrar } from "@/components/service-worker-registrar";
 import { PwaInstallBanner } from "@/components/pwa-install-banner";
-import { AccessTracker } from "@/components/access-tracker";
 import "./globals.css";
 
 const sans = Hanken_Grotesk({
@@ -77,7 +76,6 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       <body className="min-h-dvh antialiased">
         <I18nProvider locale={locale}>
         <ServiceWorkerRegistrar />
-        <AccessTracker />
         {children}
         <PwaInstallBanner />
         </I18nProvider>

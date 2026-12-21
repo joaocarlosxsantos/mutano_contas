@@ -3,12 +3,12 @@ import robots from "./robots";
 import sitemap from "./sitemap";
 
 describe("SEO metadata routes", () => {
-  it("robots permite / e bloqueia /dashadmin e /api/", () => {
+  it("robots permite / e bloqueia /api/", () => {
     const res = robots();
     expect(res.rules).toMatchObject({
       userAgent: "*",
       allow: "/",
-      disallow: ["/dashadmin", "/api/"],
+      disallow: ["/api/"],
     });
     expect(res.sitemap).toMatch(/\/sitemap\.xml$/);
   });
