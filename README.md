@@ -82,7 +82,7 @@ O aplicativo se molda ao estilo de controle do usuário:
 | **Autenticação & Criptografia** | [Auth.js v5](https://authjs.dev/) (sessão JWT, `bcryptjs`), Cifra `AES-256-GCM` com AAD |
 | **Validação & Parsing** | [Zod 4](https://zod.dev/), [PapaParse](https://www.papaparse.com/), [Date-fns](https://date-fns.org/) |
 | **Relatórios & Arquivos** | JSON e CSV nativos |
-| **Testes de Unidade** | [Vitest](https://vitest.dev/) (mais de 590 testes cobrindo todas as regras de negócio) |
+| **Testes de Unidade** | [Vitest](https://vitest.dev/) (testes automatizados cobrindo regras de negócio e rotas de API) |
 
 Consulte o documento completo de arquitetura em [docs/arquitetura.md](docs/arquitetura.md).
 
@@ -97,8 +97,8 @@ Consulte o documento completo de arquitetura em [docs/arquitetura.md](docs/arqui
 
 ### 1. Clonar e Instalar Dependências
 ```bash
-git clone https://github.com/seu-usuario/financeiro_2.git
-cd financeiro_2
+git clone https://github.com/joaocarlosxsantos/mutano_contas.git
+cd mutano_contas
 npm install
 ```
 
@@ -116,7 +116,7 @@ Edite o arquivo `.env`. Nenhuma variável exige segredos pré-existentes para in
 | `DIRECT_URL` | Sim | Conexão direta ao PostgreSQL (utilizada para rodar migrações Drizzle). |
 | `AUTH_SECRET` | Sim | Chave de 32 bytes para assinar tokens JWT (`openssl rand -base64 32`). |
 | `AUTH_URL` | Não (Local) | URL base da aplicação (em produção: `https://mutanocontas.vercel.app`). |
-| `APP_ENCRYPTION_KEY` | Não | Chave de 32 bytes (64 caracteres hex) para criptografia AES-256-GCM das credenciais Open Finance. |
+| `APP_ENCRYPTION_KEY` | Não | Base64 de uma chave aleatória de 32 bytes para criptografia AES-256-GCM das credenciais Open Finance (`openssl rand -base64 32`). |
 | `TELEGRAM_BOT_TOKEN` | Não | Token do bot criado no @BotFather do Telegram. |
 | `TELEGRAM_WEBHOOK_SECRET` | Não | Segredo arbitrário para validação do webhook do Telegram. |
 | `CRON_SECRET` | Não | Token Bearer para autenticação dos endpoints do Vercel Cron. |
@@ -124,8 +124,21 @@ Edite o arquivo `.env`. Nenhuma variável exige segredos pré-existentes para in
 | `GEMINI_API_KEY` | Não | Chave da API Google Gemini para perguntas em linguagem natural. |
 | `ANTHROPIC_API_KEY` | Não | Chave da API Anthropic Claude. |
 | `CATEGORIZATION_AI_ENABLED` | Não | Habilita categorização com IA quando definido como `true` e há provedor e chave configurados. |
+| `NEXT_PUBLIC_APP_URL` | Não | URL pública da aplicação (usada em `metadataBase` e links de retorno no Telegram). |
+| `GITHUB_FEEDBACK_TOKEN` | Não | Token do GitHub para criação direta de issues de feedback (sem ele, abre URL pré-preenchida). |
+| `GITHUB_FEEDBACK_REPO` | Não | Repositório de destino para issues de feedback (`dono/repo`). |
+| `NEXT_PUBLIC_APPLE_SHORTCUT_URL` | Não | URL personalizada do Atalho iOS (Apple Pay). |
+| `PLUGGY_WEBHOOK_SECRET` | Não | Segredo para autenticação de webhooks da Pluggy (Open Finance). |
+| `PLUGGY_WEBHOOK_SIGNING_SECRET` | Não | Segredo de assinatura de webhooks da Pluggy. |
+| `PLUGGY_WEBHOOK_SIGNING_SECRET_PREVIOUS` | Não | Segredo de assinatura anterior da Pluggy para rotação. |
 | `EXTERNAL_API_SECRET` | Não | Segredo HMAC para autenticação da API externa/MCP. |
 | `EXTERNAL_API_TOKEN` | Não | Token estático alternativo para autenticação da API externa/MCP. |
+| `NEXT_PUBLIC_VAPID_PUBLIC_KEY` | Não | Chave pública VAPID para notificações Web Push (`npx web-push generate-vapid-keys`). |
+| `VAPID_PRIVATE_KEY` | Não | Chave privada VAPID para notificações Web Push. |
+| `VAPID_SUBJECT` | Não | Contato `mailto:` ou URL associado às notificações Web Push. |
+| `PULSE_REPORT_SECRET` | Não | Segredo para autenticação do endpoint de snapshot do Mutano Pulse. |
+| `PULSE_INGEST_URL` | Não | URL de ingestão do Mutano Pulse. |
+| `PULSE_SITE_KEY` | Não | Chave de identificação do site no Mutano Pulse. |
 
 ### 3. Banco de Dados Local (Docker)
 Para subir uma instância local do PostgreSQL:
@@ -159,8 +172,8 @@ Acesse [http://localhost:3000](http://localhost:3000) no seu navegador.
 
 | Comando | Descrição |
 |---|---|
-| `npm run dev` | Inicia o servidor de desenvolvimento do Next.js com Turbopack. |
-| `npm run build` | Compila a aplicação para produção (`next build`). |
+| `npm run dev` | Inicia o servidor de desenvolvimento do Next.js. |
+| `npm run build` | Gera a base de conhecimento da IA (`scripts/build-ai-knowledge.mjs`) e compila a aplicação (`next build`). |
 | `npm start` | Inicia o servidor de produção localmente. |
 | `npm run typecheck` | Executa a verificação de tipos com TypeScript (`tsc --noEmit`). |
 | `npm run lint` | Executa a verificação estática de código com ESLint. |
@@ -170,6 +183,8 @@ Acesse [http://localhost:3000](http://localhost:3000) no seu navegador.
 | `npm run db:migrate` | Aplica as migrações SQL pendentes no banco configurado em `DIRECT_URL`. |
 | `npm run db:push` | Sincroniza o schema diretamente no banco sem criar arquivos de migração. |
 | `npm run db:studio` | Abre a interface visual do Drizzle Studio no navegador. |
+| `npm run db:seed` | Popula o banco com dados iniciais (`scripts/seed.mjs`). |
+| `npm run qa:reset` | Reseta o usuário de QA (`scripts/reset-qa-user.mjs`). |
 | `npm run verify` | Script unificado de checagem do projeto. |
 
 ---
@@ -185,8 +200,10 @@ O projeto está otimizado para deploy na **Vercel** com banco PostgreSQL gerenci
    DIRECT_URL="sua-url-neon-direta" npm run db:migrate
    ```
 4. Os cron jobs configurados em `vercel.json` serão agendados automaticamente pela Vercel:
-   - `/api/cron/insights` às 17:00 e 23:00 UTC (14h e 20h em São Paulo)
+   - `/api/cron/daily-summary` às 11:00 UTC (08:00 em São Paulo)
+   - `/api/cron/alerts` às 11:05 UTC (08:05 em São Paulo)
    - `/api/cron/insights/monthly` no dia 1º às 11:10 UTC (08:10 em São Paulo)
+   - `/api/cron/insights` às 17:00 e 23:00 UTC (14h e 20h em São Paulo)
 5. Para ativar o bot do Telegram em produção, registre o webhook na API do Telegram conforme orientado em [docs/bot-telegram.md](docs/bot-telegram.md).
 
 ---
@@ -203,14 +220,14 @@ O projeto está otimizado para deploy na **Vercel** com banco PostgreSQL gerenci
 ## Estrutura de Pastas
 
 ```
-├── drizzle/                     # Migrações SQL versionadas (0000 a 0025)
+├── drizzle/                     # Migrações SQL versionadas (0000 a 0033)
 ├── docs/                        # Documentação técnica e relatórios
 │   ├── arquitetura.md           # Decisões de arquitetura e modelo de dados
 │   ├── bot-telegram.md          # Especificação e configuração do bot Telegram
 │   ├── csp.md                   # Política de segurança de conteúdo
 │   └── ...                      # Relatórios de auditoria e QA
 ├── public/                      # Ativos estáticos, Service Worker (sw.js) e manifest
-├── scripts/                     # Scripts de verificação e seed do banco
+├── scripts/                     # Scripts de verificação, seed, QA, base de IA e webhook Telegram
 ├── src/
 │   ├── app/                     # Next.js App Router
 │   │   ├── (app)/               # Rotas autenticadas da área logada
@@ -223,7 +240,10 @@ O projeto está otimizado para deploy na **Vercel** com banco PostgreSQL gerenci
 │   │   │   ├── recorrentes/     # Assinaturas e receitas/despesas fixas
 │   │   │   ├── dividas/         # Simulador bola de neve x avalanche
 │   │   │   ├── projecoes/       # Projeções de juros compostos
+│   │   │   ├── insights/        # Insights e análises financeiras
+│   │   │   ├── notificacoes/    # Central de notificações
 │   │   │   ├── importar/        # Assistente de importação de CSV/OFX
+│   │   │   ├── usuario/         # Perfil e configurações do usuário
 │   │   │   └── configuracoes/   # Preferências, Telegram e Open Finance
 │   │   ├── api/                 # Endpoints de API, Crons e Webhooks
 │   │   ├── login/               # Tela de autenticação
@@ -239,9 +259,17 @@ O projeto está otimizado para deploy na **Vercel** com banco PostgreSQL gerenci
 │   │   └── money.ts             # Manipulação e formatação de centavos
 │   └── server/                  # Camada de backend protegida
 │       ├── actions/             # Server Actions Next.js (mutações)
-│       ├── queries.ts           # Consultas agregadas de leitura
+│       ├── ai/                  # Integração e base de conhecimento de IA
+│       ├── categorization/      # Regras e categorização assistida
+│       ├── external-api/        # Autenticação e ingestão de API externa
+│       ├── import/              # Pipeline de importação de extratos
+│       ├── mcp/                 # Endpoint/ferramentas MCP
+│       ├── notifications/       # Notificações unificadas e Web Push
 │       ├── open-finance/        # Lógica de integração e criptografia Pluggy
-│       └── telegram/            # Webhook, comandos, alertas e IA do bot
+│       ├── pulse/               # Integração de snapshot/telemetria (Mutano Pulse)
+│       ├── queries.ts           # Consultas agregadas de leitura
+│       ├── telegram/            # Webhook, comandos, alertas e IA do bot
+│       └── validation/          # Schemas de validação do servidor
 ```
 
 ---
