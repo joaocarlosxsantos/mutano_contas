@@ -77,4 +77,13 @@ describe("NetWorthTrendCard privacy", () => {
     expect(markup).toContain("6 meses");
     expect(markup).toContain("Ativos e dívidas");
   });
+
+  it("uses container queries and overflow guards instead of viewport sm:grid-cols-3", () => {
+    const markup = render(false);
+
+    expect(markup).toContain("@container");
+    expect(markup).toContain("overflow-hidden");
+    expect(markup).toContain("@md:grid-cols-3");
+    expect(markup).not.toContain("sm:grid-cols-3");
+  });
 });

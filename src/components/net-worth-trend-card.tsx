@@ -44,16 +44,16 @@ export function NetWorthTrendCard({
   const summary = summarizeNetWorthWindow(points);
 
   return (
-    <Card className={cn("min-w-0", className)}>
+    <Card className={cn("@container min-w-0 overflow-hidden", className)}>
       <CardHeader
         title={t("Evolução do patrimônio")}
         subtitle={t("Patrimônio líquido mês a mês, reconstruído a partir de lançamentos, metas e pagamentos de dívidas.")}
         action={
-          <div className="flex flex-wrap gap-2">
+          <div className="flex min-w-0 max-w-full flex-wrap gap-2">
             <div
               role="group"
               aria-label={t("Período")}
-              className="inline-flex rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-1"
+              className="inline-flex min-w-0 max-w-full flex-wrap rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-1"
             >
               {([6, 12] as const).map((months) => (
                 <button
@@ -75,7 +75,7 @@ export function NetWorthTrendCard({
             <div
               role="group"
               aria-label={t("Visualização")}
-              className="inline-flex rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-1"
+              className="inline-flex min-w-0 max-w-full flex-wrap rounded-xl border border-[var(--line)] bg-[var(--surface-2)] p-1"
             >
               {([
                 ["net", t("Líquido")],
@@ -102,24 +102,24 @@ export function NetWorthTrendCard({
       />
 
       {summary && (
-        <dl className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
+        <dl className="mb-4 grid min-w-0 grid-cols-1 gap-3 @md:grid-cols-3">
           <div className="min-w-0">
             <dt className="text-xs text-[var(--text-muted)]">{t("Início do período")}</dt>
-            <dd className="tnum text-base font-medium">
+            <dd className="tnum min-w-0 max-w-full break-words text-base font-medium">
               <SensitiveMoney cents={summary.startNetWorthCents} locale={locale} />
             </dd>
           </div>
           <div className="min-w-0">
             <dt className="text-xs text-[var(--text-muted)]">{t("Agora")}</dt>
-            <dd className="tnum text-base font-medium">
+            <dd className="tnum min-w-0 max-w-full break-words text-base font-medium">
               <SensitiveMoney cents={summary.endNetWorthCents} locale={locale} />
             </dd>
           </div>
           <div className="min-w-0">
             <dt className="text-xs text-[var(--text-muted)]">{t("Variação no período")}</dt>
-            <dd className="tnum text-base font-medium">
+            <dd className="tnum flex min-w-0 max-w-full flex-wrap items-baseline gap-x-2 gap-y-0.5 break-words text-base font-medium">
               <SensitiveMoney cents={summary.deltaCents} locale={locale} />
-              <span className="ml-2 text-xs text-[var(--text-muted)]">
+              <span className="text-xs text-[var(--text-muted)]">
                 {formatTrendPercent(summary.deltaPct, hidden, locale)}
               </span>
             </dd>

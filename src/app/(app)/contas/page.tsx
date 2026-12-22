@@ -108,6 +108,8 @@ export default async function AccountsPage() {
               }))}
             />
           </Card>
+
+          {netWorthTrend ? <NetWorthTrendCard trend={netWorthTrend} /> : null}
         </div>
 
         <div className="min-w-0 space-y-4 lg:sticky lg:top-6 lg:self-start">
@@ -146,9 +148,6 @@ export default async function AccountsPage() {
               {overview.totalIncomplete ? dict["Total incompleto: falta snapshot bancário de uma ou mais contas integradas."] : dict["Consolidação baseada em saldos manuais e snapshots bancários disponíveis."]}
             </p>
           </Card>
-
-          {netWorthTrend ? <NetWorthTrendCard trend={netWorthTrend} /> : null}
-
         </div>
       </div>
     </>
