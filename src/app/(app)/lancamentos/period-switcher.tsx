@@ -27,8 +27,18 @@ export function PeriodSwitcher({
   const dict = getActivityDict(locale);
   const [open, setOpen] = useState(false);
   const [alignLeft, setAlignLeft] = useState(false);
-  const [from, setFrom] = useState(range?.from ?? "");
-  const [to, setTo] = useState(range?.to ?? "");
+  const rangeFrom = range?.from ?? "";
+  const rangeTo = range?.to ?? "";
+  const rangeKey = `${rangeFrom}|${rangeTo}`;
+  const [syncedRangeKey, setSyncedRangeKey] = useState(rangeKey);
+  const [from, setFrom] = useState(rangeFrom);
+  const [to, setTo] = useState(rangeTo);
+
+  if (rangeKey !== syncedRangeKey) {
+    setSyncedRangeKey(rangeKey);
+    setFrom(rangeFrom);
+    setTo(rangeTo);
+  }
   const boxRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverId = useId();

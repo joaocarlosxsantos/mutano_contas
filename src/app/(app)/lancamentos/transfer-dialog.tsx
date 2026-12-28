@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/sheet";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
@@ -38,6 +39,7 @@ function TransferDialogContent({
 }) {
   const locale = useLocale();
   const dict = getActivityDict(locale);
+  const router = useRouter();
   const descId = useId();
   const [pending, startTransition] = useTransition();
 
@@ -76,20 +78,25 @@ function TransferDialogContent({
     }
 
     startTransition(async () => {
-      const res = await createTransfer(
-        fromAccountId,
-        toAccountId,
-        amountCents,
-        date,
-        note.trim() || null,
-      );
+      try {
+        const res = await createTransfer(
+          fromAccountId,
+          toAccountId,
+          amountCents,
+          date,
+          note.trim() || null,
+        );
 
-      if (res?.error) {
-        setClientError(res.error);
-        return;
+        if (res?.error) {
+          setClientError(res.error);
+          return;
+        }
+
+        onClose();
+        router.refresh();
+      } catch {
+        setClientError(dict["Não foi possível atualizar a transferência. Tente novamente."]);
       }
-
-      onClose();
     });
   }
 

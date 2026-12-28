@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 import { Sheet } from "@/components/sheet";
 import { Plus, Trash2 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -53,6 +54,7 @@ function SplitDialogContent({
 }) {
   const locale = useLocale();
   const dict = getActivityDict(locale);
+  const router = useRouter();
   const [pending, startTransition] = useTransition();
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -150,6 +152,7 @@ function SplitDialogContent({
           setActionError(res.error);
         } else {
           onClose();
+          router.refresh();
         }
       } catch {
         setActionError(dict["Não foi possível salvar a divisão. Tente novamente."]);
@@ -166,6 +169,7 @@ function SplitDialogContent({
           setActionError(res.error);
         } else {
           onClose();
+          router.refresh();
         }
       } catch {
         setActionError(dict["Não foi possível remover a divisão. Tente novamente."]);

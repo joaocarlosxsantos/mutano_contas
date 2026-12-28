@@ -29,10 +29,16 @@ export function ImportHistory({ batches, locale: propLocale }: { batches: Batch[
   const locale = propLocale ?? contextLocale;
   const dict = getActivityDict(locale);
   const [items, setItems] = useState(batches);
+  const [syncedBatches, setSyncedBatches] = useState(batches);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [, start] = useTransition();
   const confirm = useConfirm();
+
+  if (batches !== syncedBatches) {
+    setSyncedBatches(batches);
+    setItems(batches);
+  }
 
   async function remove(batch: Batch) {
     const ok = await confirm({
@@ -45,13 +51,18 @@ export function ImportHistory({ batches, locale: propLocale }: { batches: Batch[
     setError(null);
     setPendingId(batch.id);
     start(async () => {
-      const result = await deleteImportBatch(batch.id);
-      setPendingId(null);
-      if (result.error) {
-        setError(result.error);
-        return;
+      try {
+        const result = await deleteImportBatch(batch.id);
+        if (result.error) {
+          setError(result.error);
+          return;
+        }
+        setItems((prev) => prev.filter((b) => b.id !== batch.id));
+      } catch {
+        setError(locale === "en" ? "Could not undo the import. Try again." : "Não foi possível desfazer a importação. Tente novamente.");
+      } finally {
+        setPendingId(null);
       }
-      setItems((prev) => prev.filter((b) => b.id !== batch.id));
     });
   }
 

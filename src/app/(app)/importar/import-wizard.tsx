@@ -43,6 +43,10 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
   const inputRef = useRef<HTMLInputElement>(null);
 
   const isCard = accounts.find((a) => a.id === accountId)?.type === "CREDIT_CARD";
+  const effectiveAccountId = accounts.some((a) => a.id === accountId) ? accountId : (accounts[0]?.id ?? "");
+  if (effectiveAccountId !== accountId) {
+    setAccountId(effectiveAccountId);
+  }
 
   async function runPreview(name: string, content: string, nextInvertSign: boolean) {
     setError(null);
@@ -52,30 +56,35 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
     setFileContent(content);
 
     start(async () => {
-      const result = await previewImport({
-        fileName: name,
-        content,
-        accountId,
-        invertSign: nextInvertSign,
-        invoiceMonth: isCard ? invoiceMonth : undefined,
-      });
-      if (result.error) {
-        setError(result.error);
+      try {
+        const result = await previewImport({
+          fileName: name,
+          content,
+          accountId: effectiveAccountId,
+          invertSign: nextInvertSign,
+          invoiceMonth: isCard ? invoiceMonth : undefined,
+        });
+        if (result.error) {
+          setError(result.error);
+          setRows(null);
+          return;
+        }
+        setRows(result.rows ?? []);
+        setWarnings(result.warnings ?? []);
+        setColumns(result.detectedColumns);
+        setPeriod(result.period ?? null);
+        setExistingInPeriod(result.existingInPeriod ?? 0);
+        setReplacePeriod(true);
+        setSuggestInvertSign(result.suggestInvertSign ?? false);
+      } catch {
+        setError(locale === "en" ? "Could not read the import file. Try again." : "Não foi possível ler o arquivo de importação. Tente novamente.");
         setRows(null);
-        return;
       }
-      setRows(result.rows ?? []);
-      setWarnings(result.warnings ?? []);
-      setColumns(result.detectedColumns);
-      setPeriod(result.period ?? null);
-      setExistingInPeriod(result.existingInPeriod ?? 0);
-      setReplacePeriod(true);
-      setSuggestInvertSign(result.suggestInvertSign ?? false);
     });
   }
 
   async function handleFile(file: File) {
-    if (!accountId) {
+    if (!effectiveAccountId) {
       setError(dict["Cadastre uma conta em Configurações antes de importar um extrato."]);
       return;
     }
@@ -83,8 +92,12 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
       setError(dict["Escolha o mês de referência da fatura antes de importar."]);
       return;
     }
-    const content = await file.text();
-    await runPreview(file.name, content, invertSign);
+    try {
+      const content = await file.text();
+      await runPreview(file.name, content, invertSign);
+    } catch {
+      setError(locale === "en" ? "Could not read the import file. Try again." : "Não foi possível ler o arquivo de importação. Tente novamente.");
+    }
   }
 
   function acceptInvertSignSuggestion() {
@@ -122,28 +135,33 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
 
   function confirm() {
     if (!rows || !fileName) return;
+    setError(null);
     start(async () => {
-      const result = await commitImport({
-        fileName,
-        accountId,
-        source: fileName.toLowerCase().endsWith(".ofx") ? "OFX" : "CSV",
-        rows,
-        invoiceMonth: isCard ? invoiceMonth : undefined,
-        replacePeriod: existingInPeriod > 0 ? replacePeriod : false,
-      });
-      if (result.error) {
-        setError(result.error);
-        return;
+      try {
+        const result = await commitImport({
+          fileName,
+          accountId: effectiveAccountId,
+          source: fileName.toLowerCase().endsWith(".ofx") ? "OFX" : "CSV",
+          rows,
+          invoiceMonth: isCard ? invoiceMonth : undefined,
+          replacePeriod: existingInPeriod > 0 ? replacePeriod : false,
+        });
+        if (result.error) {
+          setError(result.error);
+          return;
+        }
+        setSavedCount(result.saved ?? 0);
+        setReplacedCount(result.replaced ?? 0);
+        setRows(null);
+        setFileName(null);
+        setFileContent(null);
+        setPeriod(null);
+        setExistingInPeriod(0);
+        setSuggestInvertSign(false);
+        if (inputRef.current) inputRef.current.value = "";
+      } catch {
+        setError(locale === "en" ? "Could not finish the import. Try again." : "Não foi possível concluir a importação. Tente novamente.");
       }
-      setSavedCount(result.saved ?? 0);
-      setReplacedCount(result.replaced ?? 0);
-      setRows(null);
-      setFileName(null);
-      setFileContent(null);
-      setPeriod(null);
-      setExistingInPeriod(0);
-      setSuggestInvertSign(false);
-      if (inputRef.current) inputRef.current.value = "";
     });
   }
 

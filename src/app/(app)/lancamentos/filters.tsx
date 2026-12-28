@@ -14,7 +14,14 @@ export function Filters({ categories, accounts }: { categories: PlainCategory[];
   const params = useSearchParams();
   const locale = useLocale();
   const dict = getActivityDict(locale);
-  const [q, setQ] = useState(params.get("q") ?? "");
+  const paramQ = params.get("q") ?? "";
+  const [q, setQ] = useState(paramQ);
+  const [syncedQ, setSyncedQ] = useState(paramQ);
+
+  if (paramQ !== syncedQ) {
+    setSyncedQ(paramQ);
+    setQ(paramQ);
+  }
 
   function update(key: string, value: string) {
     const sp = new URLSearchParams(params.toString());
@@ -97,7 +104,10 @@ export function Filters({ categories, accounts }: { categories: PlainCategory[];
       {hasFilters ? (
         <button
           type="button"
-          onClick={() => router.push(pathname)}
+          onClick={() => {
+            setQ("");
+            router.push(pathname);
+          }}
           className="min-h-11 min-w-11 muted inline-flex h-11 cursor-pointer items-center gap-1 rounded-[var(--radius-button)] px-3 text-sm hover:bg-[var(--surface-2)] md:h-8 md:px-2 md:text-xs"
         >
           <X className="size-3" />
