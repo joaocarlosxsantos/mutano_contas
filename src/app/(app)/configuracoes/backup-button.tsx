@@ -36,31 +36,36 @@ export function BackupButton() {
 
     startTransition(async () => {
       setError(null);
-      const res = await requestExportToken(password);
-      if (!res.ok || !res.token) {
-        setError(res.error ?? translatePlanning(locale, "Senha incorreta."));
-        return;
-      }
+      try {
+        const res = await requestExportToken(password);
+        if (!res.ok || !res.token) {
+          setError(res.error ?? translatePlanning(locale, "Senha incorreta."));
+          return;
+        }
 
-      // Token temporário via header, evitando exposição em URL, histórico e logs.
-      setIsOpen(false);
-      setPassword("");
-      const response = await fetch("/api/exportar/backup", { headers: { "x-export-token": res.token } });
-      if (!response.ok) {
+        // Token temporário via header, evitando exposição em URL, histórico e logs.
+        setIsOpen(false);
+        setPassword("");
+        const response = await fetch("/api/exportar/backup", { headers: { "x-export-token": res.token } });
+        if (!response.ok) {
+          setError(translatePlanning(locale, "Não foi possível baixar o backup."));
+          setIsOpen(true);
+          return;
+        }
+        const blob = await response.blob();
+        const downloadUrl = URL.createObjectURL(blob);
+        const link = document.createElement("a");
+        link.href = downloadUrl;
+        link.download = "mutano-contas-backup.json";
+        link.setAttribute("download", "");
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+        URL.revokeObjectURL(downloadUrl);
+      } catch {
         setError(translatePlanning(locale, "Não foi possível baixar o backup."));
         setIsOpen(true);
-        return;
       }
-      const blob = await response.blob();
-      const downloadUrl = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = downloadUrl;
-      link.download = "mutano-contas-backup.json";
-      link.setAttribute("download", "");
-      document.body.appendChild(link);
-      link.click();
-      document.body.removeChild(link);
-      URL.revokeObjectURL(downloadUrl);
     });
   }
 

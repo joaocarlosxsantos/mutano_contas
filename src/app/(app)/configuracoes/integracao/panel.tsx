@@ -1,5 +1,6 @@
 "use client";
 
+import type { Locale } from "@/lib/i18n/config";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { useLocale } from "@/lib/i18n/context";
 import { useEffect, useState } from "react";
@@ -42,6 +43,25 @@ import { isOpenFinanceActive } from "../connections-status";
 
 type Setup = Awaited<ReturnType<typeof import("@/server/actions/open-finance").getOpenFinanceSetup>>;
 type Remote = { id: string; name: string; type: "BANK" | "CREDIT" | "INVESTMENT"; currency: string };
+
+export function formatOpenFinanceDateTime(value: Date | string, locale: Locale): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+    timeStyle: "medium",
+  }).format(date);
+}
+
+export function formatOpenFinanceDate(value: Date | string, locale: Locale): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "pt-BR", {
+    timeZone: "America/Sao_Paulo",
+    dateStyle: "short",
+  }).format(date);
+}
 
 type ActiveSheet = "accounts" | "sync_details" | "manage" | "credentials" | null;
 
@@ -92,17 +112,23 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
   async function handleSaveCredentials(form: FormData, formElement?: HTMLFormElement) {
     setBusy(true);
     setMessage("");
-    const clientId = String(form.get("clientId") ?? "");
-    const clientSecret = String(form.get("clientSecret") ?? "");
-    const res = await saveOpenFinanceCredentials({ clientId, clientSecret });
-    setBusy(false);
-    if (res.error) {
-      return setMessage(res.error);
+    try {
+      const clientId = String(form.get("clientId") ?? "");
+      const clientSecret = String(form.get("clientSecret") ?? "");
+      const res = await saveOpenFinanceCredentials({ clientId, clientSecret });
+      if (res.error) {
+        setMessage(res.error);
+        return;
+      }
+      formElement?.reset();
+      setActiveSheet(null);
+      setMessage(translatePlanning(locale, "Credenciais da Pluggy salvas e validadas com sucesso!"));
+      router.refresh();
+    } catch {
+      setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+    } finally {
+      setBusy(false);
     }
-    formElement?.reset();
-    setActiveSheet(null);
-    setMessage(translatePlanning(locale, "Credenciais da Pluggy salvas e validadas com sucesso!"));
-    router.refresh();
   }
 
   function loadPluggySdk(): Promise<PluggyConnectConstructor> {
@@ -136,14 +162,19 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
     if (!itemId) return setMessage(translatePlanning(locale, "Cole um itemId antes de vincular."));
     setBusy(true);
     setMessage("");
-    const connectRes = await connectPluggyItem({ itemId });
-    setBusy(false);
-    if (connectRes.error) {
-      setMessage(connectRes.error);
-    } else {
-      setPastedItemId("");
-      setMessage(translatePlanning(locale, "Conexão autorizada. As atualizações chegarão automaticamente via webhook da Pluggy."));
-      router.refresh();
+    try {
+      const connectRes = await connectPluggyItem({ itemId });
+      if (connectRes.error) {
+        setMessage(connectRes.error);
+      } else {
+        setPastedItemId("");
+        setMessage(translatePlanning(locale, "Conexão autorizada. As atualizações chegarão automaticamente via webhook da Pluggy."));
+        router.refresh();
+      }
+    } catch {
+      setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -164,13 +195,18 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
         onSuccess: async (data: { item: { id: string } }) => {
           setMessage(translatePlanning(locale, "Conta conectada! Sincronizando dados..."));
           setBusy(true);
-          const connectRes = await connectPluggyItem({ itemId: data.item.id });
-          setBusy(false);
-          if (connectRes.error) {
-            setMessage(connectRes.error);
-          } else {
-            setMessage(translatePlanning(locale, "Conexão autorizada. As atualizações chegarão automaticamente via webhook da Pluggy."));
-            router.refresh();
+          try {
+            const connectRes = await connectPluggyItem({ itemId: data.item.id });
+            if (connectRes.error) {
+              setMessage(connectRes.error);
+            } else {
+              setMessage(translatePlanning(locale, "Conexão autorizada. As atualizações chegarão automaticamente via webhook da Pluggy."));
+              router.refresh();
+            }
+          } catch {
+            setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+          } finally {
+            setBusy(false);
           }
         },
         onError: () => {
@@ -191,24 +227,35 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
   async function loadAccounts() {
     if (!activeConnection?.id) return;
     setBusy(true);
-    const result = await discoverOpenFinanceAccounts(activeConnection.id);
-    setBusy(false);
-    if (result.error) setMessage(result.error);
-    else {
-      setRemote(result.accounts ?? []);
-      setRemoteSelection({});
+    try {
+      const result = await discoverOpenFinanceAccounts(activeConnection.id);
+      if (result.error) setMessage(result.error);
+      else {
+        setRemote(result.accounts ?? []);
+        setRemoteSelection({});
+      }
+    } catch {
+      setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+    } finally {
+      setBusy(false);
     }
   }
 
   async function readDeletionCounts(id: string) {
     setBusy(true);
-    const result = await getOpenFinanceDeletionCounts({ connectionId: id });
-    setBusy(false);
-    if (result.error) {
-      setMessage(result.error);
+    try {
+      const result = await getOpenFinanceDeletionCounts({ connectionId: id });
+      if (result.error) {
+        setMessage(result.error);
+        return null;
+      }
+      return result;
+    } catch {
+      setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
       return null;
+    } finally {
+      setBusy(false);
     }
-    return result;
   }
 
   async function deleteAll(c: Setup["connections"][number]) {
@@ -224,17 +271,22 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
     if (!ok) return;
 
     setBusy(true);
-    const result = await deleteAllOpenFinanceData({ connectionId: c.id, confirmation: "EXCLUIR DADOS PLUGGY" });
-    setBusy(false);
+    try {
+      const result = await deleteAllOpenFinanceData({ connectionId: c.id, confirmation: "EXCLUIR DADOS PLUGGY" });
 
-    if (!("transactions" in result)) {
-      setMessage(result.error);
-      return;
+      if (!("transactions" in result)) {
+        setMessage(result.error);
+        return;
+      }
+
+      setActiveSheet(null);
+      setMessage(translatePlanning(locale, "{0} lançamento(s), {1} fatura(s) e {2} bloqueio(s) excluídos com sucesso.", result.transactions, result.invoices, result.tombstones));
+      router.refresh();
+    } catch {
+      setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+    } finally {
+      setBusy(false);
     }
-
-    setActiveSheet(null);
-    setMessage(translatePlanning(locale, "{0} lançamento(s), {1} fatura(s) e {2} bloqueio(s) excluídos com sucesso.", result.transactions, result.invoices, result.tombstones));
-    router.refresh();
   }
 
   async function removeConnection(c: Setup["connections"][number], deleteImported: boolean) {
@@ -256,25 +308,30 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
     if (!ok) return;
 
     setBusy(true);
-    const result = await removeOpenFinanceConnection({
-      connectionId: c.id,
-      confirmation: "REMOVER CONEXAO",
-      deleteImported,
-    });
-    setBusy(false);
+    try {
+      const result = await removeOpenFinanceConnection({
+        connectionId: c.id,
+        confirmation: "REMOVER CONEXAO",
+        deleteImported,
+      });
 
-    if (!("deletedTransactions" in result)) {
-      setMessage(result.error);
-      return;
+      if (!("deletedTransactions" in result)) {
+        setMessage(result.error);
+        return;
+      }
+
+      setActiveSheet(null);
+      setMessage(
+        deleteImported
+          ? translatePlanning(locale, "Conexão removida com sucesso e {0} lançamento(s) apagados.", result.deletedTransactions)
+          : translatePlanning(locale, "Conexão removida com sucesso. Os lançamentos importados foram preservados no histórico."),
+      );
+      router.refresh();
+    } catch {
+      setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+    } finally {
+      setBusy(false);
     }
-
-    setActiveSheet(null);
-    setMessage(
-      deleteImported
-        ? translatePlanning(locale, "Conexão removida com sucesso e {0} lançamento(s) apagados.", result.deletedTransactions)
-        : translatePlanning(locale, "Conexão removida com sucesso. Os lançamentos importados foram preservados no histórico."),
-    );
-    router.refresh();
   }
 
   async function removeCredentials() {
@@ -287,11 +344,16 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
     if (!ok) return;
 
     setBusy(true);
-    const result = await removeOpenFinanceCredentials({ confirmation: "REMOVER CREDENCIAIS" });
-    setBusy(false);
-    setActiveSheet(null);
-    setMessage(result.error ? result.error : translatePlanning(locale, "Credenciais removidas com sucesso."));
-    router.refresh();
+    try {
+      const result = await removeOpenFinanceCredentials({ confirmation: "REMOVER CREDENCIAIS" });
+      setActiveSheet(null);
+      setMessage(result.error ? result.error : translatePlanning(locale, "Credenciais removidas com sucesso."));
+      router.refresh();
+    } catch {
+      setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+    } finally {
+      setBusy(false);
+    }
   }
 
   const hasConnections = setup.connections.length > 0;
@@ -454,7 +516,7 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
 
                     <p className="text-xs text-[var(--text-muted)]">
                       {activeConnection.lastSyncedAt
-                        ? translatePlanning(locale, "Última sincronização: {0}", new Date(activeConnection.lastSyncedAt).toLocaleString(locale === "en" ? "en-US" : "pt-BR"))
+                        ? translatePlanning(locale, "Última sincronização: {0}", formatOpenFinanceDateTime(activeConnection.lastSyncedAt, locale))
                         : translatePlanning(locale, "Nenhuma sincronização concluída")}
                     </p>
 
@@ -467,8 +529,8 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                         }`}
                       >
                         {activeConnection.consentExpired
-                          ? translatePlanning(locale, "Consentimento expirado em {0}", new Date(activeConnection.consentExpiresAt).toLocaleDateString(locale === "en" ? "en-US" : "pt-BR"))
-                          : translatePlanning(locale, "Validade do consentimento: {0}", new Date(activeConnection.consentExpiresAt).toLocaleDateString(locale === "en" ? "en-US" : "pt-BR"))}
+                          ? translatePlanning(locale, "Consentimento expirado em {0}", formatOpenFinanceDate(activeConnection.consentExpiresAt, locale))
+                          : translatePlanning(locale, "Validade do consentimento: {0}", formatOpenFinanceDate(activeConnection.consentExpiresAt, locale))}
                       </p>
                     ) : null}
 
@@ -821,15 +883,20 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                       onClick={async () => {
                         const externalAccountId = (remoteSelection[a.id] ?? a.externalAccountId ?? "") || null;
                         setBusy(true);
-                        const result = await linkOpenFinanceAccount({
-                          accountId: a.id,
-                          connectionId: activeConnection.id,
-                          externalAccountId,
-                          mode: externalAccountId ? "integracao" : "manual",
-                        });
-                        setBusy(false);
-                        setMessage(result.error ?? translatePlanning(locale, "Vínculo salvo com sucesso; histórico preservado."));
-                        router.refresh();
+                        try {
+                          const result = await linkOpenFinanceAccount({
+                            accountId: a.id,
+                            connectionId: activeConnection.id,
+                            externalAccountId,
+                            mode: externalAccountId ? "integracao" : "manual",
+                          });
+                          setMessage(result.error ?? translatePlanning(locale, "Vínculo salvo com sucesso; histórico preservado."));
+                          router.refresh();
+                        } catch {
+                          setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+                        } finally {
+                          setBusy(false);
+                        }
                       }}
                       className="min-h-11 shrink-0"
                     >
@@ -874,7 +941,7 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                         {setup.accounts.find((a) => a.id === invoice.accountId)?.name ?? translatePlanning(locale, "Cartão")}
                       </p>
                       <p className="text-[var(--text-muted)]">
-                        {translatePlanning(locale, "Vencimento:")} {invoice.dueDate.toLocaleDateString(locale === "en" ? "en-US" : "pt-BR")}
+                        {translatePlanning(locale, "Vencimento:")} {formatOpenFinanceDate(invoice.dueDate, locale)}
                       </p>
                       <div className="flex items-center justify-between pt-1 font-medium text-[var(--text)] border-t border-[var(--line)]">
                         <span>{translatePlanning(locale, "Total:")} {invoice.totalAmountCents === null ? translatePlanning(locale, "indisponível") : formatCents(invoice.totalAmountCents, locale)}</span>

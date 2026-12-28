@@ -57,6 +57,7 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
     if (state.ok) {
       ref.current?.reset();
 // eslint-disable-next-line react-hooks/set-state-in-effect -- On successful account creation, reset the native form and close its dialog.
+      setNewType("CHECKING");
       setOpen(false);
     }
   }, [state]);
@@ -243,7 +244,7 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
           </Field>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Field label={translatePlanning(locale, "Tipo")}>
-              <Select className="min-h-12 min-w-0 max-w-full text-base!" name="type" defaultValue="CHECKING" onChange={(e) => setNewType(e.target.value)}>
+              <Select className="min-h-12 min-w-0 max-w-full text-base!" name="type" value={newType} onChange={(e) => setNewType(e.target.value)}>
                 <option value="CHECKING">{translatePlanning(locale, "Conta corrente")}</option>
                 <option value="SAVINGS">{translatePlanning(locale, "Poupança")}</option>
                 <option value="CREDIT_CARD">{translatePlanning(locale, "Cartão de crédito")}</option>

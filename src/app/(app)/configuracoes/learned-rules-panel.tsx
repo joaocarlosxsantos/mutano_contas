@@ -46,11 +46,17 @@ export function LearnedRulesPanel({
   const locale = useLocale();
   const confirm = useConfirm();
   const [rules, setRules] = useState(initialRules);
+  const [syncedInitialRules, setSyncedInitialRules] = useState(initialRules);
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{ id: string; text: string } | null>(null);
   const [, start] = useTransition();
+
+  if (initialRules !== syncedInitialRules) {
+    setSyncedInitialRules(initialRules);
+    setRules(initialRules);
+  }
 
   const needle = query.trim().toLowerCase();
   const visible = needle
