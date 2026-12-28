@@ -46,8 +46,12 @@ export function GoalRecurringBanner({
         disabled={busy}
         onClick={() =>
           start(async () => {
-            const { created, error } = await generateGoalRecurring(currentMonthRef());
-            setMessage(error ?? translatePlanning(locale, "{0} aporte(s) lançado(s).", created));
+            try {
+              const { created, error } = await generateGoalRecurring(currentMonthRef());
+              setMessage(error ?? translatePlanning(locale, "{0} aporte(s) lançado(s).", created));
+            } catch {
+              setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+            }
           })
         }
       >

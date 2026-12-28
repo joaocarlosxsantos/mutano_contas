@@ -53,9 +53,20 @@ export function GoalOriginEditor({
   onClose: () => void;
 }) {
   const locale = useLocale();
-  const [selected, setSelected] = useState(accountId ?? "");
+  const serverAccountId = accountId ?? "";
+  const [selected, setSelected] = useState(serverAccountId);
+  const [syncedState, setSyncedState] = useState(`${open}:${serverAccountId}`);
   const [pending, start] = useTransition();
   const [error, setError] = useState<string | null>(null);
+
+  const currentSyncKey = `${open}:${serverAccountId}`;
+  if (currentSyncKey !== syncedState) {
+    setSyncedState(currentSyncKey);
+    if (open) {
+      setSelected(serverAccountId);
+      setError(null);
+    }
+  }
 
   if (!open) return null;
 
@@ -89,12 +100,16 @@ export function GoalOriginEditor({
           onClick={() => {
             setError(null);
             start(async () => {
-              const result = await updateGoalOrigin(goalId, selected || null);
-              if (result.error) {
-                setError(result.error);
-                return;
+              try {
+                const result = await updateGoalOrigin(goalId, selected || null);
+                if (result.error) {
+                  setError(result.error);
+                  return;
+                }
+                onClose();
+              } catch {
+                setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
               }
-              onClose();
             });
           }}
         >

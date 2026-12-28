@@ -95,9 +95,14 @@ export function GoalCard({
             });
             if (!ok) return;
             start(async () => {
-              const result = await deleteGoal(goal.id);
-              if (result.error) {
-                setError(result.error);
+              setError(null);
+              try {
+                const result = await deleteGoal(goal.id);
+                if (result.error) {
+                  setError(result.error);
+                }
+              } catch {
+                setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
               }
             });
           }}
@@ -174,14 +179,20 @@ export function GoalCard({
       {open ? (
         <form
           className="mt-3 flex flex-wrap items-end gap-2 rounded-xl border bg-[var(--surface-2)] p-3"
-          action={async (formData) => {
-            const res = await contributeToGoal(goal.id, formData);
-            if (res?.error) {
-              setError(res.error);
-              return;
-            }
+          action={(formData) => {
             setError(null);
-            setOpen(false);
+            start(async () => {
+              try {
+                const res = await contributeToGoal(goal.id, formData);
+                if (res?.error) {
+                  setError(res.error);
+                  return;
+                }
+                setOpen(false);
+              } catch {
+                setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+              }
+            });
           }}
         >
           <div className="min-w-36 flex-1">
@@ -202,9 +213,9 @@ export function GoalCard({
               </Field>
             </div>
           ) : null}
-          <Button className="min-h-11 min-w-11" type="submit" name="mode" value="add" size="sm">
-            {translatePlanning(locale, "Guardar")} </Button>
-          <Button className="min-h-11 min-w-11" type="submit" name="mode" value="withdraw" variant="outline" size="sm">
+          <Button className="min-h-11 min-w-11" type="submit" name="mode" value="add" size="sm" disabled={pending}>
+            {pending ? translatePlanning(locale, "Salvando...") : translatePlanning(locale, "Guardar")} </Button>
+          <Button className="min-h-11 min-w-11" type="submit" name="mode" value="withdraw" variant="outline" size="sm" disabled={pending}>
             {translatePlanning(locale, "Resgatar")} </Button>
         </form>
       ) : null}

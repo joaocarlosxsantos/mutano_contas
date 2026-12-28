@@ -29,7 +29,15 @@ export function RuleComposer({
   const [kind, setKind] = useState<"INCOME" | "EXPENSE">("EXPENSE");
   const [nature, setNature] = useState<"FIXED" | "VARIABLE">("FIXED");
   const [categoryId, setCategoryId] = useState("");
+  const monthParam = monthRefToParam(monthRef);
+  const [startMonth, setStartMonth] = useState(monthParam);
+  const [syncedMonthParam, setSyncedMonthParam] = useState(monthParam);
   const formRef = useRef<HTMLFormElement>(null);
+
+  if (monthParam !== syncedMonthParam) {
+    setSyncedMonthParam(monthParam);
+    setStartMonth(monthParam);
+  }
 
   const visible = categories.filter((c) => c.kind === kind);
 
@@ -39,6 +47,7 @@ export function RuleComposer({
     setHandledState(state);
     if (state.ok) {
       setCategoryId("");
+      setStartMonth(monthParam);
     }
   }
 
@@ -115,7 +124,14 @@ export function RuleComposer({
 
       <div className="space-y-3">
         <Field label={dict["Começa em"]}>
-          <Input className="min-h-12 min-w-0 max-w-full text-base!" name="startMonth" type="month" required defaultValue={monthRefToParam(monthRef)} />
+          <Input
+            className="min-h-12 min-w-0 max-w-full text-base!"
+            name="startMonth"
+            type="month"
+            required
+            value={startMonth}
+            onChange={(e) => setStartMonth(e.target.value)}
+          />
         </Field>
         <Field label={dict["Até (opcional)"]} hint={dict["Deixe vazio para não ter fim."]}>
           <Input className="min-h-12 min-w-0 max-w-full text-base!" name="endMonth" type="month" />

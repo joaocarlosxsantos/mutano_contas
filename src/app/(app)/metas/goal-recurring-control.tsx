@@ -44,6 +44,7 @@ export function GoalRecurringControl({
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [state, formAction] = useActionState(createGoalRecurringRule, initial);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [pending, start] = useTransition();
   const confirm = useConfirm();
   const formRef = useRef<HTMLFormElement>(null);
@@ -55,6 +56,18 @@ export function GoalRecurringControl({
       setOpen(false);
     }
   }, [state]);
+
+  function runRuleAction(action: () => Promise<ActionState>) {
+    setActionError(null);
+    start(async () => {
+      try {
+        const res = await action();
+        if (res.error) setActionError(res.error);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+      }
+    });
+  }
 
   if (rule) {
     return (
@@ -68,14 +81,16 @@ export function GoalRecurringControl({
           </span>
           <button
             type="button"
+            disabled={pending}
             title={rule.active ? translatePlanning(locale, "Pausar aporte automático") : translatePlanning(locale, "Retomar aporte automático")}
-            onClick={() => start(async () => void (await toggleGoalRecurringRule(rule.id, !rule.active)))}
+            onClick={() => runRuleAction(() => toggleGoalRecurringRule(rule.id, !rule.active))}
             className="min-h-11 min-w-11 muted cursor-pointer rounded-lg p-1.5 hover:bg-[var(--surface)]"
           >
             {rule.active ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
           </button>
           <button
             type="button"
+            disabled={pending}
             title={translatePlanning(locale, "Excluir aporte automático")}
             onClick={async () => {
               const ok = await confirm({
@@ -84,13 +99,14 @@ export function GoalRecurringControl({
                 tone: "danger",
               });
               if (!ok) return;
-              start(async () => void (await deleteGoalRecurringRule(rule.id)));
+              runRuleAction(() => deleteGoalRecurringRule(rule.id));
             }}
             className="inline-flex items-center justify-center min-h-11 min-w-11 muted cursor-pointer rounded-lg p-1.5 hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
           >
             <Trash2 className="size-3.5" />
           </button>
         </div>
+        {actionError ? <p role="alert" className="mt-1.5 text-xs text-[var(--text-out)]">{actionError}</p> : null}
       </div>
     );
   }

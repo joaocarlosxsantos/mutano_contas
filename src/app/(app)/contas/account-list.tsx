@@ -147,15 +147,19 @@ function Row({ account, allowManual, showIntegration, locale }: { account: Accou
           action={(formData) => {
             start(async () => {
               setError("");
-              const result = await saveOpeningBalance({
-                accountId: account.id,
-                amount: String(formData.get("amount") ?? "0"),
-                date: String(formData.get("date") ?? "") || null,
-              });
-              if (result.error) { setError(result.error); return; }
-              setEditing(false);
-              setSaved(true);
-              setTimeout(() => setSaved(false), 2500);
+              try {
+                const result = await saveOpeningBalance({
+                  accountId: account.id,
+                  amount: String(formData.get("amount") ?? "0"),
+                  date: String(formData.get("date") ?? "") || null,
+                });
+                if (result.error) { setError(result.error); return; }
+                setEditing(false);
+                setSaved(true);
+                setTimeout(() => setSaved(false), 2500);
+              } catch {
+                setError(locale === "en" ? "Could not save opening balance. Try again." : "Não foi possível salvar o saldo inicial. Tente novamente.");
+              }
             });
           }}
         >

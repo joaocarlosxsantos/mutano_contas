@@ -136,8 +136,9 @@ export function NotificationBell({ mobileOnly = false }: { mobileOnly?: boolean 
 
   const [count,setCount]=useState(0),[open,setOpen]=useState(false);
   useEffect(()=>{ let active=true; const refresh=()=>notificationRequest("/api/notifications").then((data:Feed)=>{if(!active)return;setCount(data.unreadCount);if(data.lastSyncedAt){window.dispatchEvent(new CustomEvent("open-finance-sync-seen",{detail:{lastSyncedAt:data.lastSyncedAt}}));}}).catch(()=>{});
-    void refresh();const timer=setInterval(()=>void refresh(),60000);window.addEventListener("notifications-changed",refresh);document.addEventListener("visibilitychange",refresh);
-    return()=>{active=false;clearInterval(timer);window.removeEventListener("notifications-changed",refresh);document.removeEventListener("visibilitychange",refresh);};},[]);
+    const onVisibility=()=>{if(document.visibilityState==="visible")void refresh();};
+    void refresh();const timer=setInterval(()=>void refresh(),60000);window.addEventListener("notifications-changed",refresh);document.addEventListener("visibilitychange",onVisibility);
+    return()=>{active=false;clearInterval(timer);window.removeEventListener("notifications-changed",refresh);document.removeEventListener("visibilitychange",onVisibility);};},[]);
   return <><button type="button" onClick={()=>setOpen(true)} aria-haspopup="dialog" aria-expanded={open} aria-label={count ? t("Notificações, {count} não lidas", { count }) : t("Notificações")} className={`relative flex size-11 cursor-pointer items-center justify-center rounded-xl border border-[var(--border)] bg-[var(--surface)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] ${mobileOnly ? "lg:hidden" : "hidden lg:flex"}`}>
     <Bell aria-hidden="true" className="size-5"/>{count>0&&<span className="absolute -right-1 -top-1 min-w-5 rounded-full bg-[var(--acento)] px-1 text-center text-xs text-[var(--on-acento)]">{count>9?"9+":count}</span>}
   </button>{open&&<Sheet title={t("Notificações")} onClose={()=>setOpen(false)}><NotificationsFeed compact/></Sheet>}</>;

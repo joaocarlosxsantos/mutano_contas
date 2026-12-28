@@ -28,9 +28,13 @@ function NewAccountSheet({ onClose }: { onClose: () => void }) {
   const dict = getActivityDict(locale);
   const [type, setType] = useState("CHECKING");
   const [state, action, pending] = useActionState(async (previous: ActionState, form: FormData) => {
-    const result = await createAccount(previous, form);
-    if (result.ok) onClose();
-    return result;
+    try {
+      const result = await createAccount(previous, form);
+      if (result.ok) onClose();
+      return result;
+    } catch {
+      return { error: locale === "en" ? "Could not create the account. Try again." : "Não foi possível criar a conta. Tente novamente." };
+    }
   }, {});
   return <Sheet title={dict["Criar conta"]} closeDisabled={pending} onClose={onClose}>
     <form action={action} className="space-y-4" aria-busy={pending}>

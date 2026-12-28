@@ -20,12 +20,18 @@ export function BudgetStarters({
 }) {
   const locale = useLocale();
   const [pending, start] = useTransition();
-  const [message, setMessage] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
-  function run(action: () => Promise<string>) {
+  function run(action: () => Promise<{ text: string; isError?: boolean }>) {
+    setFeedback(null);
     start(async () => {
-      setMessage(await action());
-      setTimeout(() => setMessage(null), 4000);
+      try {
+        const next = await action();
+        setFeedback(next);
+        if (!next.isError) setTimeout(() => setFeedback(null), 4000);
+      } catch {
+        setFeedback({ text: translatePlanning(locale, "Não foi possível concluir. Tente novamente."), isError: true });
+      }
     });
   }
 
@@ -38,10 +44,13 @@ export function BudgetStarters({
           disabled={pending}
           onClick={() =>
             run(async () => {
-              const { applied } = await suggestFromHistory(monthRef);
-              return applied
-                ? translatePlanning(locale, "{0} limite(s) sugerido(s) pela sua média dos últimos 3 meses.", applied)
-                : translatePlanning(locale, "Ainda não há histórico suficiente para sugerir limites.");
+              const { applied, error } = await suggestFromHistory(monthRef);
+              if (error) return { text: error, isError: true };
+              return {
+                text: applied
+                  ? translatePlanning(locale, "{0} limite(s) sugerido(s) pela sua média dos últimos 3 meses.", applied)
+                  : translatePlanning(locale, "Ainda não há histórico suficiente para sugerir limites."),
+              };
             })
           }
         >
@@ -56,10 +65,12 @@ export function BudgetStarters({
             onClick={() =>
               run(async () => {
                 const { copied, error } = await copyPreviousMonth(monthRef);
-                if (error) return error;
-                return copied
-                  ? translatePlanning(locale, "{0} limite(s) copiado(s) do mês anterior.", copied)
-                  : translatePlanning(locale, "Os limites do mês anterior já estavam aqui.");
+                if (error) return { text: error, isError: true };
+                return {
+                  text: copied
+                    ? translatePlanning(locale, "{0} limite(s) copiado(s) do mês anterior.", copied)
+                    : translatePlanning(locale, "Os limites do mês anterior já estavam aqui."),
+                };
               })
             }
           >
@@ -68,8 +79,13 @@ export function BudgetStarters({
         ) : null}
       </div>
 
-      {message ? (
-        <p className="text-[0.8125rem] text-[var(--text-in)]">{message}</p>
+      {feedback ? (
+        <p
+          role={feedback.isError ? "alert" : "status"}
+          className={`text-[0.8125rem] ${feedback.isError ? "text-[var(--text-out)]" : "text-[var(--text-in)]"}`}
+        >
+          {feedback.text}
+        </p>
       ) : null}
     </div>
   );

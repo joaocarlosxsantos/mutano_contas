@@ -36,13 +36,27 @@ export function PendingPanel({
   const locale = useLocale();
   const dict = getActivityDict(locale);
   const [busy, start] = useTransition();
-  const [done, setDone] = useState<string | null>(null);
+  const [feedback, setFeedback] = useState<{ text: string; isError?: boolean } | null>(null);
 
   function generate(ruleId?: string) {
+    setFeedback(null);
     start(async () => {
-      const { created, skippedIntegrated, error } = await generateRecurring(monthRef, ruleId);
-      setDone(error ?? `${created}${dict[" lançamento(s) criado(s)."]}${skippedIntegrated ? ` ${skippedIntegrated}${dict[" conta(s) integrada(s) ignorada(s)."]}` : ""}`);
-      setTimeout(() => setDone(null), 4000);
+      try {
+        const { created, skippedIntegrated, error } = await generateRecurring(monthRef, ruleId);
+        if (error) {
+          setFeedback({ text: error, isError: true });
+          return;
+        }
+        setFeedback({
+          text: `${created}${dict[" lançamento(s) criado(s)."]}${skippedIntegrated ? ` ${skippedIntegrated}${dict[" conta(s) integrada(s) ignorada(s)."]}` : ""}`,
+        });
+        setTimeout(() => setFeedback(null), 4000);
+      } catch {
+        setFeedback({
+          text: locale === "en" ? "Could not generate recurring entries. Try again." : "Não foi possível gerar os lançamentos. Tente novamente.",
+          isError: true,
+        });
+      }
     });
   }
 
@@ -97,11 +111,17 @@ export function PendingPanel({
         ))}
       </ul>
 
-      {done ? (
-        <p className="mt-3 inline-flex items-center gap-1.5 text-[0.8125rem] text-[var(--text-in)]">
-          <Check className="size-4" />
-          {done}
-        </p>
+      {feedback ? (
+        feedback.isError ? (
+          <p role="alert" className="mt-3 text-[0.8125rem] text-[var(--text-out)]">
+            {feedback.text}
+          </p>
+        ) : (
+          <p role="status" className="mt-3 inline-flex items-center gap-1.5 text-[0.8125rem] text-[var(--text-in)]">
+            <Check className="size-4" />
+            {feedback.text}
+          </p>
+        )
       ) : null}
     </Card>
   );

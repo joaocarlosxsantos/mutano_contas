@@ -42,9 +42,16 @@ export function EmergencyPanel({
 }) {
   const locale = useLocale();
   const [pending, start] = useTransition();
-  const [selectedAccountId, setSelectedAccountId] = useState(accountId ?? "");
+  const serverAccountId = accountId ?? "";
+  const [selectedAccountId, setSelectedAccountId] = useState(serverAccountId);
+  const [syncedAccountId, setSyncedAccountId] = useState(serverAccountId);
   const [originOpen, setOriginOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  if (serverAccountId !== syncedAccountId) {
+    setSyncedAccountId(serverAccountId);
+    setSelectedAccountId(serverAccountId);
+  }
   const missing = Math.max(0, target - saved);
   const runway = monthsOfRunway(saved, costBase);
   const eta = monthsToTarget(saved, monthlyCapacity, 0, target);
@@ -97,10 +104,16 @@ export function EmergencyPanel({
         <>
           <form
             className="mt-5 flex flex-wrap items-end gap-2"
-            action={async (formData) => {
-              const res = await contributeToGoal(goalId, formData);
-              if (res?.error) setError(res.error);
-              else setError(null);
+            action={(formData) => {
+              setError(null);
+              start(async () => {
+                try {
+                  const res = await contributeToGoal(goalId, formData);
+                  if (res?.error) setError(res.error);
+                } catch {
+                  setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+                }
+              });
             }}
           >
             <div className="min-w-40 flex-1">
@@ -122,13 +135,14 @@ export function EmergencyPanel({
                 </Select>
               </div>
             ) : null}
-            <Button className="min-h-11 min-w-11" type="submit" name="mode" value="add">
-              {translatePlanning(locale, "Guardar")} </Button>
+            <Button className="min-h-11 min-w-11" type="submit" name="mode" value="add" disabled={pending}>
+              {pending ? translatePlanning(locale, "Salvando...") : translatePlanning(locale, "Guardar")} </Button>
             <Button className="min-h-11 min-w-11"
               type="submit"
               name="mode"
               value="withdraw"
               variant="outline"
+              disabled={pending}
               formNoValidate={false}
               title={translatePlanning(locale, "Registrar um resgate da reserva")}
             >
@@ -183,8 +197,12 @@ export function EmergencyPanel({
             onClick={() => {
               setError(null);
               start(async () => {
-                const res = await upsertEmergencyGoal(target, selectedAccountId || null);
-                if (res.error) setError(res.error);
+                try {
+                  const res = await upsertEmergencyGoal(target, selectedAccountId || null);
+                  if (res.error) setError(res.error);
+                } catch {
+                  setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+                }
               });
             }}
           >
