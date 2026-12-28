@@ -22,7 +22,7 @@ vi.mock("@/server/actions/transactions", () => ({
 vi.mock("@/server/actions/open-finance", () => ({ deletePluggyTransaction: vi.fn() }));
 vi.mock("@/server/actions/categorization", () => ({ recategorizeUncategorizedTransactions: vi.fn() }));
 vi.mock("@/server/actions/splits", () => ({ clearTransactionSplit: vi.fn(), setTransactionSplit: vi.fn() }));
-vi.mock("@/server/actions/edit-transaction", () => ({ editTransaction: vi.fn() }));
+vi.mock("@/server/actions/edit-transaction", () => ({ editManualTransaction: vi.fn() }));
 
 import { SplitDialog } from "./split-dialog";
 import { TransactionList } from "./transaction-list";
@@ -218,5 +218,55 @@ describe("TransactionList & SplitDialog", () => {
     expect(hiddenEn).not.toContain("456.78");
     expect(hiddenEn).not.toContain("333.33");
     expect(hiddenEn).not.toContain("123.45");
+  });
+
+  it("renders a labeled mobile edit button only for editable manual rows (not PLUGGY, imported, or paired transfers)", () => {
+    const pluggyTx: PlainTransaction = {
+      ...EXPENSE,
+      id: "tx-pluggy",
+      description: "Uber",
+      origin: "PLUGGY",
+    };
+    const csvTx: PlainTransaction = {
+      ...EXPENSE,
+      id: "tx-csv",
+      description: "Extrato CSV",
+      origin: "CSV",
+    };
+    const pairedTransferTx: PlainTransaction = {
+      ...EXPENSE,
+      id: "tx-transfer",
+      description: "Transferência",
+      origin: "MANUAL",
+      isTransfer: true,
+      transferGroupId: "grp-1",
+    };
+
+    state.locale = "pt-BR";
+    const ptHtml = renderToStaticMarkup(
+      createElement(TransactionList, {
+        transactions: [EXPENSE, pluggyTx, csvTx, pairedTransferTx],
+        categories: [],
+        accounts: [],
+      }),
+    );
+    expect(ptHtml).toContain('aria-label="Editar Jantar"');
+    expect(ptHtml).toContain(">Editar</span>");
+    expect(ptHtml).not.toContain('aria-label="Editar Uber"');
+    expect(ptHtml).not.toContain('aria-label="Editar Extrato CSV"');
+    expect(ptHtml).not.toContain('aria-label="Editar Transferência"');
+
+    state.locale = "en";
+    const enHtml = renderToStaticMarkup(
+      createElement(TransactionList, {
+        transactions: [EXPENSE, pluggyTx, pairedTransferTx],
+        categories: [],
+        accounts: [],
+      }),
+    );
+    expect(enHtml).toContain('aria-label="Edit Jantar"');
+    expect(enHtml).toContain(">Edit</span>");
+    expect(enHtml).not.toContain('aria-label="Edit Uber"');
+    expect(enHtml).not.toContain('aria-label="Edit Transferência"');
   });
 });

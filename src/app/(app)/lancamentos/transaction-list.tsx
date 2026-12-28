@@ -5,7 +5,7 @@ import { canUseCapability } from "@/lib/usage-profile";
 import { EditTransactionForm } from "./edit-transaction-form";
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowLeftRight, CreditCard, Plus, Repeat, Trash2, Users } from "lucide-react";
+import { ArrowLeftRight, CreditCard, Pencil, Plus, Repeat, Trash2, Users } from "lucide-react";
 import {
   deleteTransaction,
   setTransactionCategory,
@@ -208,6 +208,7 @@ function Row({
   const canSplit = tx.kind === "EXPENSE" && !tx.isTransfer;
   const isSplit = Boolean(tx.splits && tx.splits.length > 0);
   const isPairedTransfer = Boolean(tx.transferGroupId);
+  const canEdit = manualEntry && tx.origin === "MANUAL" && !tx.transferGroupId;
 
   const showSignedTransfer = isPairedTransfer && Boolean(isFilteredByAccount);
   const isNeutralValue = tx.isTransfer && !showSignedTransfer;
@@ -367,7 +368,7 @@ function Row({
         aria-hidden
       />
 
-      <div className="min-w-0 flex-1">
+      <div className="min-w-[140px] flex-1">
         <button type="button" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)} className="min-h-11 max-w-full cursor-pointer text-left text-sm font-medium text-[var(--text)]" aria-label={`${dict["Ver "]}${tx.description}`}>
           <span className="block line-clamp-2 break-words">{tx.description}</span><span className="block text-xs font-normal text-[var(--text-muted)] md:hidden">{tx.categoryName ?? dict["Sem categoria"]}</span>
         </button>
@@ -452,20 +453,36 @@ function Row({
         </div>
       </div>
 
-      <div className="shrink-0 text-right">
-        <SensitiveMoney
-          cents={tx.amountCents}
-          prefix={valueSignal ? `${valueSignal} ` : ""}
-          locale={locale}
-          className={cn("tnum font-mono block text-sm font-semibold", valueColorClass)}
-        />
-        {isSplit ? (
-          <span
-            className="tnum font-mono block text-xs text-[var(--text-muted)]"
-            title={dict["Sua parte nesta despesa"]}
+      <div className="ml-auto flex max-w-full shrink-0 items-center gap-2">
+        <div className="shrink-0 text-right">
+          <SensitiveMoney
+            cents={tx.amountCents}
+            prefix={valueSignal ? `${valueSignal} ` : ""}
+            locale={locale}
+            className={cn("tnum font-mono block text-sm font-semibold", valueColorClass)}
+          />
+          {isSplit ? (
+            <span
+              className="tnum font-mono block text-xs text-[var(--text-muted)]"
+              title={dict["Sua parte nesta despesa"]}
+            >
+              {dict["sua parte: "]}<SensitiveMoney cents={tx.myShareCents ?? tx.amountCents} locale={locale} />
+            </span>
+          ) : null}
+        </div>
+
+        {canEdit ? (
+          <button
+            type="button"
+            aria-haspopup="dialog"
+            aria-label={`${dict["Editar "]}${tx.description}`}
+            disabled={pending}
+            onClick={() => setCategoryOpen(true)}
+            className="inline-flex min-h-11 min-w-11 shrink-0 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[var(--line)] bg-[var(--surface-2)] px-2.5 text-xs font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-3)] hover:text-[var(--text)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)] disabled:opacity-40 md:hidden"
           >
-            {dict["sua parte: "]}<SensitiveMoney cents={tx.myShareCents ?? tx.amountCents} locale={locale} />
-          </span>
+            <Pencil className="size-3.5" aria-hidden="true" />
+            <span>{dict["Editar"]}</span>
+          </button>
         ) : null}
       </div>
 
@@ -502,7 +519,15 @@ function Row({
             locale={locale}
           />
         </p>
-        {manualEntry && tx.origin === "MANUAL" && !tx.transferGroupId && <EditTransactionForm transaction={tx} onSaved={() => setCategoryOpen(false)} />}
+        {canEdit && (
+          <EditTransactionForm
+            transaction={tx}
+            onSaved={() => {
+              setCategoryOpen(false);
+              router.refresh();
+            }}
+          />
+        )}
         {!tx.isTransfer || tx.origin === "PLUGGY" ? <Field label={dict["Categoria"]}>
           <Select value={tx.categoryId ?? ""} disabled={pending} onChange={(e) => chooseCategory(e.target.value)}>
             <option value="">{dict["Sem categoria"]}</option>{options.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
