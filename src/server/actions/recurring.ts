@@ -27,6 +27,7 @@ function refresh() {
     "/insights",
     "/metas",
     "/projecoes",
+    "/dividas",
     "/contas-a-pagar",
   ]) {
     revalidatePath(path);

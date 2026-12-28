@@ -1,5 +1,6 @@
 "use client";
 
+import type { Locale } from "@/lib/i18n/config";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { useLocale } from "@/lib/i18n/context";
 import { useActionState, useEffect, useMemo, useState } from "react";
@@ -12,6 +13,96 @@ import { checkManualSplit } from "@/lib/bills";
 const initial: ActionState = {};
 
 export type EditorParticipant = { id: string; name: string; amountCents: number };
+
+export type BillEditorSyncInput = {
+  billId: string;
+  totalCents: number;
+  dueDay?: number | null;
+  participants: EditorParticipant[];
+  locale: Locale;
+};
+
+export type BillEditorSyncState = {
+  billId: string;
+  serverTotal: string;
+  serverDueDay: string;
+  participantIds: string[];
+  total: string;
+  dueDayVal: string;
+  amounts: Record<string, string>;
+};
+
+function formatParticipantAmount(amountCents: number, locale: Locale): string {
+  return amountCents ? formatCentsPlain(amountCents, locale) : "";
+}
+
+export function createBillEditorSyncState(input: BillEditorSyncInput): BillEditorSyncState {
+  const serverTotal = input.totalCents ? formatCentsPlain(input.totalCents, input.locale) : "";
+  const serverDueDay = input.dueDay != null ? String(input.dueDay) : "";
+  return {
+    billId: input.billId,
+    serverTotal,
+    serverDueDay,
+    participantIds: input.participants.map((p) => p.id),
+    total: serverTotal,
+    dueDayVal: serverDueDay,
+    amounts: Object.fromEntries(
+      input.participants.map((p) => [p.id, formatParticipantAmount(p.amountCents, input.locale)]),
+    ),
+  };
+}
+
+/**
+ * Sincroniza apenas o que realmente mudou no servidor sem descartar o que o
+ * usuário já digitou no formulário:
+ * - Troca de billId reseta o rascunho inteiro;
+ * - total e dueDay só atualizam quando o valor vindo do servidor muda;
+ * - participants só acrescenta IDs novos e remove IDs excluídos, preservando
+ *   os valores digitados dos participantes mantidos.
+ */
+export function syncBillEditorState(
+  current: BillEditorSyncState,
+  next: BillEditorSyncInput,
+): BillEditorSyncState {
+  if (next.billId !== current.billId) {
+    return createBillEditorSyncState(next);
+  }
+
+  const nextServerTotal = next.totalCents ? formatCentsPlain(next.totalCents, next.locale) : "";
+  const nextServerDueDay = next.dueDay != null ? String(next.dueDay) : "";
+  const nextIds = next.participants.map((p) => p.id);
+
+  const totalChanged = nextServerTotal !== current.serverTotal;
+  const dueDayChanged = nextServerDueDay !== current.serverDueDay;
+  const idsChanged =
+    nextIds.length !== current.participantIds.length ||
+    nextIds.some((id, idx) => id !== current.participantIds[idx]);
+
+  if (!totalChanged && !dueDayChanged && !idsChanged) {
+    return current;
+  }
+
+  const nextAmounts = idsChanged
+    ? Object.fromEntries(
+        next.participants.map((p) => [
+          p.id,
+          Object.hasOwn(current.amounts, p.id)
+            ? current.amounts[p.id]
+            : formatParticipantAmount(p.amountCents, next.locale),
+        ]),
+      )
+    : current.amounts;
+
+  return {
+    billId: next.billId,
+    serverTotal: nextServerTotal,
+    serverDueDay: nextServerDueDay,
+    participantIds: nextIds,
+    total: totalChanged ? nextServerTotal : current.total,
+    dueDayVal: dueDayChanged ? nextServerDueDay : current.dueDayVal,
+    amounts: nextAmounts,
+  };
+}
 
 /**
  * Define o valor total da conta do mês e, para conta em grupo, a divisão
@@ -35,29 +126,17 @@ export function BillAmountEditor({
 }) {
   const locale = useLocale();
   const [state, formAction] = useActionState(updateBillAmount, initial);
-  const serverTotal = totalCents ? formatCentsPlain(totalCents, locale) : "";
-  const serverDueDay = dueDay != null ? String(dueDay) : "";
-  const serverAmountsKey = participants.map((p) => `${p.id}:${p.amountCents}`).join("|");
-  const syncKey = `${billId}|${serverTotal}|${serverDueDay}|${serverAmountsKey}`;
-
-  const [syncedKey, setSyncedKey] = useState(syncKey);
-  const [total, setTotal] = useState(serverTotal);
-  const [dueDayVal, setDueDayVal] = useState(serverDueDay);
   const [mode, setMode] = useState<"EQUAL" | "MANUAL">("EQUAL");
-  const [amounts, setAmounts] = useState<Record<string, string>>(() =>
-    Object.fromEntries(participants.map((p) => [p.id, p.amountCents ? formatCentsPlain(p.amountCents, locale) : ""])),
+  const [draft, setDraft] = useState<BillEditorSyncState>(() =>
+    createBillEditorSyncState({ billId, totalCents, dueDay, participants, locale }),
   );
 
-  if (syncKey !== syncedKey) {
-    setSyncedKey(syncKey);
-    setTotal(serverTotal);
-    setDueDayVal(serverDueDay);
-    setAmounts(
-      Object.fromEntries(
-        participants.map((p) => [p.id, p.amountCents ? formatCentsPlain(p.amountCents, locale) : ""]),
-      ),
-    );
+  const syncedDraft = syncBillEditorState(draft, { billId, totalCents, dueDay, participants, locale });
+  if (syncedDraft !== draft) {
+    setDraft(syncedDraft);
   }
+
+  const { total, dueDayVal, amounts } = syncedDraft;
 
   useEffect(() => {
     if (state.ok) onDone();
@@ -84,7 +163,7 @@ export function BillAmountEditor({
             placeholder={translatePlanning(locale, "0,00")}
             required
             value={total}
-            onChange={(e) => setTotal(e.target.value)}
+            onChange={(e) => setDraft((d) => ({ ...d, total: e.target.value }))}
           />
         </Field>
 
@@ -96,7 +175,7 @@ export function BillAmountEditor({
             max={31}
             placeholder={translatePlanning(locale, "Ex.: 10")}
             value={dueDayVal}
-            onChange={(e) => setDueDayVal(e.target.value)}
+            onChange={(e) => setDraft((d) => ({ ...d, dueDayVal: e.target.value }))}
           />
         </Field>
       </div>
@@ -134,7 +213,9 @@ export function BillAmountEditor({
                     placeholder={translatePlanning(locale, "0,00")}
                     className="min-h-12 min-w-0 max-w-full text-base! w-28"
                     value={amounts[p.id] ?? ""}
-                    onChange={(e) => setAmounts((a) => ({ ...a, [p.id]: e.target.value }))}
+                    onChange={(e) =>
+                      setDraft((d) => ({ ...d, amounts: { ...d.amounts, [p.id]: e.target.value } }))
+                    }
                   />
                 </div>
               ))}

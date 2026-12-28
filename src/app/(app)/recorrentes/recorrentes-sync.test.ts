@@ -37,6 +37,8 @@ describe("recorrentes sync and error guards", () => {
       "utf8",
     );
     expect(bannerSource).toMatch(/try\s*\{[\s\S]*generateRecurring[\s\S]*\}\s*catch\s*\{/);
+    expect(bannerSource).toContain("Não foi possível gerar as recorrências. Tente novamente.");
+    expect(bannerSource).not.toContain("Não foi possível carregar. Tente novamente.");
   });
 
   it("AccountList, NewAccount and NotificationBell guard async errors and visibilitychange", () => {

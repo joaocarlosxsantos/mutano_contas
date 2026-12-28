@@ -74,6 +74,7 @@ describe("revalidation coverage for bills and import actions", () => {
       "/insights",
       "/metas",
       "/projecoes",
+      "/dividas",
       "/recorrentes",
       "/contas-a-pagar",
     ]) {

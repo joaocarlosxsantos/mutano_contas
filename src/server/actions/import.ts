@@ -496,6 +496,7 @@ export async function commitImport(rawInput: unknown): Promise<{ error?: string;
       "/insights",
       "/metas",
       "/projecoes",
+      "/dividas",
       "/recorrentes",
       "/contas-a-pagar",
       "/configuracoes",
@@ -542,6 +543,7 @@ export async function deleteImportBatch(batchId: string): Promise<{ error?: stri
       "/insights",
       "/metas",
       "/projecoes",
+      "/dividas",
       "/recorrentes",
       "/contas-a-pagar",
     ]) {

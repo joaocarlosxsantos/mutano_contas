@@ -41,7 +41,11 @@ vi.mock("@/components/ui/confirm-dialog", () => ({
 
 import { ProfileForm } from "./profile-form";
 import { LearnedRulesPanel } from "./learned-rules-panel";
-import { formatOpenFinanceDate, formatOpenFinanceDateTime } from "./integracao/panel";
+import {
+  formatOpenFinanceCalendarDate,
+  formatOpenFinanceDate,
+  formatOpenFinanceDateTime,
+} from "./integracao/panel";
 
 describe("configuracoes sync, hydration and async error guards", () => {
   it("ProfileForm renders controlled values from defaults instead of stale defaultValue", () => {
@@ -97,14 +101,20 @@ describe("configuracoes sync, hydration and async error guards", () => {
     expect(source).toContain('name="type" value={newType}');
   });
 
-  it("IntegrationPanel formats dates deterministically in America/Sao_Paulo timezone and guards every setBusy(true)", () => {
+  it("IntegrationPanel formats invoice dueDate in UTC, timestamps in America/Sao_Paulo and guards every setBusy(true)", () => {
     const utcTimestamp = new Date("2026-12-28T01:30:00.000Z"); // 27/12/2026 22:30 in Sao Paulo
     expect(formatOpenFinanceDate(utcTimestamp, "pt-BR")).toBe("27/12/2026");
+    expect(formatOpenFinanceDate("2026-12-01", "pt-BR")).toBe("01/12/2026");
     expect(formatOpenFinanceDateTime(utcTimestamp, "pt-BR")).toContain("27/12/2026");
     expect(formatOpenFinanceDateTime(utcTimestamp, "pt-BR")).toContain("22:30");
 
+    // Invoice dueDate is a calendar date stored at UTC midnight (must NOT shift to previous day in Sao Paulo)
+    expect(formatOpenFinanceCalendarDate(new Date("2026-11-10T00:00:00.000Z"), "pt-BR")).toBe("10/11/2026");
+    expect(formatOpenFinanceCalendarDate("2026-10-05T00:00:00.000Z", "pt-BR")).toBe("05/10/2026");
+
     const source = readFileSync(join(__dirname, "integracao/panel.tsx"), "utf8");
     expect(source).not.toMatch(/\.toLocale(?:Date|Time)?String\(/);
+    expect(source).toContain("formatOpenFinanceCalendarDate(invoice.dueDate, locale)");
 
     // Every async handler that sets busy=true must release it in finally or catch.
     const setBusyTrueMatches = source.match(/setBusy\(true\)/g) ?? [];

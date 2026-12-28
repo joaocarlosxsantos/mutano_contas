@@ -86,7 +86,7 @@ export function RecurringBanner({
                 const { created, error } = await generateRecurring(monthRef);
                 setMessage(error ? t(error) : t("{count} lançamento(s) criado(s).", { count: created }));
               } catch {
-                setMessage(t("Não foi possível carregar. Tente novamente."));
+                setMessage(t("Não foi possível gerar as recorrências. Tente novamente."));
               }
             })
           }

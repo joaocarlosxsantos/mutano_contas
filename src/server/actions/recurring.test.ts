@@ -4,11 +4,12 @@ const mocks = vi.hoisted(() => ({
   getRecurringStatus: vi.fn(),
   insertValues: vi.fn(),
   returning: vi.fn(),
+  revalidatePath: vi.fn(),
 }));
 
 vi.mock("@/lib/auth", () => ({ requireUserId: async () => "user_1" }));
 vi.mock("@/server/usage-profile", () => ({ getProfileRestriction: async () => null }));
-vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: (...args: unknown[]) => mocks.revalidatePath(...args) }));
 vi.mock("@/lib/i18n/server", () => ({ getLocale: async () => "pt-BR" }));
 vi.mock("@/server/queries", () => ({
   getRecurringStatus: mocks.getRecurringStatus,
@@ -207,5 +208,7 @@ describe("generateRecurring invoiceRef", () => {
       // INCOME em cartão -> null
       ["rule_6", null],
     ]);
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/dividas");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/projecoes");
   });
 });

@@ -55,10 +55,20 @@ export function formatOpenFinanceDateTime(value: Date | string, locale: Locale):
 }
 
 export function formatOpenFinanceDate(value: Date | string, locale: Locale): string {
+  const isDateOnly = typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return String(value);
   return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "pt-BR", {
-    timeZone: "America/Sao_Paulo",
+    timeZone: isDateOnly ? "UTC" : "America/Sao_Paulo",
+    dateStyle: "short",
+  }).format(date);
+}
+
+export function formatOpenFinanceCalendarDate(value: Date | string, locale: Locale): string {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return String(value);
+  return new Intl.DateTimeFormat(locale === "en" ? "en-US" : "pt-BR", {
+    timeZone: "UTC",
     dateStyle: "short",
   }).format(date);
 }
@@ -941,7 +951,7 @@ export function IntegrationPanel({ initial, userId }: { initial: Setup; userId: 
                         {setup.accounts.find((a) => a.id === invoice.accountId)?.name ?? translatePlanning(locale, "Cartão")}
                       </p>
                       <p className="text-[var(--text-muted)]">
-                        {translatePlanning(locale, "Vencimento:")} {formatOpenFinanceDate(invoice.dueDate, locale)}
+                        {translatePlanning(locale, "Vencimento:")} {formatOpenFinanceCalendarDate(invoice.dueDate, locale)}
                       </p>
                       <div className="flex items-center justify-between pt-1 font-medium text-[var(--text)] border-t border-[var(--line)]">
                         <span>{translatePlanning(locale, "Total:")} {invoice.totalAmountCents === null ? translatePlanning(locale, "indisponível") : formatCents(invoice.totalAmountCents, locale)}</span>

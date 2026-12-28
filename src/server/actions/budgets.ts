@@ -58,6 +58,7 @@ const applyAllBudgetSuggestionsSchema = z.object({
 function refresh() {
   revalidatePath("/orcamento");
   revalidatePath("/painel");
+  revalidatePath("/metas");
 }
 
 /**

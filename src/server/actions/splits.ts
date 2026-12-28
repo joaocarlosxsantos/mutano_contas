@@ -134,7 +134,7 @@ export async function setTransactionSplit(
       }
     });
 
-    for (const path of ["/lancamentos", "/painel", "/orcamento", "/insights", "/metas"]) {
+    for (const path of ["/lancamentos", "/painel", "/orcamento", "/insights", "/metas", "/projecoes", "/dividas"]) {
       revalidatePath(path);
     }
     return { ok: true };
@@ -178,7 +178,7 @@ export async function clearTransactionSplit(transactionId: string): Promise<Acti
         ),
       );
 
-    for (const path of ["/lancamentos", "/painel", "/orcamento", "/insights", "/metas"]) {
+    for (const path of ["/lancamentos", "/painel", "/orcamento", "/insights", "/metas", "/projecoes", "/dividas"]) {
       revalidatePath(path);
     }
     return { ok: true };

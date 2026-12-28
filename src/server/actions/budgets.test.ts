@@ -17,8 +17,10 @@ const updateSetMock = vi.fn();
 const updateWhereMock = vi.fn();
 const updateReturningMock = vi.fn();
 
+const revalidatePathMock = vi.fn();
+
 vi.mock("next/cache", () => ({
-  revalidatePath: vi.fn(),
+  revalidatePath: (...args: unknown[]) => revalidatePathMock(...args),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -76,6 +78,7 @@ describe("budgets server actions validation", () => {
     updateSetMock.mockReset();
     updateWhereMock.mockReset();
     updateReturningMock.mockReset();
+    revalidatePathMock.mockReset();
   });
 
   it("rejeita entradas inválidas em setBudget", async () => {
@@ -198,5 +201,8 @@ describe("budgets server actions validation", () => {
     expect(updateSetMock).toHaveBeenLastCalledWith(
       expect.objectContaining({ rollover: true, updatedAt: expect.any(Date) }),
     );
+    expect(revalidatePathMock).toHaveBeenCalledWith("/orcamento");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/painel");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/metas");
   });
 });

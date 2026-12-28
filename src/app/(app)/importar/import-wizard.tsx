@@ -21,6 +21,29 @@ function currentMonthValue(): string {
   return todayRef().slice(0, 7);
 }
 
+/**
+ * Resolve o estado da conta selecionada na importação.
+ * Sem prévia aberta, atualiza automaticamente para a primeira conta disponível
+ * quando a conta atual deixa de existir. Com prévia aberta, NÃO troca de conta
+ * silenciosamente — mantém o ID ausente e sinaliza bloqueio da confirmação.
+ */
+export function resolveImportAccountState(
+  accounts: Account[],
+  accountId: string,
+  hasPreview: boolean,
+) {
+  const selectedAccount = accounts.find((a) => a.id === accountId) ?? null;
+  const accountMissingForPreview = hasPreview && !selectedAccount;
+  const nextAccountId =
+    !hasPreview && !selectedAccount ? (accounts[0]?.id ?? "") : accountId;
+  return {
+    selectedAccount,
+    accountMissingForPreview,
+    nextAccountId,
+    isCard: selectedAccount?.type === "CREDIT_CARD",
+  };
+}
+
 export function ImportWizard({ accounts, categories }: { accounts: Account[]; categories: Category[] }) {
   const locale = useLocale();
   const dict = getActivityDict(locale);
@@ -42,13 +65,19 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
   const [pending, start] = useTransition();
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const isCard = accounts.find((a) => a.id === accountId)?.type === "CREDIT_CARD";
-  const effectiveAccountId = accounts.some((a) => a.id === accountId) ? accountId : (accounts[0]?.id ?? "");
-  if (effectiveAccountId !== accountId) {
-    setAccountId(effectiveAccountId);
+  const hasPreview = rows !== null;
+  const { selectedAccount, accountMissingForPreview, nextAccountId, isCard } =
+    resolveImportAccountState(accounts, accountId, hasPreview);
+  if (nextAccountId !== accountId) {
+    setAccountId(nextAccountId);
   }
 
   async function runPreview(name: string, content: string, nextInvertSign: boolean) {
+    const targetAccountId = selectedAccount?.id ?? nextAccountId;
+    if (!targetAccountId) {
+      setError(dict["Cadastre uma conta em Configurações antes de importar um extrato."]);
+      return;
+    }
     setError(null);
     setSavedCount(null);
     setReplacedCount(null);
@@ -60,7 +89,7 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
         const result = await previewImport({
           fileName: name,
           content,
-          accountId: effectiveAccountId,
+          accountId: targetAccountId,
           invertSign: nextInvertSign,
           invoiceMonth: isCard ? invoiceMonth : undefined,
         });
@@ -84,7 +113,7 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
   }
 
   async function handleFile(file: File) {
-    if (!effectiveAccountId) {
+    if (!selectedAccount) {
       setError(dict["Cadastre uma conta em Configurações antes de importar um extrato."]);
       return;
     }
@@ -135,12 +164,20 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
 
   function confirm() {
     if (!rows || !fileName) return;
+    if (!selectedAccount) {
+      setError(
+        locale === "en"
+          ? "The selected account is no longer available. Choose another account before confirming."
+          : "A conta selecionada não está mais disponível. Escolha outra conta antes de confirmar.",
+      );
+      return;
+    }
     setError(null);
     start(async () => {
       try {
         const result = await commitImport({
           fileName,
-          accountId: effectiveAccountId,
+          accountId: selectedAccount.id,
           source: fileName.toLowerCase().endsWith(".ofx") ? "OFX" : "CSV",
           rows,
           invoiceMonth: isCard ? invoiceMonth : undefined,
@@ -177,6 +214,13 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
         <div className={cn("grid grid-cols-1 gap-4", isCard ? "sm:grid-cols-3" : "sm:grid-cols-2")}>
           <Field label={dict["Conta que vai receber os lançamentos"]}>
             <Select className="min-h-12 min-w-0 max-w-full text-base!" value={accountId} onChange={(e) => setAccountId(e.target.value)}>
+              {accountMissingForPreview ? (
+                <option value={accountId} disabled>
+                  {locale === "en"
+                    ? "Selected account is no longer available"
+                    : "Conta selecionada não está mais disponível"}
+                </option>
+              ) : null}
               {accounts.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.name}
@@ -219,7 +263,7 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
         <label
           className={cn(
             "mt-4 flex cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed px-4 py-4 sm:px-6 sm:py-10 text-center transition-colors hover:bg-[var(--surface-2)]",
-            (pending || !accountId || (isCard && !invoiceMonth)) && "pointer-events-none opacity-60",
+            (pending || !selectedAccount || (isCard && !invoiceMonth)) && "pointer-events-none opacity-60",
           )}
         >
           <input
@@ -227,7 +271,7 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
             type="file"
             accept=".csv,.ofx,.txt,text/csv"
             className="sr-only"
-            disabled={!accountId || (isCard && !invoiceMonth)}
+            disabled={!selectedAccount || (isCard && !invoiceMonth)}
             onChange={(e) => {
               const file = e.target.files?.[0];
               if (file) void handleFile(file);
@@ -279,11 +323,23 @@ export function ImportWizard({ accounts, categories }: { accounts: Account[]; ca
             title={dict["2. Confira antes de gravar"]}
             subtitle={`${selected}${dict[" linha(s) serão importadas · "]}${ignored}${dict[" ignorada(s). Desmarque o que não quiser trazer."]}`}
             action={
-              <Button className="min-h-11 min-w-11" onClick={confirm} disabled={pending || selected === 0}>
+              <Button
+                className="min-h-11 min-w-11"
+                onClick={confirm}
+                disabled={pending || selected === 0 || accountMissingForPreview || !selectedAccount}
+              >
                 {pending ? dict["Importando..."] : `${dict["Importar"]} ${selected}`}
               </Button>
             }
           />
+
+          {accountMissingForPreview ? (
+            <Hint tone="warn" className="mb-3">
+              {locale === "en"
+                ? "The account selected for this preview is no longer available. Confirmation is blocked until you choose another account."
+                : "A conta selecionada para esta prévia não está mais disponível. A confirmação foi bloqueada até você escolher outra conta."}
+            </Hint>
+          ) : null}
 
           {columns ? (
             <p className="muted mb-3 text-xs">

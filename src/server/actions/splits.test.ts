@@ -95,6 +95,8 @@ describe("splits server actions error handling", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/orcamento");
     expect(revalidatePathMock).toHaveBeenCalledWith("/insights");
     expect(revalidatePathMock).toHaveBeenCalledWith("/metas");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/projecoes");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dividas");
   });
 
   it("retorna { error } sem relançar quando db.select falha em clearTransactionSplit", async () => {
@@ -130,5 +132,7 @@ describe("splits server actions error handling", () => {
     expect(revalidatePathMock).toHaveBeenCalledWith("/orcamento");
     expect(revalidatePathMock).toHaveBeenCalledWith("/insights");
     expect(revalidatePathMock).toHaveBeenCalledWith("/metas");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/projecoes");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/dividas");
   });
 });

@@ -148,6 +148,28 @@ function Row({ debt }: { debt: Debt }) {
   );
 }
 
+export async function saveEditableFieldValue(params: {
+  current: string;
+  value: string;
+  onSave: (value: string) => Promise<{ error?: string; ok?: boolean }>;
+  onError: (message: string | null) => void;
+  fallbackError: string;
+}): Promise<boolean> {
+  if (params.current.trim() === params.value.trim()) return true;
+  params.onError(null);
+  try {
+    const res = await params.onSave(params.current);
+    if (res?.error) {
+      params.onError(res.error);
+      return false;
+    }
+    return true;
+  } catch {
+    params.onError(params.fallbackError);
+    return false;
+  }
+}
+
 function EditableField({
   label,
   value,
@@ -187,18 +209,14 @@ function EditableField({
           onChange={(e) => setCurrent(e.target.value)}
           onBlur={() => {
             if (current.trim() === value.trim()) return;
-            onError(null);
             start(async () => {
-              try {
-                const res = await onSave(current);
-                if (res?.error) {
-                  setCurrent(value);
-                  onError(res.error);
-                }
-              } catch {
-                setCurrent(value);
-                onError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
-              }
+              await saveEditableFieldValue({
+                current,
+                value,
+                onSave,
+                onError,
+                fallbackError: translatePlanning(locale, "Não foi possível concluir. Tente novamente."),
+              });
             });
           }}
           onKeyDown={(e) => {
