@@ -37,7 +37,7 @@ export function EditTransactionForm({ transaction, onSaved }: { transaction: Pla
       if (result.ok) onSaved();
       return result;
     } catch {
-      return { error: dict["Não foi possível concluir. Tente novamente."] ?? "Não foi possível concluir. Tente novamente." };
+      return { error: locale === "en" ? "Could not save changes. Try again." : "Não foi possível salvar as alterações. Tente novamente." };
     }
   }, {});
   return <form action={action} className="mb-5 space-y-4" aria-busy={pending}>
