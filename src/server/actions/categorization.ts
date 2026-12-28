@@ -13,8 +13,9 @@ export async function recategorizeUncategorizedTransactions() {
   const userId = await requireUserId();
   try {
     const result = await recategorizeUserTransactions(db, userId, { bootstrapHistory: true });
-    revalidatePath("/lancamentos");
-    revalidatePath("/painel");
+    for (const path of ["/lancamentos", "/painel", "/orcamento", "/insights", "/configuracoes"]) {
+      revalidatePath(path);
+    }
     return { ok: true as const, updated: result.updated, counts: result.byLayer };
   } catch (error) {
     console.error("[recategorizeUncategorizedTransactions]", error);
@@ -174,7 +175,7 @@ export async function applyCategoryRuleToExisting(id: string) {
       )
       .returning({ id: transactions.id });
 
-    for (const path of ["/lancamentos", "/orcamento", "/painel"]) revalidatePath(path);
+    for (const path of ["/lancamentos", "/orcamento", "/painel", "/insights"]) revalidatePath(path);
     return { ok: true as const, updated: updated.length };
   } catch (error) {
     console.error("[applyCategoryRuleToExisting]", error);

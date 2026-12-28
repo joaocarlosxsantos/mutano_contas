@@ -32,8 +32,9 @@ const updateDebtFieldSchema = z.object({
 });
 
 function refresh() {
-  revalidatePath("/dividas");
-  revalidatePath("/painel");
+  for (const path of ["/dividas", "/painel", "/contas", "/orcamento", "/metas", "/projecoes"]) {
+    revalidatePath(path);
+  }
 }
 
 function localizeddebtSchema(locale: Locale) { return z.object({

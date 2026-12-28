@@ -8,9 +8,10 @@ import {
 
 const updateWhereMock = vi.fn();
 const deleteWhereMock = vi.fn();
+const revalidatePathMock = vi.fn();
 
 vi.mock("next/cache", () => ({
-  revalidatePath: vi.fn(),
+  revalidatePath: (...args: unknown[]) => revalidatePathMock(...args),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -42,6 +43,7 @@ describe("settings account/category mutation actions", () => {
   beforeEach(() => {
     updateWhereMock.mockReset();
     deleteWhereMock.mockReset();
+    revalidatePathMock.mockReset();
   });
 
   it("valida id não vazio em deleteCategory, deleteAccount, restoreAccount e deleteAccountPermanently", async () => {
@@ -59,9 +61,26 @@ describe("settings account/category mutation actions", () => {
     deleteWhereMock.mockResolvedValue(undefined);
 
     expect(await deleteCategory("cat-1")).toEqual({ ok: true });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/lancamentos");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/orcamento");
+    revalidatePathMock.mockReset();
+
     expect(await deleteAccount("acc-1")).toEqual({ ok: true });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/painel");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/metas");
+    revalidatePathMock.mockReset();
+
     expect(await restoreAccount("acc-1")).toEqual({ ok: true });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/lancamentos");
+    revalidatePathMock.mockReset();
+
     expect(await deleteAccountPermanently("acc-1")).toEqual({ ok: true });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/", "layout");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/orcamento");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/insights");
   });
 
   it("captura falhas de banco e retorna { error } amigável em todas as actions", async () => {

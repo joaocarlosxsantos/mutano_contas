@@ -32,13 +32,13 @@ const dueDaySchema = localizeddueDaySchema("pt-BR");
 
 
 /**
- * "Contas a pagar" fica inteiramente fora dos lançamentos e relatórios
- * financeiros — decisão do João: é só organização e controle, não mexe no
- * Painel nem em nenhum relatório. Por isso `refresh` só revalida a própria
- * seção.
+ * Revalida "Contas a pagar" e as telas que exibem compromissos pendentes no
+ * orçamento diário, resumo do mês e linha do tempo de fluxo de caixa.
  */
 function refresh() {
   revalidatePath("/contas-a-pagar");
+  revalidatePath("/painel");
+  revalidatePath("/insights");
 }
 
 /**

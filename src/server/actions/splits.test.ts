@@ -4,9 +4,10 @@ import { clearTransactionSplit, setTransactionSplit } from "./splits";
 const selectLimitMock = vi.fn();
 const transactionMock = vi.fn();
 const deleteWhereMock = vi.fn();
+const revalidatePathMock = vi.fn();
 
 vi.mock("next/cache", () => ({
-  revalidatePath: vi.fn(),
+  revalidatePath: (...args: unknown[]) => revalidatePathMock(...args),
 }));
 
 vi.mock("@/lib/auth", () => ({
@@ -38,6 +39,7 @@ describe("splits server actions error handling", () => {
     selectLimitMock.mockReset();
     transactionMock.mockReset();
     deleteWhereMock.mockReset();
+    revalidatePathMock.mockReset();
   });
 
   const validInput = {
@@ -88,6 +90,11 @@ describe("splits server actions error handling", () => {
     transactionMock.mockResolvedValueOnce(undefined);
 
     await expect(setTransactionSplit("tx-1", validInput)).resolves.toEqual({ ok: true });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/lancamentos");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/painel");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/orcamento");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/insights");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/metas");
   });
 
   it("retorna { error } sem relançar quando db.select falha em clearTransactionSplit", async () => {
@@ -120,5 +127,8 @@ describe("splits server actions error handling", () => {
     deleteWhereMock.mockResolvedValueOnce(undefined);
 
     await expect(clearTransactionSplit("tx-1")).resolves.toEqual({ ok: true });
+    expect(revalidatePathMock).toHaveBeenCalledWith("/orcamento");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/insights");
+    expect(revalidatePathMock).toHaveBeenCalledWith("/metas");
   });
 });

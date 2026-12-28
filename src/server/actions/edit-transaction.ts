@@ -58,9 +58,23 @@ export async function editManualTransaction(input: unknown): Promise<{ error?: s
     return { ok: true, categoryId: current.categoryId };
   });
   if (result.ok) {
-    if (result.categoryId) await learnCategoryRule(db, { userId, description, categoryId: result.categoryId, source: "USER" });
-    revalidatePath("/lancamentos"); revalidatePath("/contas"); revalidatePath("/painel");
-    revalidatePath("/orcamento"); revalidatePath("/insights");
+    if (result.categoryId) {
+      await learnCategoryRule(db, { userId, description, categoryId: result.categoryId, source: "USER" });
+      revalidatePath("/configuracoes");
+    }
+    for (const path of [
+      "/lancamentos",
+      "/contas",
+      "/painel",
+      "/orcamento",
+      "/insights",
+      "/metas",
+      "/projecoes",
+      "/contas-a-pagar",
+      "/dividas",
+    ]) {
+      revalidatePath(path);
+    }
   }
   return result;
 }

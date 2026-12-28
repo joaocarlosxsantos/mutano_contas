@@ -51,9 +51,19 @@ export async function saveProfile(_prev: ActionState, formData: FormData): Promi
     })
     .where(eq(users.id, userId));
 
-  revalidatePath("/configuracoes");
-  revalidatePath("/painel");
-  revalidatePath("/metas");
+  revalidatePath("/", "layout");
+  for (const path of [
+    "/configuracoes",
+    "/painel",
+    "/metas",
+    "/usuario",
+    "/orcamento",
+    "/dividas",
+    "/recorrentes",
+    "/projecoes",
+  ]) {
+    revalidatePath(path);
+  }
   return { ok: true };
 }
 
@@ -109,9 +119,20 @@ export async function createAccount(_prev: ActionState, formData: FormData): Pro
     dueDay: isCard ? (parsed.data.dueDay ?? null) : null,
   });
 
-  revalidatePath("/contas");
-  revalidatePath("/configuracoes");
-  revalidatePath("/importar");
+  revalidatePath("/", "layout");
+  for (const path of [
+    "/contas",
+    "/configuracoes",
+    "/importar",
+    "/lancamentos",
+    "/painel",
+    "/metas",
+    "/recorrentes",
+    "/projecoes",
+    "/contas-a-pagar",
+  ]) {
+    revalidatePath(path);
+  }
   return { ok: true };
 }
 
@@ -154,8 +175,17 @@ export async function createCategory(_prev: ActionState, formData: FormData): Pr
     return { error: translateServer(locale, "Já existe uma categoria com esse nome.") };
   }
 
-  revalidatePath("/configuracoes");
-  revalidatePath("/lancamentos");
+  revalidatePath("/", "layout");
+  for (const path of [
+    "/configuracoes",
+    "/lancamentos",
+    "/orcamento",
+    "/painel",
+    "/importar",
+    "/recorrentes",
+  ]) {
+    revalidatePath(path);
+  }
   return { ok: true };
 }
 
@@ -196,9 +226,17 @@ export async function saveOpeningBalance(input: {
     })
     .where(and(eq(accounts.id, input.accountId), eq(accounts.userId, userId)));
 
-  revalidatePath("/contas");
-  revalidatePath("/configuracoes");
-  revalidatePath("/painel");
+  for (const path of [
+    "/contas",
+    "/configuracoes",
+    "/painel",
+    "/metas",
+    "/projecoes",
+    "/insights",
+    "/contas-a-pagar",
+  ]) {
+    revalidatePath(path);
+  }
   return { ok: true };
 }
 
@@ -244,10 +282,18 @@ export async function updateCategory(_prev: ActionState, formData: FormData): Pr
     return { error: translateServer(locale, "Já existe uma categoria com esse nome.") };
   }
 
-  revalidatePath("/configuracoes");
-  revalidatePath("/lancamentos");
-  revalidatePath("/orcamento");
-  revalidatePath("/painel");
+  revalidatePath("/", "layout");
+  for (const path of [
+    "/configuracoes",
+    "/lancamentos",
+    "/orcamento",
+    "/painel",
+    "/insights",
+    "/importar",
+    "/recorrentes",
+  ]) {
+    revalidatePath(path);
+  }
   return { ok: true };
 }
 
@@ -262,7 +308,18 @@ export async function deleteCategory(id: string): Promise<ActionState> {
       .update(categories)
       .set({ archived: true })
       .where(and(eq(categories.id, id), eq(categories.userId, userId)));
-    revalidatePath("/configuracoes");
+    revalidatePath("/", "layout");
+    for (const path of [
+      "/configuracoes",
+      "/lancamentos",
+      "/orcamento",
+      "/painel",
+      "/insights",
+      "/importar",
+      "/recorrentes",
+    ]) {
+      revalidatePath(path);
+    }
     return { ok: true };
   } catch {
     return { error: translateServer(locale, "Não foi possível arquivar a categoria. Tente novamente.") };
@@ -280,9 +337,20 @@ export async function deleteAccount(id: string): Promise<ActionState> {
       .update(accounts)
       .set({ archived: true })
       .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
-    revalidatePath("/configuracoes");
-    revalidatePath("/contas");
-    revalidatePath("/importar");
+    revalidatePath("/", "layout");
+    for (const path of [
+      "/configuracoes",
+      "/contas",
+      "/importar",
+      "/lancamentos",
+      "/painel",
+      "/metas",
+      "/recorrentes",
+      "/projecoes",
+      "/contas-a-pagar",
+    ]) {
+      revalidatePath(path);
+    }
     return { ok: true };
   } catch {
     return { error: translateServer(locale, "Não foi possível arquivar a conta. Tente novamente.") };
@@ -327,10 +395,18 @@ export async function updateAccount(_prev: ActionState, formData: FormData): Pro
     })
     .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
 
-  revalidatePath("/configuracoes");
-  revalidatePath("/contas");
-  revalidatePath("/importar");
-  revalidatePath("/lancamentos");
+  revalidatePath("/", "layout");
+  for (const path of [
+    "/configuracoes",
+    "/contas",
+    "/importar",
+    "/lancamentos",
+    "/painel",
+    "/metas",
+    "/recorrentes",
+  ]) {
+    revalidatePath(path);
+  }
   return { ok: true };
 }
 
@@ -346,9 +422,20 @@ export async function restoreAccount(id: string): Promise<ActionState> {
       .update(accounts)
       .set({ archived: false })
       .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
-    revalidatePath("/configuracoes");
-    revalidatePath("/contas");
-    revalidatePath("/importar");
+    revalidatePath("/", "layout");
+    for (const path of [
+      "/configuracoes",
+      "/contas",
+      "/importar",
+      "/lancamentos",
+      "/painel",
+      "/metas",
+      "/recorrentes",
+      "/projecoes",
+      "/contas-a-pagar",
+    ]) {
+      revalidatePath(path);
+    }
     return { ok: true };
   } catch {
     return { error: translateServer(locale, "Não foi possível reativar a conta. Tente novamente.") };
@@ -372,10 +459,22 @@ export async function deleteAccountPermanently(id: string): Promise<ActionState>
     await db
       .delete(accounts)
       .where(and(eq(accounts.id, id), eq(accounts.userId, userId), eq(accounts.archived, true)));
-    revalidatePath("/configuracoes");
-    revalidatePath("/contas");
-    revalidatePath("/painel");
-    revalidatePath("/lancamentos");
+    revalidatePath("/", "layout");
+    for (const path of [
+      "/configuracoes",
+      "/contas",
+      "/painel",
+      "/lancamentos",
+      "/orcamento",
+      "/insights",
+      "/importar",
+      "/metas",
+      "/recorrentes",
+      "/projecoes",
+      "/contas-a-pagar",
+    ]) {
+      revalidatePath(path);
+    }
     return { ok: true };
   } catch {
     return { error: translateServer(locale, "Não foi possível excluir a conta. Tente novamente.") };

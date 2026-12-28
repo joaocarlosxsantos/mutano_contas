@@ -487,9 +487,21 @@ export async function commitImport(rawInput: unknown): Promise<{ error?: string;
     return { saved: inserted.length, replaced };
   });
 
-    revalidatePath("/lancamentos");
-    revalidatePath("/painel");
-    revalidatePath("/importar");
+    for (const path of [
+      "/lancamentos",
+      "/painel",
+      "/importar",
+      "/contas",
+      "/orcamento",
+      "/insights",
+      "/metas",
+      "/projecoes",
+      "/recorrentes",
+      "/contas-a-pagar",
+      "/configuracoes",
+    ]) {
+      revalidatePath(path);
+    }
     return result;
   } catch (err) {
     console.error("commitImport error:", err);
@@ -521,9 +533,20 @@ export async function deleteImportBatch(batchId: string): Promise<{ error?: stri
 
     await db.delete(importBatches).where(and(eq(importBatches.id, batchId), eq(importBatches.userId, userId)));
 
-    revalidatePath("/lancamentos");
-    revalidatePath("/painel");
-    revalidatePath("/importar");
+    for (const path of [
+      "/lancamentos",
+      "/painel",
+      "/importar",
+      "/contas",
+      "/orcamento",
+      "/insights",
+      "/metas",
+      "/projecoes",
+      "/recorrentes",
+      "/contas-a-pagar",
+    ]) {
+      revalidatePath(path);
+    }
     return { deleted: deleted.length };
   } catch (err) {
     console.error("deleteImportBatch error:", err);

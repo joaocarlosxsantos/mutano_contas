@@ -169,7 +169,7 @@ describe("applyCategoryRuleToExisting", () => {
     expect(query.params).not.toContain("t2");
     expect(query.sql).toContain('"transactions"."is_transfer"');
     expect(query.sql).toContain('"transactions"."category_id" is null');
-    expect(state.revalidated).toEqual(expect.arrayContaining(["/lancamentos", "/orcamento", "/painel"]));
+    expect(state.revalidated).toEqual(expect.arrayContaining(["/lancamentos", "/orcamento", "/painel", "/insights"]));
   });
 
   it("stops collecting at 500 matches", async () => {

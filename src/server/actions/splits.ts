@@ -134,8 +134,9 @@ export async function setTransactionSplit(
       }
     });
 
-    revalidatePath("/lancamentos");
-    revalidatePath("/painel");
+    for (const path of ["/lancamentos", "/painel", "/orcamento", "/insights", "/metas"]) {
+      revalidatePath(path);
+    }
     return { ok: true };
   } catch (err) {
     // ponytail: remover este fallback depois que migration 0011 estiver aplicada em producao
@@ -177,8 +178,9 @@ export async function clearTransactionSplit(transactionId: string): Promise<Acti
         ),
       );
 
-    revalidatePath("/lancamentos");
-    revalidatePath("/painel");
+    for (const path of ["/lancamentos", "/painel", "/orcamento", "/insights", "/metas"]) {
+      revalidatePath(path);
+    }
     return { ok: true };
   } catch (err) {
     // ponytail: remover este fallback depois que migration 0011 estiver aplicada em producao

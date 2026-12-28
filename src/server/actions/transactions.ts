@@ -54,8 +54,20 @@ function readForm(formData: FormData, locale: Locale = "pt-BR") {
 }
 
 function refresh() {
-  revalidatePath("/lancamentos");
-  revalidatePath("/painel");
+  for (const path of [
+    "/lancamentos",
+    "/painel",
+    "/contas",
+    "/orcamento",
+    "/insights",
+    "/metas",
+    "/projecoes",
+    "/recorrentes",
+    "/contas-a-pagar",
+    "/dividas",
+  ]) {
+    revalidatePath(path);
+  }
 }
 
 function isValidCalendarDate(value: string): boolean {
@@ -671,6 +683,7 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
     if (result.length === 0) return { error: translateServer(locale, "Não encontrado.") };
     if (categoryId) {
       await learnCategoryRule(db, { userId, description: ownedTransaction.description, categoryId, source: "USER" });
+      revalidatePath("/configuracoes");
     }
     refresh();
     return { ok: true };

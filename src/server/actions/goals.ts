@@ -21,10 +21,9 @@ import {
 export type ActionState = { error?: string; ok?: boolean };
 
 function refresh() {
-  revalidatePath("/metas");
-  revalidatePath("/painel");
-  revalidatePath("/projecoes");
-  revalidatePath("/contas");
+  for (const path of ["/metas", "/painel", "/projecoes", "/contas", "/orcamento", "/lancamentos"]) {
+    revalidatePath(path);
+  }
 }
 
 async function resolveGoalAccountId(

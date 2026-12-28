@@ -1,5 +1,6 @@
 "use server";
 
+import { revalidatePath } from "next/cache";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { requireUserId } from "@/lib/auth";
 import { checkRateLimit } from "@/lib/rate-limit";
@@ -55,6 +56,7 @@ export async function disconnectTelegram(): Promise<TelegramState> {
   const userId = await requireUserId();
   try {
     await disconnect(userId);
+    revalidatePath("/configuracoes");
     return { disconnected: true };
   } catch {
     return { error: translateServer(locale, "Não foi possível desconectar. Tente novamente mais tarde.") };

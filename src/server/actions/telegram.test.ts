@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ auth: vi.fn(), issue: vi.fn(), disconnect: vi.fn(), limit: vi.fn(), loadPrefs: vi.fn(), savePrefs: vi.fn() }));
+const mocks = vi.hoisted(() => ({ auth: vi.fn(), issue: vi.fn(), disconnect: vi.fn(), limit: vi.fn(), loadPrefs: vi.fn(), savePrefs: vi.fn(), revalidatePath: vi.fn() }));
+vi.mock("next/cache", () => ({ revalidatePath: mocks.revalidatePath }));
 vi.mock("@/lib/auth", () => ({ requireUserId: mocks.auth }));
 vi.mock("@/lib/rate-limit", () => ({ checkRateLimit: mocks.limit }));
 vi.mock("@/server/telegram/store", () => ({ issueLink: mocks.issue, disconnect: mocks.disconnect }));
@@ -52,6 +53,7 @@ describe("actions Telegram", () => {
     const call = disconnectTelegram as (...args: unknown[]) => ReturnType<typeof disconnectTelegram>;
     expect(await call("attacker")).toEqual({ disconnected: true });
     expect(mocks.disconnect).toHaveBeenCalledWith("session-owner");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/configuracoes");
   });
   it("carrega e salva preferências somente da sessão", async () => {
     mocks.loadPrefs.mockResolvedValue(DEFAULT_PREFERENCES);

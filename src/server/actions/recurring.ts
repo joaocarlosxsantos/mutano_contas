@@ -18,10 +18,19 @@ import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 export type ActionState = { error?: string; ok?: boolean };
 
 function refresh() {
-  revalidatePath("/recorrentes");
-  revalidatePath("/lancamentos");
-  revalidatePath("/painel");
-  revalidatePath("/orcamento");
+  for (const path of [
+    "/recorrentes",
+    "/lancamentos",
+    "/painel",
+    "/orcamento",
+    "/contas",
+    "/insights",
+    "/metas",
+    "/projecoes",
+    "/contas-a-pagar",
+  ]) {
+    revalidatePath(path);
+  }
 }
 
 function localizedruleSchema(locale: Locale) { return z.object({

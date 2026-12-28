@@ -84,6 +84,7 @@ export async function saveOpenFinanceCredentials(input: unknown) {
     return { error: translateServer(locale, safeError(error)) };
   }
 
+  revalidatePath("/configuracoes");
   revalidatePath("/configuracoes/integracao");
   return { ok: true };
 }
@@ -358,6 +359,7 @@ export async function connectPluggyItem(input: unknown) {
       }
     }
 
+    revalidatePath("/configuracoes");
     revalidatePath("/configuracoes/integracao");
     return { ok: true, connected: true, connectionId: connection.id, initialSync };
   } catch (error) {
@@ -399,6 +401,7 @@ export async function saveOpenFinanceSetup(input: unknown) {
     });
     if (unauthorized) return { error: translateServer(locale, "Item não autorizado para este usuário.") };
   } catch (error) { return { error: translateServer(locale, safeError(error)) }; }
+  revalidatePath("/configuracoes");
   revalidatePath("/configuracoes/integracao");
   return { ok: true };
 }
@@ -462,7 +465,20 @@ export async function linkOpenFinanceAccount(input: { accountId: string; connect
     if (data.mode === "integracao") await tx.update(openFinanceConnections).set({ status: "NOT_SYNCED", lastErrorCode: null })
       .where(and(eq(openFinanceConnections.id, data.connectionId), eq(openFinanceConnections.userId, userId)));
   });
-  revalidatePath("/configuracoes"); revalidatePath("/contas"); revalidatePath("/importar");
+  revalidatePath("/", "layout");
+  for (const path of [
+    "/configuracoes",
+    "/configuracoes/integracao",
+    "/contas",
+    "/importar",
+    "/lancamentos",
+    "/painel",
+    "/metas",
+    "/recorrentes",
+    "/projecoes",
+  ]) {
+    revalidatePath(path);
+  }
   return { ok: true };
 }
 
@@ -481,7 +497,19 @@ export async function deletePluggyTransaction(input: unknown) {
       await tx.insert(openFinanceDeleted).values({ userId, accountId: candidate.accountId, externalId: candidate.externalId }).onConflictDoNothing();
       await tx.delete(transactions).where(and(eq(transactions.id, candidate.id), eq(transactions.userId, userId), eq(transactions.accountId, candidate.accountId), eq(transactions.externalId, candidate.externalId), eq(transactions.origin, "PLUGGY")));
     });
-    revalidatePath("/lancamentos"); revalidatePath("/painel"); revalidatePath("/contas");
+    for (const path of [
+      "/lancamentos",
+      "/painel",
+      "/contas",
+      "/orcamento",
+      "/insights",
+      "/metas",
+      "/projecoes",
+      "/recorrentes",
+      "/contas-a-pagar",
+    ]) {
+      revalidatePath(path);
+    }
     return { ok: true };
   } catch (error) {
     return { error: translateServer(locale, safeError(error)) };
@@ -539,7 +567,23 @@ export async function deleteAllOpenFinanceData(input: unknown) {
       if (plan.tombstoneExternalIds.length) await tx.delete(openFinanceDeleted).where(and(eq(openFinanceDeleted.userId, userId), inArray(openFinanceDeleted.accountId, accountIds), inArray(openFinanceDeleted.externalId, plan.tombstoneExternalIds)));
       return { ok: true, transactions: plan.transactionIds.length, invoices: plan.invoiceIds.length, tombstones: plan.tombstoneExternalIds.length };
     });
-    if ("ok" in result) { revalidatePath("/configuracoes/integracao"); revalidatePath("/lancamentos"); revalidatePath("/contas"); revalidatePath("/painel"); }
+    if ("ok" in result) {
+      for (const path of [
+        "/configuracoes",
+        "/configuracoes/integracao",
+        "/lancamentos",
+        "/contas",
+        "/painel",
+        "/orcamento",
+        "/insights",
+        "/metas",
+        "/projecoes",
+        "/recorrentes",
+        "/contas-a-pagar",
+      ]) {
+        revalidatePath(path);
+      }
+    }
     return result;
   } catch (error) {
     return { error: translateServer(locale, safeError(error)) };
@@ -560,7 +604,10 @@ export async function removeOpenFinanceCredentials(input: unknown) {
       const deleted = await tx.delete(openFinanceCredentials).where(eq(openFinanceCredentials.userId, userId)).returning({ userId: openFinanceCredentials.userId });
       return deleted.length ? { ok: true } : { error: translateServer(locale, "Nenhuma credencial salva.") };
     });
-    if ("ok" in result) revalidatePath("/configuracoes/integracao");
+    if ("ok" in result) {
+      revalidatePath("/configuracoes");
+      revalidatePath("/configuracoes/integracao");
+    }
     return result;
   } catch (error) {
     return { error: translateServer(locale, safeError(error)) };
@@ -602,7 +649,25 @@ export async function removeOpenFinanceConnection(input: unknown) {
       await tx.delete(openFinanceConnections).where(and(eq(openFinanceConnections.id, connection.id), eq(openFinanceConnections.userId, userId)));
       return { ok: true, deletedTransactions, deletedInvoices, importedPreserved: !parsed.data.deleteImported };
     });
-    if ("ok" in result) { revalidatePath("/configuracoes/integracao"); revalidatePath("/lancamentos"); revalidatePath("/contas"); revalidatePath("/painel"); revalidatePath("/importar"); }
+    if ("ok" in result) {
+      revalidatePath("/", "layout");
+      for (const path of [
+        "/configuracoes",
+        "/configuracoes/integracao",
+        "/lancamentos",
+        "/contas",
+        "/painel",
+        "/importar",
+        "/orcamento",
+        "/insights",
+        "/metas",
+        "/projecoes",
+        "/recorrentes",
+        "/contas-a-pagar",
+      ]) {
+        revalidatePath(path);
+      }
+    }
     return result;
   } catch (error) {
     return { error: translateServer(locale, safeError(error)) };
@@ -703,8 +768,9 @@ export async function importPluggyLoans(input: unknown) {
         dueDay: loan.dueDay,
       })),
     );
-    revalidatePath("/dividas");
-    revalidatePath("/painel");
+    for (const path of ["/dividas", "/painel", "/contas", "/orcamento", "/metas", "/projecoes"]) {
+      revalidatePath(path);
+    }
     return { ok: true, imported: parsed.data.length };
   } catch (error) {
     return { error: translateServer(locale, safeError(error)) };

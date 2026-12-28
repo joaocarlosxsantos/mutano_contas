@@ -144,6 +144,12 @@ describe("debt payment actions", () => {
     expect(await updateDebtField({ id: "debt", field: "balance", value: "150,00" })).toEqual({ ok: true });
     expect(updates).toHaveBeenCalledWith(expect.objectContaining({ balanceCents: 15000 }));
     expect(filters[0].params).toEqual(["debt", "owner"]);
+    expect(mocks.refresh).toHaveBeenCalledWith("/dividas");
+    expect(mocks.refresh).toHaveBeenCalledWith("/painel");
+    expect(mocks.refresh).toHaveBeenCalledWith("/contas");
+    expect(mocks.refresh).toHaveBeenCalledWith("/orcamento");
+    expect(mocks.refresh).toHaveBeenCalledWith("/metas");
+    expect(mocks.refresh).toHaveBeenCalledWith("/projecoes");
   });
   it("validates id in deleteDebt and preserves userId ownership check", async () => {
     expect((await deleteDebt("bad id")).error).toBe("Check the fields.");

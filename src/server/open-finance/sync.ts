@@ -117,6 +117,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
       const error = "Nenhuma conta local está vinculada a esta conexão. Vincule uma conta antes de sincronizar.";
       await db.update(openFinanceConnections).set({ status: "ERROR", lastErrorCode: "NO_LINKED_ACCOUNTS" }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId)));
       console.error("Open Finance sync summary", { ...counts(), status: "ERROR" });
+      revalidatePath("/configuracoes");
       revalidatePath("/configuracoes/integracao");
       return { error, status: "ERROR", imported: 0, accounts: summaries };
     }
@@ -404,7 +405,21 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
     const lastSyncedAt = finalStatus === "UPDATED" ? new Date() : connection.lastSyncedAt;
     await db.update(openFinanceConnections).set({ status: finalStatus, ...(finalStatus === "UPDATED" ? { lastSyncedAt } : {}), lastErrorCode: accountErrors ? "SYNC_ACCOUNT_ERRORS" : null }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.lastAttemptAt, new Date(now))));
     console.info("Open Finance sync summary", { ...counts(), categorization: categorizationCounts });
-    revalidatePath("/configuracoes/integracao"); revalidatePath("/contas"); revalidatePath("/painel"); revalidatePath("/lancamentos");
+    for (const path of [
+      "/configuracoes",
+      "/configuracoes/integracao",
+      "/contas",
+      "/painel",
+      "/lancamentos",
+      "/orcamento",
+      "/insights",
+      "/metas",
+      "/projecoes",
+      "/recorrentes",
+      "/contas-a-pagar",
+    ]) {
+      revalidatePath(path);
+    }
     const inserted = summaries.reduce((total, row) => total + row.inserted, 0);
     if (mode !== "webhook" && !accountErrors && inserted > 0) {
       try {
@@ -426,6 +441,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
     for (const summary of summaries) if (summary.status === "PENDING") { summary.status = "ERROR"; summary.error = message; }
     await db.update(openFinanceConnections).set({ status: upstreamStatus && upstreamStatus !== "UPDATED" ? upstreamStatus : "ERROR", lastErrorCode: detail }).where(and(eq(openFinanceConnections.id, connectionId), eq(openFinanceConnections.userId, userId), eq(openFinanceConnections.lastAttemptAt, new Date(now))));
     console.error("Open Finance sync failed", { ...failure, mode, ...counts() });
+    revalidatePath("/configuracoes");
     revalidatePath("/configuracoes/integracao");
     return { error: message, status: "ERROR", imported: 0, accounts: summaries };
   }
