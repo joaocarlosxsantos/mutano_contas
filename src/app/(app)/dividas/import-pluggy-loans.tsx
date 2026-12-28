@@ -43,6 +43,9 @@ export function ImportPluggyLoans() {
         if (!row.alreadyExists) nextSelected[row.externalLoanId] = true;
       }
       setSelected(nextSelected);
+    } catch {
+      setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+      setLoans([]);
     } finally {
       setLoading(false);
     }
@@ -73,6 +76,8 @@ export function ImportPluggyLoans() {
       setFeedback(translatePlanning(locale, "{0} empréstimo(s) importado(s) com sucesso.", chosen.length));
       setOpen(false);
       router.refresh();
+    } catch {
+      setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
     } finally {
       setImporting(false);
     }

@@ -75,9 +75,14 @@ function Row({ debt }: { debt: Debt }) {
             });
             if (!ok) return;
             start(async () => {
-              const result = await deleteDebt(debt.id);
-              if (result.error) {
-                setError(result.error);
+              setError(null);
+              try {
+                const result = await deleteDebt(debt.id);
+                if (result.error) {
+                  setError(result.error);
+                }
+              } catch {
+                setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
               }
             });
           }}
@@ -107,18 +112,21 @@ function Row({ debt }: { debt: Debt }) {
           value={formatCentsPlain(debt.balanceCents, locale)}
           prefix="R$"
           onSave={(value) => updateDebtField({ id: debt.id, field: "balance", value })}
+          onError={setError}
         />
         <EditableField
           label={translatePlanning(locale, "Juros ao mês")}
           value={(debt.monthlyRateBps / 100).toFixed(2).replace(".", locale === "en" ? "." : ",")}
           suffix="%"
           onSave={(value) => updateDebtField({ id: debt.id, field: "rate", value })}
+          onError={setError}
         />
         <EditableField
           label={translatePlanning(locale, "Parcela mínima")}
           value={formatCentsPlain(debt.minimumPaymentCents, locale)}
           prefix="R$"
           onSave={(value) => updateDebtField({ id: debt.id, field: "minimum", value })}
+          onError={setError}
         />
       </div>
 
@@ -146,13 +154,16 @@ function EditableField({
   prefix,
   suffix,
   onSave,
+  onError,
 }: {
   label: string;
   value: string;
   prefix?: string;
   suffix?: string;
-  onSave: (value: string) => Promise<unknown>;
+  onSave: (value: string) => Promise<{ error?: string; ok?: boolean }>;
+  onError: (message: string | null) => void;
 }) {
+  const locale = useLocale();
   const [current, setCurrent] = useState(value);
   const [synced, setSynced] = useState(value);
   const [pending, start] = useTransition();
@@ -176,7 +187,19 @@ function EditableField({
           onChange={(e) => setCurrent(e.target.value)}
           onBlur={() => {
             if (current.trim() === value.trim()) return;
-            start(async () => void (await onSave(current)));
+            onError(null);
+            start(async () => {
+              try {
+                const res = await onSave(current);
+                if (res?.error) {
+                  setCurrent(value);
+                  onError(res.error);
+                }
+              } catch {
+                setCurrent(value);
+                onError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+              }
+            });
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter") e.currentTarget.blur();

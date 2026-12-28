@@ -18,6 +18,7 @@ export function BillGroupingsManager({ groupings }: { groupings: PlainGrouping[]
   const locale = useLocale();
   const [state, formAction] = useActionState(createBillGrouping, initial);
   const [open, setOpen] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [, start] = useTransition();
   const formRef = useRef<HTMLFormElement>(null);
   const confirm = useConfirm();
@@ -38,11 +39,20 @@ export function BillGroupingsManager({ groupings }: { groupings: PlainGrouping[]
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => void (await archiveBillGrouping(id)));
+    setActionError(null);
+    start(async () => {
+      try {
+        const res = await archiveBillGrouping(id);
+        if (res.error) setActionError(res.error);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+      }
+    });
   }
 
   return (
     <div className="space-y-3">
+      {actionError ? <p role="alert" className="text-xs text-[var(--text-out)]">{actionError}</p> : null}
       <ul className="divide-y divide-[var(--border)] rounded-[var(--radius-card)] border border-[var(--border)]">
         {groupings.map((g) => (
           <li key={g.id} className="flex items-center gap-3 px-3 py-2">

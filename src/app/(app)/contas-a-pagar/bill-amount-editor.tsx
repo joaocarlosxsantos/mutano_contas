@@ -35,12 +35,29 @@ export function BillAmountEditor({
 }) {
   const locale = useLocale();
   const [state, formAction] = useActionState(updateBillAmount, initial);
-  const [total, setTotal] = useState(totalCents ? formatCentsPlain(totalCents, locale) : "");
-  const [dueDayVal, setDueDayVal] = useState(dueDay != null ? String(dueDay) : "");
+  const serverTotal = totalCents ? formatCentsPlain(totalCents, locale) : "";
+  const serverDueDay = dueDay != null ? String(dueDay) : "";
+  const serverAmountsKey = participants.map((p) => `${p.id}:${p.amountCents}`).join("|");
+  const syncKey = `${billId}|${serverTotal}|${serverDueDay}|${serverAmountsKey}`;
+
+  const [syncedKey, setSyncedKey] = useState(syncKey);
+  const [total, setTotal] = useState(serverTotal);
+  const [dueDayVal, setDueDayVal] = useState(serverDueDay);
   const [mode, setMode] = useState<"EQUAL" | "MANUAL">("EQUAL");
   const [amounts, setAmounts] = useState<Record<string, string>>(() =>
     Object.fromEntries(participants.map((p) => [p.id, p.amountCents ? formatCentsPlain(p.amountCents, locale) : ""])),
   );
+
+  if (syncKey !== syncedKey) {
+    setSyncedKey(syncKey);
+    setTotal(serverTotal);
+    setDueDayVal(serverDueDay);
+    setAmounts(
+      Object.fromEntries(
+        participants.map((p) => [p.id, p.amountCents ? formatCentsPlain(p.amountCents, locale) : ""]),
+      ),
+    );
+  }
 
   useEffect(() => {
     if (state.ok) onDone();

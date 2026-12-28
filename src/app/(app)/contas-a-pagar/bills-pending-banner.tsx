@@ -52,8 +52,12 @@ export function BillsPendingBanner({
           disabled={busy}
           onClick={() =>
             start(async () => {
-              const { created, error } = await generateBillsForMonth(monthRefToParam(monthRef));
-              setMessage(error ?? translatePlanning(locale, "{0} conta(s) criada(s) — falta preencher o valor.", created));
+              try {
+                const { created, error } = await generateBillsForMonth(monthRefToParam(monthRef));
+                setMessage(error ?? translatePlanning(locale, "{0} conta(s) criada(s) — falta preencher o valor.", created));
+              } catch {
+                setMessage(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+              }
             })
           }
         >

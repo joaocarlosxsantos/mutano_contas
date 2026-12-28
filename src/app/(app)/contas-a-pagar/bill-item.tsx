@@ -68,6 +68,7 @@ export function BillItem({
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
+  const [actionError, setActionError] = useState<string | null>(null);
   const confirm = useConfirm();
 
   const currentGrouping = groupings.find((g) => g.id === bill.groupingId);
@@ -81,14 +82,24 @@ export function BillItem({
     month: bill.month,
   });
 
-  function togglePaid() {
+  function runBillAction(action: () => Promise<{ error?: string } | void>) {
+    setActionError(null);
     start(async () => {
-      if (isIndividualParticipant && participantId) {
-        await toggleParticipantPaid(participantId, !isPaid);
-      } else {
-        await toggleBillPaid(bill.id, !bill.paid);
+      try {
+        const res = await action();
+        if (res?.error) setActionError(res.error);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
       }
     });
+  }
+
+  function togglePaid() {
+    runBillAction(() =>
+      isIndividualParticipant && participantId
+        ? toggleParticipantPaid(participantId, !isPaid)
+        : toggleBillPaid(bill.id, !bill.paid),
+    );
   }
 
   /**
@@ -139,7 +150,7 @@ export function BillItem({
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => void (await deleteBill(bill.id)));
+    runBillAction(() => deleteBill(bill.id));
   }
 
   return (
@@ -250,6 +261,12 @@ export function BillItem({
         </button>
       </div>
 
+      {actionError ? (
+        <p role="alert" className="px-4 pb-2 text-xs text-[var(--text-out)]">
+          {actionError}
+        </p>
+      ) : null}
+
       {open ? (
         <div className="space-y-4 border-t px-4 pt-3 pb-4">
           {groupings.length ? (
@@ -265,9 +282,7 @@ export function BillItem({
                 <Select
                   aria-label={translatePlanning(locale, "Agrupamento")}
                   value={bill.groupingId ?? ""}
-                  onChange={(e) =>
-                    start(async () => void (await updateBillGrouping(bill.id, e.target.value || null)))
-                  }
+                  onChange={(e) => runBillAction(() => updateBillGrouping(bill.id, e.target.value || null))}
                   className="min-h-12 min-w-0 max-w-full text-base! pl-7"
                 >
                   <option value="">{translatePlanning(locale, "Sem agrupamento")}</option>
@@ -346,7 +361,7 @@ export function BillItem({
                     <button
                       type="button"
                       aria-label={translatePlanning(locale, "Remover {0}", p.name)}
-                      onClick={() => start(async () => void (await removeBillParticipant(p.id)))}
+                      onClick={() => runBillAction(() => removeBillParticipant(p.id))}
                       className="inline-flex items-center justify-center min-h-11 min-w-11 muted shrink-0 cursor-pointer rounded-lg p-1.5 hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
                     >
                       <Trash2 className="size-3.5" />
@@ -380,9 +395,11 @@ function AddParticipantForm({ billId }: { billId: string }) {
   const locale = useLocale();
   const [name, setName] = useState("");
   const [phone, setPhone] = useState("");
+  const [error, setError] = useState<string | null>(null);
   const [pending, start] = useTransition();
 
   return (
+    <div className="space-y-1.5">
     <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
       <Input
         placeholder={translatePlanning(locale, "Nome")}
@@ -404,18 +421,27 @@ function AddParticipantForm({ billId }: { billId: string }) {
         variant="outline"
         aria-label={translatePlanning(locale, "Adicionar pessoa")}
         disabled={pending || !name.trim()}
-        onClick={() =>
+        onClick={() => {
+          setError(null);
           start(async () => {
-            const res = await addBillParticipant(billId, name, phone);
-            if (!res.error) {
+            try {
+              const res = await addBillParticipant(billId, name, phone);
+              if (res.error) {
+                setError(res.error);
+                return;
+              }
               setName("");
               setPhone("");
+            } catch {
+              setError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
             }
-          })
-        }
+          });
+        }}
       >
         <UserPlus className="size-3.5" />
       </Button>
+    </div>
+    {error ? <p role="alert" className="text-xs text-[var(--text-out)]">{error}</p> : null}
     </div>
   );
 }

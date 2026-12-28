@@ -2,7 +2,7 @@
 
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { useLocale } from "@/lib/i18n/context";
-import { useTransition } from "react";
+import { useState, useTransition } from "react";
 import { Pause, Play, Trash2, Users } from "lucide-react";
 import { deleteBillRule, toggleBillRule } from "@/server/actions/bills";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -26,10 +26,23 @@ export type PlainBillRule = {
 export function BillRulesManager({ rules, monthRef }: { rules: PlainBillRule[]; monthRef: MonthRef }) {
   const locale = useLocale();
   const [pending, start] = useTransition();
+  const [actionError, setActionError] = useState<string | null>(null);
   const confirm = useConfirm();
 
   if (!rules.length) {
     return <p className="muted text-[0.8125rem]">{translatePlanning(locale, "Nenhuma conta recorrente ainda.")}</p>;
+  }
+
+  function runRuleAction(action: () => Promise<{ error?: string }>) {
+    setActionError(null);
+    start(async () => {
+      try {
+        const res = await action();
+        if (res.error) setActionError(res.error);
+      } catch {
+        setActionError(translatePlanning(locale, "Não foi possível concluir. Tente novamente."));
+      }
+    });
   }
 
   async function remove(id: string, name: string) {
@@ -40,10 +53,12 @@ export function BillRulesManager({ rules, monthRef }: { rules: PlainBillRule[]; 
       tone: "danger",
     });
     if (!ok) return;
-    start(async () => void (await deleteBillRule(id)));
+    runRuleAction(() => deleteBillRule(id));
   }
 
   return (
+    <div className="space-y-2">
+    {actionError ? <p role="alert" className="text-xs text-[var(--text-out)]">{actionError}</p> : null}
     <ul className={`divide-y divide-[var(--border)] rounded-[var(--radius-card)] border border-[var(--border)] ${pending ? "opacity-60" : ""}`}>
       {rules.map((r) => (
         <li key={r.id} className="px-3 py-2.5">
@@ -68,7 +83,7 @@ export function BillRulesManager({ rules, monthRef }: { rules: PlainBillRule[]; 
             <button
               type="button"
               title={r.active ? translatePlanning(locale, "Pausar") : translatePlanning(locale, "Retomar")}
-              onClick={() => start(async () => void (await toggleBillRule(r.id, !r.active)))}
+              onClick={() => runRuleAction(() => toggleBillRule(r.id, !r.active))}
               className="min-h-11 min-w-11 muted cursor-pointer rounded-lg p-1.5 hover:bg-[var(--surface-2)]"
             >
               {r.active ? <Pause className="size-3.5" /> : <Play className="size-3.5" />}
@@ -85,5 +100,6 @@ export function BillRulesManager({ rules, monthRef }: { rules: PlainBillRule[]; 
         </li>
       ))}
     </ul>
+    </div>
   );
 }
