@@ -100,6 +100,21 @@ export function attachCommandPaletteListeners(params: {
   const { win, doc, isOpen, open, close } = params;
 
   function onKeyDown(event: KeyboardEvent) {
+    if (
+      event.repeat &&
+      isCommandPaletteShortcut({
+        key: event.key,
+        ctrlKey: event.ctrlKey,
+        metaKey: event.metaKey,
+        altKey: event.altKey,
+        shiftKey: event.shiftKey,
+        repeat: false,
+      })
+    ) {
+      event.preventDefault();
+      return;
+    }
+
     if (!isCommandPaletteShortcut(event)) return;
 
     if (isOpen()) {
@@ -109,7 +124,10 @@ export function attachCommandPaletteListeners(params: {
       return;
     }
 
-    if (hasOpenModalDialog(doc)) return;
+    if (hasOpenModalDialog(doc)) {
+      event.preventDefault();
+      return;
+    }
 
     event.preventDefault();
     event.stopPropagation();
@@ -152,20 +170,24 @@ export function handleCommandPaletteInputKeyDown(params: {
     onExecuteActive,
   } = params;
 
+  const isComposing = Boolean(
+    event.isComposing || event.nativeEvent?.isComposing,
+  );
+
   if (
     event.key === "ArrowDown" ||
     event.key === "ArrowUp" ||
     event.key === "Home" ||
     event.key === "End"
   ) {
-    if (itemCount === 0) return;
+    if (itemCount === 0 || isComposing) return;
     event.preventDefault();
     onSelectIndex(getNextCommandIndex(activeIndex, itemCount, event.key));
     return;
   }
 
   if (event.key === "Enter" && hasActiveItem) {
-    if (event.repeat || event.isComposing || event.nativeEvent?.isComposing) {
+    if (event.repeat || isComposing) {
       return;
     }
     event.preventDefault();

@@ -313,11 +313,12 @@ describe("command-palette", () => {
       expect(openEvent.preventDefault).toHaveBeenCalledTimes(1);
       expect(openEvent.stopPropagation).toHaveBeenCalledTimes(1);
 
-      // Ignora keydown repetido enquanto aberta
+      // Ignora keydown repetido enquanto aberta, mas impede ação nativa do navegador
       const repeatEvent = createKeyEvent({ repeat: true });
       win.dispatch("keydown", repeatEvent);
       expect(close).not.toHaveBeenCalled();
       expect(paletteOpen).toBe(true);
+      expect(repeatEvent.preventDefault).toHaveBeenCalledTimes(1);
 
       // Fecha a própria paleta com Cmd+K mesmo com dialog[open] dela no DOM
       const closeEvent = createKeyEvent({ ctrlKey: false, metaKey: true });
@@ -348,7 +349,16 @@ describe("command-palette", () => {
       const shortcutEvent = createKeyEvent();
       win.dispatch("keydown", shortcutEvent);
       expect(open).not.toHaveBeenCalled();
-      expect(shortcutEvent.preventDefault).not.toHaveBeenCalled();
+      expect(shortcutEvent.preventDefault).toHaveBeenCalledTimes(1);
+
+      const repeatOverDialogEvent = createKeyEvent({
+        ctrlKey: false,
+        metaKey: true,
+        repeat: true,
+      });
+      win.dispatch("keydown", repeatOverDialogEvent);
+      expect(open).not.toHaveBeenCalled();
+      expect(repeatOverDialogEvent.preventDefault).toHaveBeenCalledTimes(1);
 
       win.dispatch(OPEN_COMMAND_PALETTE_EVENT, {});
       expect(open).not.toHaveBeenCalled();
@@ -444,6 +454,63 @@ describe("command-palette", () => {
 
       expect(onExecuteActive).toHaveBeenCalledTimes(1);
       expect(normalEvent.preventDefault).toHaveBeenCalledTimes(1);
+    });
+
+    it("ignora ArrowDown, ArrowUp, Home e End quando isComposing é verdadeiro", () => {
+      for (const key of ["ArrowDown", "ArrowUp", "Home", "End"]) {
+        const onSelectIndex = vi.fn();
+        const onExecuteActive = vi.fn();
+
+        const composingNativeEvent = {
+          key,
+          nativeEvent: { isComposing: true },
+          preventDefault: vi.fn(),
+        };
+        handleCommandPaletteInputKeyDown({
+          event: composingNativeEvent,
+          itemCount: 3,
+          activeIndex: 0,
+          hasActiveItem: true,
+          onSelectIndex,
+          onExecuteActive,
+        });
+        expect(onSelectIndex).not.toHaveBeenCalled();
+        expect(onExecuteActive).not.toHaveBeenCalled();
+        expect(composingNativeEvent.preventDefault).not.toHaveBeenCalled();
+
+        const composingEvent = {
+          key,
+          isComposing: true,
+          preventDefault: vi.fn(),
+        };
+        handleCommandPaletteInputKeyDown({
+          event: composingEvent,
+          itemCount: 3,
+          activeIndex: 0,
+          hasActiveItem: true,
+          onSelectIndex,
+          onExecuteActive,
+        });
+        expect(onSelectIndex).not.toHaveBeenCalled();
+        expect(composingEvent.preventDefault).not.toHaveBeenCalled();
+
+        const normalEvent = {
+          key,
+          isComposing: false,
+          nativeEvent: { isComposing: false },
+          preventDefault: vi.fn(),
+        };
+        handleCommandPaletteInputKeyDown({
+          event: normalEvent,
+          itemCount: 3,
+          activeIndex: 0,
+          hasActiveItem: true,
+          onSelectIndex,
+          onExecuteActive,
+        });
+        expect(onSelectIndex).toHaveBeenCalledTimes(1);
+        expect(normalEvent.preventDefault).toHaveBeenCalledTimes(1);
+      }
     });
   });
 
