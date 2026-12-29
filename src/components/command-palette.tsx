@@ -35,6 +35,17 @@ import { Input } from "@/components/ui/field";
 
 export const OPEN_COMMAND_PALETTE_EVENT = "fin-open-command-palette";
 export const OPEN_QUICK_ENTRY_EVENT = "fin-open-quick-entry";
+export const OPEN_MODAL_DIALOG_SELECTOR =
+  'dialog[open], [role="dialog"][aria-modal="true"]:not(dialog), [role="alertdialog"][aria-modal="true"]:not(dialog)';
+
+export function hasOpenModalDialog(
+  doc: Pick<Document, "querySelector"> | null = typeof document !== "undefined"
+    ? document
+    : null,
+): boolean {
+  if (!doc) return false;
+  return doc.querySelector(OPEN_MODAL_DIALOG_SELECTOR) !== null;
+}
 
 export type CommandPaletteItem =
   | {
@@ -71,10 +82,95 @@ export function isCommandPaletteShortcut(event: {
   metaKey: boolean;
   altKey: boolean;
   shiftKey?: boolean;
+  repeat?: boolean;
 }): boolean {
+  if (event.repeat) return false;
   if (event.altKey || event.shiftKey) return false;
   if (event.ctrlKey === event.metaKey) return false;
   return event.key.toLowerCase() === "k";
+}
+
+export function attachCommandPaletteListeners(params: {
+  win: Pick<Window, "addEventListener" | "removeEventListener">;
+  doc: Pick<Document, "querySelector"> | null;
+  isOpen: () => boolean;
+  open: () => void;
+  close: () => void;
+}): () => void {
+  const { win, doc, isOpen, open, close } = params;
+
+  function onKeyDown(event: KeyboardEvent) {
+    if (!isCommandPaletteShortcut(event)) return;
+
+    if (isOpen()) {
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+      return;
+    }
+
+    if (hasOpenModalDialog(doc)) return;
+
+    event.preventDefault();
+    event.stopPropagation();
+    open();
+  }
+
+  function onOpenEvent() {
+    if (isOpen() || hasOpenModalDialog(doc)) return;
+    open();
+  }
+
+  win.addEventListener("keydown", onKeyDown as EventListener, true);
+  win.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenEvent);
+  return () => {
+    win.removeEventListener("keydown", onKeyDown as EventListener, true);
+    win.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenEvent);
+  };
+}
+
+export function handleCommandPaletteInputKeyDown(params: {
+  event: {
+    key: string;
+    repeat?: boolean;
+    isComposing?: boolean;
+    nativeEvent?: { isComposing?: boolean };
+    preventDefault: () => void;
+  };
+  itemCount: number;
+  activeIndex: number;
+  hasActiveItem: boolean;
+  onSelectIndex: (nextIndex: number) => void;
+  onExecuteActive: () => void;
+}): void {
+  const {
+    event,
+    itemCount,
+    activeIndex,
+    hasActiveItem,
+    onSelectIndex,
+    onExecuteActive,
+  } = params;
+
+  if (
+    event.key === "ArrowDown" ||
+    event.key === "ArrowUp" ||
+    event.key === "Home" ||
+    event.key === "End"
+  ) {
+    if (itemCount === 0) return;
+    event.preventDefault();
+    onSelectIndex(getNextCommandIndex(activeIndex, itemCount, event.key));
+    return;
+  }
+
+  if (event.key === "Enter" && hasActiveItem) {
+    if (event.repeat || event.isComposing || event.nativeEvent?.isComposing) {
+      return;
+    }
+    event.preventDefault();
+    onExecuteActive();
+  }
 }
 
 export function getNextCommandIndex(
@@ -256,8 +352,10 @@ export function CommandPaletteTrigger({
 
 export function CommandPaletteDialogBody({
   onRegisterClose,
+  initialQuery = "",
 }: {
   onRegisterClose?: (close: SheetCloseFn | null) => void;
+  initialQuery?: string;
 }) {
   const locale = useLocale();
   const t = getComponentsTranslator(locale);
@@ -269,7 +367,7 @@ export function CommandPaletteDialogBody({
 
   const listboxId = useId();
   const optionIdPrefix = useId();
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [activeIndex, setActiveIndex] = useState(0);
   const optionRefs = useRef<Array<HTMLButtonElement | null>>([]);
 
@@ -354,25 +452,21 @@ export function CommandPaletteDialogBody({
     [closeSheet, router, toggleValues],
   );
 
-  function onInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
-    if (
-      event.key === "ArrowDown" ||
-      event.key === "ArrowUp" ||
-      event.key === "Home" ||
-      event.key === "End"
-    ) {
-      if (filteredItems.length === 0) return;
-      event.preventDefault();
-      setActiveIndex(
-        getNextCommandIndex(safeActiveIndex, filteredItems.length, event.key),
-      );
-      return;
-    }
+  const hasResults = filteredItems.length > 0;
 
-    if (event.key === "Enter" && activeItem) {
-      event.preventDefault();
-      executeItem(activeItem);
-    }
+  function onInputKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    handleCommandPaletteInputKeyDown({
+      event,
+      itemCount: filteredItems.length,
+      activeIndex: safeActiveIndex,
+      hasActiveItem: Boolean(activeItem),
+      onSelectIndex: setActiveIndex,
+      onExecuteActive: () => {
+        if (activeItem) {
+          executeItem(activeItem);
+        }
+      },
+    });
   }
 
   return (
@@ -387,8 +481,8 @@ export function CommandPaletteDialogBody({
           data-autofocus
           role="combobox"
           aria-autocomplete="list"
-          aria-expanded="true"
-          aria-controls={listboxId}
+          aria-expanded={hasResults}
+          aria-controls={hasResults ? listboxId : undefined}
           aria-activedescendant={
             activeItem ? `${optionIdPrefix}-${activeItem.id}` : undefined
           }
@@ -536,32 +630,19 @@ export function CommandPalette() {
   }, []);
 
   useEffect(() => {
-    function onKeyDown(event: KeyboardEvent) {
-      if (!isCommandPaletteShortcut(event)) return;
-      event.preventDefault();
-      event.stopPropagation();
-
-      if (openRef.current) {
+    return attachCommandPaletteListeners({
+      win: window,
+      doc: document,
+      isOpen: () => openRef.current,
+      open: () => setOpen(true),
+      close: () => {
         if (closeSheetRef.current) {
           closeSheetRef.current();
         } else {
           setOpen(false);
         }
-      } else {
-        setOpen(true);
-      }
-    }
-
-    function onOpenEvent() {
-      setOpen(true);
-    }
-
-    window.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenEvent);
-    return () => {
-      window.removeEventListener("keydown", onKeyDown, true);
-      window.removeEventListener(OPEN_COMMAND_PALETTE_EVENT, onOpenEvent);
-    };
+      },
+    });
   }, []);
 
   if (!open) return null;
