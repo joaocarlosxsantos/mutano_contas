@@ -48,6 +48,7 @@ export function BillItem({
   participantShareCents,
   participantId,
   participantPaid,
+  onTogglePaid,
 }: {
   bill: PlainBillRow;
   /** Rótulo do mês pronto (ex. "setembro de 2026"), pra mensagem do WhatsApp. */
@@ -64,6 +65,8 @@ export function BillItem({
   participantId?: string;
   /** Status pago do participante para toggle individual */
   participantPaid?: boolean;
+  /** Callback opcional para atualizar vistas otimistas (ex.: calendário) ao marcar como paga. */
+  onTogglePaid?: (bill: PlainBillRow, nextPaid: boolean) => Promise<{ error?: string } | void>;
 }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
@@ -95,11 +98,15 @@ export function BillItem({
   }
 
   function togglePaid() {
-    runBillAction(() =>
-      isIndividualParticipant && participantId
-        ? toggleParticipantPaid(participantId, !isPaid)
-        : toggleBillPaid(bill.id, !bill.paid),
-    );
+    runBillAction(() => {
+      if (isIndividualParticipant && participantId) {
+        return toggleParticipantPaid(participantId, !isPaid);
+      }
+      if (onTogglePaid) {
+        return onTogglePaid(bill, !bill.paid);
+      }
+      return toggleBillPaid(bill.id, !bill.paid);
+    });
   }
 
   /**

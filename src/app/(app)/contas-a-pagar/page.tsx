@@ -14,6 +14,7 @@ import { MonthSwitcher } from "@/components/month-switcher";
 import { Card } from "@/components/ui/card";
 import { EmptyState } from "@/components/ui/empty";
 import { BillsPendingBanner } from "./bills-pending-banner";
+import { BillCalendar } from "./bill-calendar";
 import { BillList } from "./bill-list";
 import { NewBillForm } from "./new-bill-form";
 import { BillRulesManager } from "./bill-rules-manager";
@@ -34,7 +35,12 @@ export default async function BillsPage({
   const ref = monthRefFromParam(sp.m);
   const currentRef = currentMonthRef();
   const isCurrentMonth = ref.year === currentRef.year && ref.month === currentRef.month;
-  const activeTab: BillsTabType = sp.aba === "compartilhadas" ? "compartilhadas" : "contas";
+  const activeTab: BillsTabType =
+    sp.aba === "compartilhadas"
+      ? "compartilhadas"
+      : sp.aba === "calendario"
+        ? "calendario"
+        : "contas";
 
   const [groupings, rulesStatus, bills, cashFlowTimeline] = await Promise.all([
     getBillGroupings(userId),
@@ -60,7 +66,7 @@ export default async function BillsPage({
       <BillsPendingBanner monthRef={ref} monthName={monthLabel(ref, locale)} pending={rulesStatus.pending} />
 
       <div className="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="space-y-4">
+        <div className="min-w-0 space-y-4">
           <BillsTabs
             activeTab={activeTab}
             monthParam={sp.m}
@@ -70,11 +76,20 @@ export default async function BillsPage({
 
           <div
             role="tabpanel"
-            id={activeTab === "contas" ? "tabpanel-contas" : "tabpanel-compartilhadas"}
-            aria-labelledby={activeTab === "contas" ? "tab-contas" : "tab-compartilhadas"}
+            id={`tabpanel-${activeTab}`}
+            aria-labelledby={`tab-${activeTab}`}
           >
             <Card className="min-w-0 p-0">
-              {bills.length ? (
+              {activeTab === "calendario" ? (
+                <BillCalendar
+                  key={`${ref.year}-${ref.month}`}
+                  bills={bills}
+                  year={ref.year}
+                  month={ref.month}
+                  monthLabel={monthLabel(ref, locale)}
+                  groupings={groupings}
+                />
+              ) : bills.length ? (
                 <BillList
                   bills={bills}
                   monthLabel={monthLabel(ref, locale)}
