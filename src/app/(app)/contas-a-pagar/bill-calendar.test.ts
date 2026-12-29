@@ -230,8 +230,9 @@ describe("BillCalendar — status, atualização ao pagar e privacidade", () => 
     expect(hiddenHtml).toContain("••••");
     expect(hiddenHtml).toContain("Valor oculto");
     expect(hiddenHtml).toContain('data-masked="true"');
-    // O total do dia no cabeçalho do painel e nas células não deve vazar o valor formatado do dia
+    // O total do dia no cabeçalho do painel, nas células e nos itens do BillItem não deve vazar o valor formatado
     expect(hiddenHtml).not.toContain("2,5k");
+    expect(hiddenHtml).not.toContain("2.500,00");
   });
 
   it("traduz rótulos do calendário e abas em inglês quando locale é en", () => {

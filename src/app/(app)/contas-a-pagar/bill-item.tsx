@@ -9,6 +9,8 @@ import { ESTIMATED_BILL_NOTE, getBillStatus } from "@/lib/bills";
 import { Input, Select } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
+import { SensitiveMoney } from "@/components/ui/money";
+import { useHideValues } from "@/components/privacy-values";
 import { formatCents } from "@/lib/money";
 import { buildBillShareMessage, buildWhatsAppLink } from "@/lib/whatsapp";
 import { BillAmountEditor } from "./bill-amount-editor";
@@ -69,6 +71,7 @@ export function BillItem({
   onTogglePaid?: (bill: PlainBillRow, nextPaid: boolean) => Promise<{ error?: string } | void>;
 }) {
   const locale = useLocale();
+  const { hidden } = useHideValues();
   const [open, setOpen] = useState(false);
   const [pending, start] = useTransition();
   const [actionError, setActionError] = useState<string | null>(null);
@@ -233,19 +236,23 @@ export function BillItem({
         <div className="flex shrink-0 flex-col items-end">
           {participantShareCents !== undefined ? (
             <>
-              <span className="tnum font-mono text-[0.875rem] font-semibold text-[var(--text)]">
-                {formatCents(participantShareCents, locale)}
-              </span>
+              <SensitiveMoney
+                cents={participantShareCents}
+                locale={locale}
+                className="tnum font-mono text-[0.875rem] font-semibold text-[var(--text)]"
+              />
               {participantShareCents !== bill.totalCents ? (
                 <span className="tnum font-mono text-xs text-[var(--text-muted)]">
-                  {translatePlanning(locale, "total")} {formatCents(bill.totalCents, locale)}
+                  {translatePlanning(locale, "total")} <SensitiveMoney cents={bill.totalCents} locale={locale} />
                 </span>
               ) : null}
             </>
           ) : (
-            <span className="tnum font-mono text-[0.875rem] font-semibold text-[var(--text)]">
-              {formatCents(bill.totalCents, locale)}
-            </span>
+            <SensitiveMoney
+              cents={bill.totalCents}
+              locale={locale}
+              className="tnum font-mono text-[0.875rem] font-semibold text-[var(--text)]"
+            />
           )}
         </div>
 
@@ -310,9 +317,18 @@ export function BillItem({
                 const sum = bill.participants.reduce((acc, p) => acc + p.amountCents, 0);
                 const diff = bill.totalCents - sum;
                 if (diff !== 0) {
+                  const diffLabel = hidden
+                    ? translatePlanning(locale, "Valor oculto")
+                    : formatCents(Math.abs(diff), locale);
                   return (
-                    <p className={`mb-2 text-xs font-medium ${diff > 0 ? "text-[var(--text-warn)]" : "text-[var(--text-out)]"}`}>
-                      {diff > 0 ? translatePlanning(locale, "Falta dividir {0}", formatCents(diff, locale)) : translatePlanning(locale, "Passou {0} do total", formatCents(-diff, locale))}
+                    <p
+                      data-sensitive-value="true"
+                      data-masked={hidden ? "true" : undefined}
+                      className={`mb-2 text-xs font-medium ${diff > 0 ? "text-[var(--text-warn)]" : "text-[var(--text-out)]"}`}
+                    >
+                      {diff > 0
+                        ? translatePlanning(locale, "Falta dividir {0}", diffLabel)
+                        : translatePlanning(locale, "Passou {0} do total", diffLabel)}
                     </p>
                   );
                 }
@@ -339,7 +355,11 @@ export function BillItem({
                         </p>
                       ) : null}
                     </div>
-                    <span className="tnum font-mono shrink-0 font-medium">{formatCents(p.amountCents, locale)}</span>
+                    <SensitiveMoney
+                      cents={p.amountCents}
+                      locale={locale}
+                      className="tnum font-mono shrink-0 font-medium"
+                    />
                     {(() => {
                       const link = shareLinkFor(p);
                       return link ? (

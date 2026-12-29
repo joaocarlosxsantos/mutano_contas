@@ -5,6 +5,8 @@ import { useLocale } from "@/lib/i18n/context";
 import { useState } from "react";
 import { Check, ChevronDown, ChevronUp, MessageCircle, User, Users, Wallet } from "lucide-react";
 import { BillItem, type PlainBillParticipant, type PlainBillRow, type PlainGroupingOption } from "./bill-item";
+import { SensitiveMoney } from "@/components/ui/money";
+import { useHideValues } from "@/components/privacy-values";
 import { formatCents } from "@/lib/money";
 import { buildBillShareMessage, buildWhatsAppLink, type BillShareEntry } from "@/lib/whatsapp";
 import { sortBills, sortParticipantShares } from "@/lib/bills";
@@ -50,6 +52,7 @@ export function BillList({
   activeTab?: BillsTabType;
 }) {
   const locale = useLocale();
+  const { hidden } = useHideValues();
   const [collapsedGroups, setCollapsedGroups] = useState<Record<string, boolean>>({});
   const [collapsedPeople, setCollapsedPeople] = useState<Record<string, boolean>>({});
 
@@ -123,9 +126,11 @@ export function BillList({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="tnum font-mono text-xs font-semibold text-[var(--text)]">
-                    {formatCents(groupTotalCents, locale)}
-                  </span>
+                  <SensitiveMoney
+                    cents={groupTotalCents}
+                    locale={locale}
+                    className="tnum font-mono text-xs font-semibold text-[var(--text)]"
+                  />
                   {isGroupCollapsed ? (
                     <ChevronDown className="size-4 text-[var(--text-muted)]" />
                   ) : (
@@ -204,14 +209,14 @@ export function BillList({
           <p className="text-xs font-semibold tracking-normal text-[var(--text-muted)]">
             {translatePlanning(locale, "A Receber (Pendente)")} </p>
           <p className="tnum mt-1 font-mono text-base font-bold text-[var(--text-out)] sm:text-lg">
-            {formatCents(totalSharedPending, locale)}
+            <SensitiveMoney cents={totalSharedPending} locale={locale} />
           </p>
         </div>
         <div className="rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] p-3">
           <p className="text-xs font-semibold tracking-normal text-[var(--text-muted)]">
             {translatePlanning(locale, "Já Recebido")} </p>
           <p className="tnum mt-1 font-mono text-base font-bold text-[var(--text-in)] sm:text-lg">
-            {formatCents(totalSharedReceived, locale)}
+            <SensitiveMoney cents={totalSharedReceived} locale={locale} />
           </p>
         </div>
       </div>
@@ -286,9 +291,11 @@ export function BillList({
                 </div>
 
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="tnum font-mono text-xs font-semibold text-[var(--text)]">
-                    {formatCents(groupTotalCents, locale)}
-                  </span>
+                  <SensitiveMoney
+                    cents={groupTotalCents}
+                    locale={locale}
+                    className="tnum font-mono text-xs font-semibold text-[var(--text)]"
+                  />
                   {isGroupCollapsed ? (
                     <ChevronDown className="size-4 text-[var(--text-muted)]" />
                   ) : (
@@ -346,15 +353,17 @@ export function BillList({
                                 <>
                                   {/* Mobile: empilhado para economizar espaço em 360px */}
                                   <div className="flex flex-col items-end sm:hidden">
-                                    <span className="tnum font-mono text-xs font-semibold text-[var(--text-out)]">
-                                      {formatCents(person.pendingCents, locale)}
-                                    </span>
+                                    <SensitiveMoney
+                                      cents={person.pendingCents}
+                                      locale={locale}
+                                      className="tnum font-mono text-xs font-semibold text-[var(--text-out)]"
+                                    />
                                     <span className="text-xs font-medium text-[var(--text-out)]">
                                       {translatePlanning(locale, "pendente")} </span>
                                   </div>
                                   {/* Desktop: em linha */}
                                   <span className="hidden tnum font-mono text-xs font-semibold text-[var(--text-out)] sm:inline sm:text-[0.875rem]">
-                                    {formatCents(person.pendingCents, locale)} {translatePlanning(locale, "pendente")} </span>
+                                    <SensitiveMoney cents={person.pendingCents} locale={locale} /> {translatePlanning(locale, "pendente")} </span>
                                 </>
                               ) : (
                                 <span className="tnum font-mono text-xs font-semibold text-[var(--text-in)] sm:text-[0.875rem]">
@@ -364,15 +373,17 @@ export function BillList({
                                 <>
                                   {/* Mobile: empilhado para economizar espaço em 360px */}
                                   <div className="flex flex-col items-end sm:hidden">
-                                    <span className="tnum font-mono text-xs text-[var(--text-muted)]">
-                                      {formatCents(person.receivedCents, locale)}
-                                    </span>
+                                    <SensitiveMoney
+                                      cents={person.receivedCents}
+                                      locale={locale}
+                                      className="tnum font-mono text-xs text-[var(--text-muted)]"
+                                    />
                                     <span className="text-xs text-[var(--text-muted)]">
                                       {translatePlanning(locale, "pago")} </span>
                                   </div>
                                   {/* Desktop: em linha */}
                                   <span className="hidden tnum font-mono text-xs text-[var(--text-muted)] sm:inline">
-                                    {formatCents(person.receivedCents, locale)} {translatePlanning(locale, "pago")} </span>
+                                    <SensitiveMoney cents={person.receivedCents} locale={locale} /> {translatePlanning(locale, "pago")} </span>
                                 </>
                               ) : null}
                             </div>
@@ -385,7 +396,12 @@ export function BillList({
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   aria-label={translatePlanning(locale, "Enviar cobrança no WhatsApp para {0}", person.displayName)}
-                                  title={translatePlanning(locale, "Cobrar {0} pendente de {1} no WhatsApp", formatCents(person.pendingCents, locale), person.displayName)}
+                                  title={translatePlanning(
+                                    locale,
+                                    "Cobrar {0} pendente de {1} no WhatsApp",
+                                    hidden ? translatePlanning(locale, "Valor oculto") : formatCents(person.pendingCents, locale),
+                                    person.displayName,
+                                  )}
                                   className="inline-flex min-h-[44px] shrink-0 items-center gap-1 rounded-[var(--radius-button)] bg-[var(--color-money-in-soft)] px-2.5 py-1 text-xs font-medium text-[var(--text-in)] transition-opacity hover:opacity-85 focus-visible:ring-2 focus-visible:ring-[var(--acento)]"
                                 >
                                   <MessageCircle className="size-3.5" />
