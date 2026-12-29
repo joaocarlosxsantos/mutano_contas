@@ -236,7 +236,11 @@ export default async function TransactionsPage({
 
       <div className="mb-5 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_360px]">
         <div className="space-y-4">
-          <Filters categories={plainCategories} accounts={accounts.map((account) => ({ id: account.id, name: account.name, type: account.type }))} />
+          <Filters
+            categories={plainCategories}
+            accounts={accounts.map((account) => ({ id: account.id, name: account.name, type: account.type }))}
+            userId={userId}
+          />
 
           {uncategorized > 0 ? (
             <Hint tone="info">
