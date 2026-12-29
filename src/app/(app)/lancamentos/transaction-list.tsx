@@ -32,6 +32,18 @@ import { SplitDialog } from "./split-dialog";
 import { TransferDialog } from "./transfer-dialog";
 import type { PlainAccount, PlainCategory, PlainTransaction } from "./types";
 
+export function canEditTransaction(
+  tx: Pick<PlainTransaction, "origin" | "transferGroupId" | "accountFinanceMode">,
+  manualEntry: boolean,
+): boolean {
+  return (
+    manualEntry &&
+    tx.origin === "MANUAL" &&
+    !tx.transferGroupId &&
+    tx.accountFinanceMode === "manual"
+  );
+}
+
 export function TransactionList({
   transactions,
   categories,
@@ -208,7 +220,7 @@ function Row({
   const canSplit = tx.kind === "EXPENSE" && !tx.isTransfer;
   const isSplit = Boolean(tx.splits && tx.splits.length > 0);
   const isPairedTransfer = Boolean(tx.transferGroupId);
-  const canEdit = manualEntry && tx.origin === "MANUAL" && !tx.transferGroupId;
+  const canEdit = canEditTransaction(tx, manualEntry);
 
   const showSignedTransfer = isPairedTransfer && Boolean(isFilteredByAccount);
   const isNeutralValue = tx.isTransfer && !showSignedTransfer;

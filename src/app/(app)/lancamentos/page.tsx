@@ -133,6 +133,8 @@ export default async function TransactionsPage({
     }
   }
 
+  const accountFinanceModeById = new Map(accounts.map((a) => [a.id, a.financeMode]));
+
   const plain = displayedTransactions.map((t) => {
     const splits = (splitsMap.get(t.id) ?? []).map((s) => ({
       id: s.id,
@@ -163,6 +165,7 @@ export default async function TransactionsPage({
       categoryColor: t.categoryColor,
       accountId: t.accountId,
       accountName: t.accountName,
+      accountFinanceMode: accountFinanceModeById.get(t.accountId),
       isCard: t.accountType === "CREDIT_CARD",
       accountType: t.accountType,
       notes: t.notes,

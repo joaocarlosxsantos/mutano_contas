@@ -28,6 +28,7 @@ export type PlainTransaction = {
   categoryColor: string | null;
   accountId: string;
   accountName: string;
+  accountFinanceMode?: "manual" | "integracao";
   /** Compra no cartão — é demonstrativo: fica fora do resumo do painel até a fatura ser paga. */
   isCard: boolean;
   accountType?: string;

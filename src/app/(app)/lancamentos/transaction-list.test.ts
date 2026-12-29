@@ -25,7 +25,7 @@ vi.mock("@/server/actions/splits", () => ({ clearTransactionSplit: vi.fn(), setT
 vi.mock("@/server/actions/edit-transaction", () => ({ editManualTransaction: vi.fn() }));
 
 import { SplitDialog } from "./split-dialog";
-import { TransactionList } from "./transaction-list";
+import { TransactionList, canEditTransaction } from "./transaction-list";
 import { PrivacyValuesContext } from "@/components/privacy-values";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import type { PlainTransaction } from "./types";
@@ -39,6 +39,7 @@ const EXPENSE: PlainTransaction = {
   date: "2026-12-01",
   accountId: "acc-1",
   accountName: "Nubank",
+  accountFinanceMode: "manual",
   accountType: "CHECKING",
   isCard: false,
   categoryId: null,
@@ -268,5 +269,65 @@ describe("TransactionList & SplitDialog", () => {
     expect(enHtml).toContain(">Edit</span>");
     expect(enHtml).not.toContain('aria-label="Edit Uber"');
     expect(enHtml).not.toContain('aria-label="Edit Transferência"');
+  });
+
+  it("hides the edit button when the account financeMode is integracao or missing, and shows it for manual", () => {
+    const manualAccountTx: PlainTransaction = {
+      ...EXPENSE,
+      id: "tx-manual-acc",
+      description: "Padaria manual",
+      origin: "MANUAL",
+      transferGroupId: null,
+      accountFinanceMode: "manual",
+    };
+    const integratedAccountTx: PlainTransaction = {
+      ...EXPENSE,
+      id: "tx-integrated-acc",
+      description: "Mercado integrado",
+      origin: "MANUAL",
+      transferGroupId: null,
+      accountFinanceMode: "integracao",
+    };
+    const missingModeTx: PlainTransaction = {
+      ...EXPENSE,
+      id: "tx-missing-mode",
+      description: "Farmácia sem modo",
+      origin: "MANUAL",
+      transferGroupId: null,
+      accountFinanceMode: undefined,
+    };
+
+    state.locale = "pt-BR";
+    const ptHtml = renderToStaticMarkup(
+      createElement(TransactionList, {
+        transactions: [manualAccountTx, integratedAccountTx, missingModeTx],
+        categories: [],
+        accounts: [],
+      }),
+    );
+    expect(ptHtml).toContain('aria-label="Editar Padaria manual"');
+    expect(ptHtml).not.toContain('aria-label="Editar Mercado integrado"');
+    expect(ptHtml).not.toContain('aria-label="Editar Farmácia sem modo"');
+
+    state.locale = "en";
+    const enHtml = renderToStaticMarkup(
+      createElement(TransactionList, {
+        transactions: [manualAccountTx, integratedAccountTx, missingModeTx],
+        categories: [],
+        accounts: [],
+      }),
+    );
+    expect(enHtml).toContain('aria-label="Edit Padaria manual"');
+    expect(enHtml).not.toContain('aria-label="Edit Mercado integrado"');
+    expect(enHtml).not.toContain('aria-label="Edit Farmácia sem modo"');
+  });
+
+  it("canEditTransaction enforces manualEntry, MANUAL origin, no paired transfer, and manual financeMode", () => {
+    expect(canEditTransaction({ origin: "MANUAL", transferGroupId: null, accountFinanceMode: "manual" }, true)).toBe(true);
+    expect(canEditTransaction({ origin: "MANUAL", transferGroupId: null, accountFinanceMode: "integracao" }, true)).toBe(false);
+    expect(canEditTransaction({ origin: "MANUAL", transferGroupId: null, accountFinanceMode: undefined }, true)).toBe(false);
+    expect(canEditTransaction({ origin: "MANUAL", transferGroupId: null, accountFinanceMode: "manual" }, false)).toBe(false);
+    expect(canEditTransaction({ origin: "PLUGGY", transferGroupId: null, accountFinanceMode: "manual" }, true)).toBe(false);
+    expect(canEditTransaction({ origin: "MANUAL", transferGroupId: "grp-1", accountFinanceMode: "manual" }, true)).toBe(false);
   });
 });
