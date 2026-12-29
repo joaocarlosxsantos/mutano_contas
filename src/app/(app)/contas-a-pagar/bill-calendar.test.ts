@@ -315,4 +315,32 @@ describe("BillCalendar — status, atualização ao pagar e privacidade", () => 
     expect(html).toContain(">Dezembro de 2026</h2>");
     expect(html).not.toContain("capitalize");
   });
+
+  it("usa container query do calendário (@container/cal) em vez de sm: para padding, gap e fonte do total", () => {
+    const html = renderToStaticMarkup(
+      createElement(BillCalendar, {
+        bills: [
+          makeBill({ id: "b-small", dueDay: 1, totalCents: 40 }),
+          makeBill({ id: "b-dec", dueDay: 2, totalCents: 1250 }),
+          makeBill({ id: "b-k", dueDay: 3, totalCents: 120000 }),
+          makeBill({ id: "b-100k", dueDay: 4, totalCents: 10000000 }),
+        ],
+        year: 2026,
+        month: 12,
+        monthLabel: "dezembro de 2026",
+        groupings: [],
+        now: new Date("2026-12-10T15:00:00Z"),
+      }),
+    );
+
+    expect(html).toContain("@container/cal");
+    expect(html).toContain("@[440px]/cal:p-3");
+    expect(html).toContain("@[440px]/cal:gap-1.5");
+    expect(html).toContain("@[440px]/cal:p-1.5");
+    expect(html).toContain("@[440px]/cal:text-[11px]");
+    expect(html).not.toContain("sm:p-1.5");
+    expect(html).not.toContain("sm:text-[11px]");
+    expect(html).not.toContain("sm:gap-1.5");
+    expect(html).not.toContain("sm:p-3");
+  });
 });

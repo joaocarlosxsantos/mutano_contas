@@ -345,7 +345,7 @@ export function BillCalendar({
   }
 
   return (
-    <div className="min-w-0 w-full overflow-hidden">
+    <div className="@container/cal min-w-0 w-full overflow-hidden">
       {/* Cabeçalho do calendário e legenda de status acessível (ícone + cor + texto) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
@@ -375,9 +375,9 @@ export function BillCalendar({
       <div
         role="region"
         aria-label={translatePlanning(locale, "Calendário de vencimentos de {0}", monthLabel)}
-        className="p-2 sm:p-3"
+        className="p-2 @[440px]/cal:p-3"
       >
-        <div className="mb-1 grid grid-cols-7 gap-1 sm:gap-1.5">
+        <div className="mb-1 grid grid-cols-7 gap-1 @[440px]/cal:gap-1.5">
           {WEEKDAY_KEYS.map((wd) => (
             <div
               key={wd.short}
@@ -389,12 +389,12 @@ export function BillCalendar({
           ))}
         </div>
 
-        <div className="grid grid-cols-7 gap-1 sm:gap-1.5">
+        <div className="grid grid-cols-7 gap-1 @[440px]/cal:gap-1.5">
           {Array.from({ length: calendar.leadingEmptyDays }, (_, idx) => (
             <div
               key={`empty-start-${idx}`}
               aria-hidden="true"
-              className="min-h-[54px] rounded-lg bg-[var(--surface-2)]/40 sm:min-h-[76px]"
+              className="min-h-[54px] rounded-lg bg-[var(--surface-2)]/40 @[440px]/cal:min-h-[76px]"
             />
           ))}
 
@@ -426,7 +426,7 @@ export function BillCalendar({
                 aria-pressed={isSelected}
                 aria-label={buildDayAriaLabel(dayData)}
                 onClick={() => setSelectedDay(dayData.day)}
-                className={`@container flex min-h-[58px] w-full min-w-0 cursor-pointer flex-col items-start justify-between overflow-hidden rounded-lg border px-0.5 py-1 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--acento)] sm:min-h-[76px] sm:p-1.5 ${statusSurface} ${
+                className={`@container flex min-h-[58px] w-full min-w-0 cursor-pointer flex-col items-start justify-between overflow-hidden rounded-lg border px-0.5 py-1 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--acento)] @[440px]/cal:min-h-[76px] @[440px]/cal:p-1.5 ${statusSurface} ${
                   isSelected
                     ? "ring-2 ring-[var(--acento)] ring-inset"
                     : "hover:bg-[var(--surface-2)]"
@@ -486,7 +486,7 @@ export function BillCalendar({
                     ) : (
                       <>
                         <span
-                          className={`${totalContainerClasses?.compact ?? "block"} w-full truncate font-mono tnum text-[10px] font-semibold leading-tight text-[var(--text)] sm:text-[11px]`}
+                          className={`${totalContainerClasses?.compact ?? "block"} w-full truncate font-mono tnum text-[10px] font-semibold leading-tight text-[var(--text)] @[440px]/cal:text-[11px]`}
                         >
                           {formatCompactCalendarCents(dayData.totalCents, locale)}
                         </span>
@@ -507,7 +507,7 @@ export function BillCalendar({
             <div
               key={`empty-end-${idx}`}
               aria-hidden="true"
-              className="min-h-[54px] rounded-lg bg-[var(--surface-2)]/40 sm:min-h-[76px]"
+              className="min-h-[54px] rounded-lg bg-[var(--surface-2)]/40 @[440px]/cal:min-h-[76px]"
             />
           ))}
         </div>
