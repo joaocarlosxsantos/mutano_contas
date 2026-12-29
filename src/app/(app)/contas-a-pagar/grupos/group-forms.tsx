@@ -5,13 +5,30 @@ import { useLocale } from "@/lib/i18n/context";
 import { useState, useTransition, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Sheet, useSheetClose } from "@/components/sheet";
+import { useHideValues } from "@/components/privacy-values";
 import { Button } from "@/components/ui/button";
 import { Field, Input, Select, Textarea } from "@/components/ui/field";
-import { formatCents, formatCentsPlain, MAX_CENTS } from "@/lib/money";
+import { SensitiveMoney } from "@/components/ui/money";
+import { formatCentsPlain, MAX_CENTS } from "@/lib/money";
 import type { GroupPayment } from "@/lib/shared-balances";
+import type { Locale } from "@/lib/i18n/config";
 import { addSharedExpense, createSharedGroup, recordSharedSettlement, type GroupActionResult } from "@/server/actions/shared-groups";
 
 type Member = { id: string; name: string };
+
+export function applyHiddenSettlementAmount(
+  form: FormData,
+  hidden: boolean,
+  amount: string,
+): FormData {
+  if (!hidden) return form;
+  form.set("amount", amount);
+  return form;
+}
+
+export function maskGroupServerError(error: string, locale: Locale): string {
+  return error.replace(/(?:R\$|US\$|\$|€|£)\s*\d(?:[\d.,]*\d)?/g, translatePlanning(locale, "Valor oculto"));
+}
 
 function centsFromForm(value: FormDataEntryValue | null) {
   if (typeof value !== "string" || !/^\d{1,8}(?:[.,]\d{1,2})?$/.test(value.trim())) return null;
@@ -26,6 +43,7 @@ function ActionForm({ children, submit, run, navigate }: {
   navigate?: boolean;
 }) {
   const locale = useLocale();
+  const { hidden } = useHideValues();
   const router = useRouter();
   const close = useSheetClose();
   const [error, setError] = useState("");
@@ -48,7 +66,16 @@ function ActionForm({ children, submit, run, navigate }: {
   }
   return <form onSubmit={submitForm} aria-busy={pending} className="space-y-4">
     <fieldset disabled={pending} className="min-w-0 space-y-4">{children}</fieldset>
-    {error && <p role="alert" className="text-sm text-[var(--text-out)]">{error}</p>}
+    {error && (
+      <p
+        role="alert"
+        data-sensitive-value="true"
+        data-masked={hidden ? "true" : undefined}
+        className="text-sm text-[var(--text-out)]"
+      >
+        {hidden ? maskGroupServerError(error, locale) : error}
+      </p>
+    )}
     <Button type="submit" disabled={pending} className="min-h-11 w-full sm:w-auto">{pending ? translatePlanning(locale, "Salvando…") : submit}</Button>
   </form>;
 }
@@ -127,18 +154,54 @@ function ExpenseForm({ groupId, members }: { groupId: string; members: Member[] 
   </ActionForm>;
 }
 
+function RecordSettlementForm({ groupId, debt, from, to }: { groupId: string; debt: GroupPayment; from: string; to: string }) {
+  const locale = useLocale();
+  const { hidden } = useHideValues();
+  const [amount, setAmount] = useState(() => formatCentsPlain(Math.min(debt.amountCents, MAX_CENTS), locale));
+
+  return (
+    <ActionForm
+      submit={translatePlanning(locale, "Salvar acerto")}
+      run={(form) => {
+        applyHiddenSettlementAmount(form, hidden, amount);
+        return recordSharedSettlement({
+          groupId,
+          fromId: debt.fromId,
+          toId: debt.toId,
+          amountCents: centsFromForm(form.get("amount")),
+        });
+      }}
+    >
+      <p className="break-words text-sm">
+        {from} {translatePlanning(locale, "paga a")} {to}
+        {translatePlanning(locale, ". Saldo em aberto de")}{" "}
+        <SensitiveMoney cents={debt.amountCents} locale={locale} />.
+      </p>
+      <Field label={translatePlanning(locale, "Valor pago em R$")}>
+        <Input
+          name={hidden ? undefined : "amount"}
+          type="text"
+          required={!hidden}
+          readOnly={hidden}
+          inputMode={hidden ? undefined : "decimal"}
+          data-autofocus
+          data-sensitive-value="true"
+          data-masked={hidden ? "true" : undefined}
+          value={hidden ? (amount ? "••••" : "") : amount}
+          onChange={hidden ? undefined : (event) => setAmount(event.target.value)}
+        />
+      </Field>
+    </ActionForm>
+  );
+}
+
 export function RecordSettlement({ groupId, debt, from, to }: { groupId: string; debt: GroupPayment; from: string; to: string }) {
   const locale = useLocale();
   const [open, setOpen] = useState(false);
   return <>
     <Button type="button" variant="outline" className="min-h-11" aria-haspopup="dialog" onClick={() => setOpen(true)}>{translatePlanning(locale, "Registrar acerto")}</Button>
     {open && <Sheet title={translatePlanning(locale, "Registrar acerto")} onClose={() => setOpen(false)}>
-      <ActionForm submit={translatePlanning(locale, "Salvar acerto")} run={(form) => recordSharedSettlement({
-        groupId, fromId: debt.fromId, toId: debt.toId, amountCents: centsFromForm(form.get("amount")),
-      })}>
-        <p className="break-words text-sm">{from} {translatePlanning(locale, "paga a")} {to}{translatePlanning(locale, ". Saldo em aberto de")} {formatCents(debt.amountCents, locale)}.</p>
-        <Field label={translatePlanning(locale, "Valor pago em R$")}><Input name="amount" required inputMode="decimal" data-autofocus defaultValue={formatCentsPlain(Math.min(debt.amountCents, MAX_CENTS), locale)} /></Field>
-      </ActionForm>
+      <RecordSettlementForm groupId={groupId} debt={debt} from={from} to={to} />
     </Sheet>}
   </>;
 }
