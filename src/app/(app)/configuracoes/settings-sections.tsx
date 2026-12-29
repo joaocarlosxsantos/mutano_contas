@@ -3,6 +3,8 @@
 import { useEffect, useRef, useState, useTransition, type KeyboardEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/cn";
+import { useLocale } from "@/lib/i18n/context";
+import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import {
   resolveSettingsSection,
   type SettingsSectionId,
@@ -24,6 +26,7 @@ export function SettingsSections({
   initialSection?: SettingsSectionId;
 }) {
   const router = useRouter();
+  const locale = useLocale();
   const resolvedInitial = resolveSettingsSection(initialSection);
   const [activeId, setActiveId] = useState<SettingsSectionId>(resolvedInitial);
   const [prevInitial, setPrevInitial] = useState<SettingsSectionId>(resolvedInitial);
@@ -151,7 +154,7 @@ export function SettingsSections({
             {selected ? (
               section.content ?? (
                 <div role="status" className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-6 text-sm text-[var(--text-muted)]">
-                  Carregando seção…
+                  {translatePlanning(locale, "Carregando seção…")}
                 </div>
               )
             ) : null}

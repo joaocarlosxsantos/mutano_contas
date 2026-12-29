@@ -1,8 +1,9 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { createElement } from "react";
+import { createElement, type ComponentType, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { I18nProvider } from "@/lib/i18n/context";
 import { translatePlanning } from "@/lib/i18n/dictionaries/planning";
 import { resolveSettingsSection, SETTINGS_SECTION_IDS } from "./settings-sections-model";
 
@@ -104,5 +105,27 @@ describe("settings sections", () => {
 
     expect(html).toContain('role="status"');
     expect(html).toContain('aria-busy="true"');
+    expect(html).toContain("Carregando seção…");
+
+    const enHtml = renderToStaticMarkup(
+      createElement(
+        I18nProvider as ComponentType<{ locale: "pt-BR" | "en"; children?: ReactNode }>,
+        { locale: "en" },
+        createElement(SettingsSections, {
+          ariaLabel: "Settings sections",
+          initialSection: "conexoes",
+          sections: [
+            { id: "geral", label: "General", content: null },
+            { id: "conexoes", label: "Connections", content: null },
+            { id: "contas", label: "Accounts & Categories", content: null },
+            { id: "dados", label: "Notifications & Data", content: null },
+          ],
+        }),
+      ),
+    );
+
+    expect(enHtml).toContain('role="status"');
+    expect(enHtml).toContain("Loading section…");
+    expect(enHtml).not.toContain("Carregando seção…");
   });
 });
