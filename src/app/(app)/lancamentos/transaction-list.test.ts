@@ -25,7 +25,7 @@ vi.mock("@/server/actions/splits", () => ({ clearTransactionSplit: vi.fn(), setT
 vi.mock("@/server/actions/edit-transaction", () => ({ editManualTransaction: vi.fn() }));
 
 import { SplitDialog } from "./split-dialog";
-import { TransactionList, canEditTransaction } from "./transaction-list";
+import { TransactionList, canEditTransaction, formatUndoMessage } from "./transaction-list";
 import { PrivacyValuesContext } from "@/components/privacy-values";
 import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import type { PlainTransaction } from "./types";
@@ -329,5 +329,98 @@ describe("TransactionList & SplitDialog", () => {
     expect(canEditTransaction({ origin: "MANUAL", transferGroupId: null, accountFinanceMode: "manual" }, false)).toBe(false);
     expect(canEditTransaction({ origin: "PLUGGY", transferGroupId: null, accountFinanceMode: "manual" }, true)).toBe(false);
     expect(canEditTransaction({ origin: "MANUAL", transferGroupId: "grp-1", accountFinanceMode: "manual" }, true)).toBe(false);
+  });
+
+  it("formats undo messages in PT-BR and EN for delete, transfer delete, and recategorization", () => {
+    const pt = getActivityDict("pt-BR");
+    const en = getActivityDict("en");
+
+    expect(
+      formatUndoMessage(
+        {
+          id: "1",
+          kind: "delete",
+          transactionId: "tx-1",
+          hiddenIds: ["tx-1"],
+          description: "Café",
+          isPairedTransfer: false,
+          isPluggy: false,
+          commit: async () => ({ ok: true }),
+          onCommitError: () => {},
+          onCommitted: () => {},
+          fallbackError: "",
+        },
+        pt,
+      ),
+    ).toBe('Lançamento excluído: "Café"');
+
+    expect(
+      formatUndoMessage(
+        {
+          id: "2",
+          kind: "delete",
+          transactionId: "tx-2",
+          hiddenIds: ["tx-2", "tx-3"],
+          description: "Reserva",
+          isPairedTransfer: true,
+          isPluggy: false,
+          commit: async () => ({ ok: true }),
+          onCommitError: () => {},
+          onCommitted: () => {},
+          fallbackError: "",
+        },
+        en,
+      ),
+    ).toBe('Transfer deleted: "Reserva"');
+
+    expect(
+      formatUndoMessage(
+        {
+          id: "3",
+          kind: "recategorize",
+          transactionId: "tx-1",
+          description: "Café",
+          previousCategoryId: null,
+          nextCategoryName: "Alimentação",
+          undo: async () => ({ ok: true }),
+          onUndoError: () => {},
+          onUndone: () => {},
+          fallbackError: "",
+        },
+        pt,
+      ),
+    ).toBe('Categoria alterada para "Alimentação".');
+
+    expect(
+      formatUndoMessage(
+        {
+          id: "4",
+          kind: "recategorize",
+          transactionId: "tx-1",
+          description: "Café",
+          previousCategoryId: "cat-1",
+          nextCategoryName: null,
+          undo: async () => ({ ok: true }),
+          onUndoError: () => {},
+          onUndone: () => {},
+          fallbackError: "",
+        },
+        en,
+      ),
+    ).toBe("Category removed.");
+  });
+
+  it("renders emptyState when transactions is empty so undo toast stays mounted after filtering out the last row", () => {
+    state.locale = "pt-BR";
+    const html = renderToStaticMarkup(
+      createElement(TransactionList, {
+        transactions: [],
+        categories: [],
+        accounts: [],
+        emptyState: createElement("div", { "data-empty": "true" }, "Nada lançado"),
+      }),
+    );
+    expect(html).toContain('data-empty="true"');
+    expect(html).toContain("Nada lançado");
   });
 });

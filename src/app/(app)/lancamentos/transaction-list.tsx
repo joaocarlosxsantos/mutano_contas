@@ -3,7 +3,7 @@
 import { useUsageProfile } from "@/components/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
 import { EditTransactionForm } from "./edit-transaction-form";
-import { useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowLeftRight, CreditCard, Pencil, Plus, Repeat, Trash2, Users } from "lucide-react";
 import {
@@ -30,6 +30,14 @@ import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { SplitDialog } from "./split-dialog";
 import { TransferDialog } from "./transfer-dialog";
+import {
+  canUndoRecategorization,
+  collectDeletedTransactionIds,
+  createUndoController,
+  type PendingUndoAction,
+  type UndoSnapshot,
+} from "./undo-controller";
+import { UndoToast } from "./undo-toast";
 import type { PlainAccount, PlainCategory, PlainTransaction } from "./types";
 
 export function canEditTransaction(
@@ -44,16 +52,32 @@ export function canEditTransaction(
   );
 }
 
+export function formatUndoMessage(
+  action: PendingUndoAction,
+  dict: ReturnType<typeof getActivityDict>,
+): string {
+  if (action.kind === "delete") {
+    return action.isPairedTransfer
+      ? `${dict["Transferência excluída: "]}"${action.description}"`
+      : `${dict["Lançamento excluído: "]}"${action.description}"`;
+  }
+  return action.nextCategoryName
+    ? `${dict["Categoria alterada para "]}"${action.nextCategoryName}".`
+    : dict["Categoria removida."];
+}
+
 export function TransactionList({
   transactions,
   categories,
   accounts,
   isFilteredByAccount,
+  emptyState,
 }: {
   transactions: PlainTransaction[];
   categories: PlainCategory[];
   accounts: PlainAccount[];
   isFilteredByAccount?: boolean;
+  emptyState?: ReactNode;
 }) {
   const locale = useLocale();
   const router = useRouter();
@@ -63,7 +87,145 @@ export function TransactionList({
   const [transferOpen, setTransferOpen] = useState(false);
   const [recategorizing, startRecategorizing] = useTransition();
   const [categorizationMessage, setCategorizationMessage] = useState("");
-  const grouped = groupByDate(transactions);
+  const [undoError, setUndoError] = useState<string | null>(null);
+  const [openSheetTxId, setOpenSheetTxId] = useState<string | null>(null);
+  const [undoState, setUndoState] = useState<UndoSnapshot>(() => ({
+    active: null,
+    hiddenIds: new Set<string>(),
+    undoing: false,
+  }));
+  const controllerRef = useRef<ReturnType<typeof createUndoController> | null>(null);
+  const actionSeqRef = useRef(0);
+
+  const getController = useCallback(() => {
+    if (!controllerRef.current) {
+      controllerRef.current = createUndoController({
+        onChange: setUndoState,
+      });
+    }
+    return controllerRef.current;
+  }, []);
+
+  useEffect(() => {
+    const presentIds = new Set(transactions.map((t) => t.id));
+    controllerRef.current?.syncPresentIds(presentIds);
+  }, [transactions]);
+
+  useEffect(() => {
+    return () => {
+      controllerRef.current?.dispose();
+      controllerRef.current = null;
+    };
+  }, []);
+
+  const handleScheduleDelete = useCallback(
+    (tx: PlainTransaction) => {
+      setUndoError(null);
+      const hiddenIds = collectDeletedTransactionIds(transactions, tx);
+      const isPluggy = tx.origin === "PLUGGY";
+      const isPairedTransfer = Boolean(tx.transferGroupId);
+      const actionId = `delete-${++actionSeqRef.current}`;
+
+      getController().scheduleDelete({
+        id: actionId,
+        kind: "delete",
+        transactionId: tx.id,
+        hiddenIds,
+        description: tx.description,
+        isPairedTransfer,
+        isPluggy,
+        commit: isPluggy
+          ? () => deletePluggyTransaction({ transactionId: tx.id, confirmation: "EXCLUIR LANCAMENTO PLUGGY" })
+          : () => deleteTransaction(tx.id),
+        onCommitError: (message) => setUndoError(message),
+        onCommitted: () => router.refresh(),
+        fallbackError: dict["Não foi possível excluir o lançamento. Tente novamente."],
+      });
+    },
+    [dict, getController, router, transactions],
+  );
+
+  const handleScheduleRecategorize = useCallback(
+    (tx: PlainTransaction, previousCategoryId: string | null, nextCategoryName: string | null) => {
+      setUndoError(null);
+      const actionId = `recat-${++actionSeqRef.current}`;
+
+      getController().scheduleRecategorize({
+        id: actionId,
+        kind: "recategorize",
+        transactionId: tx.id,
+        description: tx.description,
+        previousCategoryId,
+        nextCategoryName,
+        undo: () => setTransactionCategory(tx.id, previousCategoryId),
+        onUndoError: (message) => {
+          setUndoError(message);
+          router.refresh();
+        },
+        onUndone: () => router.refresh(),
+        fallbackError: dict["Não foi possível desfazer a alteração de categoria. Tente novamente."],
+      });
+    },
+    [dict, getController, router],
+  );
+
+  const handleUndo = useCallback(() => {
+    setUndoError(null);
+    void getController().undoActive();
+  }, [getController]);
+
+  const handleDismissUndo = useCallback(() => {
+    getController().dismissActive();
+  }, [getController]);
+
+  const visibleTransactions = undoState.hiddenIds.size > 0
+    ? transactions.filter((t) => !undoState.hiddenIds.has(t.id))
+    : transactions;
+  const grouped = groupByDate(visibleTransactions);
+
+  const activeUndo = undoState.active;
+  const showInlineUndoInSheet = Boolean(activeUndo && openSheetTxId === activeUndo.transactionId);
+  const undoMessage = activeUndo ? formatUndoMessage(activeUndo, dict) : null;
+
+  const floatingFeedback = (
+    <>
+      {undoError ? (
+        <div role="alert" className="border-b border-[var(--line)] px-4 py-2">
+          <Hint tone="warn" className="flex items-center justify-between gap-2">
+            <span>{undoError}</span>
+            <button
+              type="button"
+              onClick={() => setUndoError(null)}
+              className="ml-auto min-h-11 min-w-11 shrink-0 cursor-pointer text-xs font-medium hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--acento)]"
+            >
+              {dict["Fechar"]}
+            </button>
+          </Hint>
+        </div>
+      ) : null}
+      {activeUndo && undoMessage && !showInlineUndoInSheet ? (
+        <UndoToast
+          message={undoMessage}
+          undoLabel={dict["Desfazer"]}
+          undoingLabel={dict["Desfazendo…"]}
+          closeLabel={dict["Fechar"]}
+          undoing={undoState.undoing}
+          onUndo={handleUndo}
+          onDismiss={handleDismissUndo}
+          variant="floating"
+        />
+      ) : null}
+    </>
+  );
+
+  if (transactions.length === 0 && emptyState) {
+    return (
+      <>
+        {floatingFeedback}
+        {emptyState}
+      </>
+    );
+  }
 
   return (
     <div>
@@ -72,7 +234,7 @@ export function TransactionList({
           {dict["Lançamentos"]}
         </span>
         <div className="flex max-w-full flex-wrap items-center gap-2">
-          {transactions.some((transaction) => !transaction.categoryId && !transaction.isTransfer) ? (
+          {visibleTransactions.some((transaction) => !transaction.categoryId && !transaction.isTransfer) ? (
             <Button
               type="button"
               variant="outline"
@@ -143,47 +305,65 @@ export function TransactionList({
         </div>
       </div>
       {categorizationMessage ? <p role="status" className="border-b border-[var(--line)] px-4 py-2 text-xs text-[var(--text-muted)]">{categorizationMessage}</p> : null}
+      {floatingFeedback}
 
-      <div className="divide-y divide-[var(--line)]">
-        {grouped.map(([date, items]) => {
-          const dayTotalCents = items
-            .filter((t) => !t.isTransfer)
-            .reduce(
-              (acc, t) => acc + (t.kind === "INCOME" ? t.amountCents : -t.amountCents),
-              0,
-            );
-          return (
-            <div key={date}>
-              <div className="flex items-center justify-between border-y border-[var(--line)] bg-[var(--surface-2)] px-4 py-1.5 text-xs font-medium text-[var(--text-muted)]">
-                <span className="capitalize">{formatDayMonth(date, locale)}</span>
-                <SensitiveMoney
-                  cents={Math.abs(dayTotalCents)}
-                  prefix={dayTotalCents > 0 ? "+ " : dayTotalCents < 0 ? "− " : ""}
-                  locale={locale}
-                  className={cn(
-                    "tnum font-mono text-xs font-semibold",
-                    dayTotalCents > 0
-                      ? "text-[var(--text-in)]"
-                      : dayTotalCents < 0
-                        ? "text-[var(--text-out)]"
-                        : "text-[var(--text-muted)]",
-                  )}
-                />
-              </div>
-              <ul className="divide-y divide-[var(--line)]">
-                {items.map((t) => (
-                  <Row
-                    key={t.id}
-                    tx={t}
-                    categories={categories}
-                    isFilteredByAccount={isFilteredByAccount}
+      {visibleTransactions.length === 0 && emptyState ? (
+        emptyState
+      ) : (
+        <div className="divide-y divide-[var(--line)]">
+          {grouped.map(([date, items]) => {
+            const dayTotalCents = items
+              .filter((t) => !t.isTransfer)
+              .reduce(
+                (acc, t) => acc + (t.kind === "INCOME" ? t.amountCents : -t.amountCents),
+                0,
+              );
+            return (
+              <div key={date}>
+                <div className="flex items-center justify-between border-y border-[var(--line)] bg-[var(--surface-2)] px-4 py-1.5 text-xs font-medium text-[var(--text-muted)]">
+                  <span className="capitalize">{formatDayMonth(date, locale)}</span>
+                  <SensitiveMoney
+                    cents={Math.abs(dayTotalCents)}
+                    prefix={dayTotalCents > 0 ? "+ " : dayTotalCents < 0 ? "− " : ""}
+                    locale={locale}
+                    className={cn(
+                      "tnum font-mono text-xs font-semibold",
+                      dayTotalCents > 0
+                        ? "text-[var(--text-in)]"
+                        : dayTotalCents < 0
+                          ? "text-[var(--text-out)]"
+                          : "text-[var(--text-muted)]",
+                    )}
                   />
-                ))}
-              </ul>
-            </div>
-          );
-        })}
-      </div>
+                </div>
+                <ul className="divide-y divide-[var(--line)]">
+                  {items.map((t) => (
+                    <Row
+                      key={t.id}
+                      tx={t}
+                      categories={categories}
+                      isFilteredByAccount={isFilteredByAccount}
+                      onScheduleDelete={handleScheduleDelete}
+                      onScheduleRecategorize={handleScheduleRecategorize}
+                      onSheetOpenChange={(open) => setOpenSheetTxId(open ? t.id : (prev) => (prev === t.id ? null : prev))}
+                      inlineUndo={
+                        showInlineUndoInSheet && activeUndo?.transactionId === t.id && undoMessage
+                          ? {
+                              message: undoMessage,
+                              undoing: undoState.undoing,
+                              onUndo: handleUndo,
+                              onDismiss: handleDismissUndo,
+                            }
+                          : null
+                      }
+                    />
+                  ))}
+                </ul>
+              </div>
+            );
+          })}
+        </div>
+      )}
 
       {transferOpen && manualEntry ? (
         <TransferDialog
@@ -200,10 +380,27 @@ function Row({
   tx,
   categories,
   isFilteredByAccount,
+  onScheduleDelete,
+  onScheduleRecategorize,
+  onSheetOpenChange,
+  inlineUndo,
 }: {
   tx: PlainTransaction;
   categories: PlainCategory[];
   isFilteredByAccount?: boolean;
+  onScheduleDelete: (tx: PlainTransaction) => void;
+  onScheduleRecategorize: (
+    tx: PlainTransaction,
+    previousCategoryId: string | null,
+    nextCategoryName: string | null,
+  ) => void;
+  onSheetOpenChange: (open: boolean) => void;
+  inlineUndo: {
+    message: string;
+    undoing: boolean;
+    onUndo: () => void;
+    onDismiss: () => void;
+  } | null;
 }) {
   const locale = useLocale();
   const router = useRouter();
@@ -213,9 +410,16 @@ function Row({
   const manualEntry = canUseCapability(profile, "manual-entry");
   const [pending, start] = useTransition();
   const [splitOpen, setSplitOpen] = useState(false);
-  const [categoryOpen, setCategoryOpen] = useState(false);
+  const [categoryOpen, setCategoryOpenState] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const confirm = useConfirm();
+  const setCategoryOpen = useCallback(
+    (open: boolean) => {
+      setCategoryOpenState(open);
+      onSheetOpenChange(open);
+    },
+    [onSheetOpenChange],
+  );
   const options = categories.filter((c) => c.kind === tx.kind);
   const canSplit = tx.kind === "EXPENSE" && !tx.isTransfer;
   const isSplit = Boolean(tx.splits && tx.splits.length > 0);
@@ -258,10 +462,30 @@ function Row({
   }
 
   function chooseCategory(value: string) {
-    runRowAction(
-      () => setTransactionCategory(tx.id, value || null),
-      dict["Não foi possível alterar a categoria. Tente novamente."],
-    );
+    const nextCategoryId = value || null;
+    const previousCategoryId = tx.categoryId ?? null;
+    if (nextCategoryId === previousCategoryId) return;
+
+    const nextCategoryName = nextCategoryId
+      ? (options.find((c) => c.id === nextCategoryId)?.name ?? null)
+      : null;
+
+    setActionError(null);
+    start(async () => {
+      try {
+        const result = (await setTransactionCategory(tx.id, nextCategoryId)) as { error?: string } | void;
+        if (result?.error) {
+          setActionError(result.error);
+          return;
+        }
+        if (canUndoRecategorization(tx)) {
+          onScheduleRecategorize(tx, previousCategoryId, nextCategoryName);
+        }
+        router.refresh();
+      } catch {
+        setActionError(dict["Não foi possível alterar a categoria. Tente novamente."]);
+      }
+    });
   }
 
   const rowActions = <>
@@ -339,10 +563,7 @@ function Row({
             tone: "danger",
           });
           if (!ok) return;
-          runRowAction(
-            () => deleteTransaction(tx.id),
-            dict["Não foi possível excluir o lançamento. Tente novamente."],
-          );
+          onScheduleDelete(tx);
         }}
         className="inline-flex items-center justify-center min-h-11 min-w-11 shrink-0 cursor-pointer rounded-[var(--radius-xs)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
       >
@@ -360,10 +581,7 @@ function Row({
             tone: "danger",
           });
           if (!ok) return;
-          runRowAction(
-            () => deletePluggyTransaction({ transactionId: tx.id, confirmation: "EXCLUIR LANCAMENTO PLUGGY" }),
-            dict["Não foi possível excluir o lançamento. Tente novamente."],
-          );
+          onScheduleDelete(tx);
         }}
         className="inline-flex items-center justify-center min-h-11 min-w-11 shrink-0 cursor-pointer rounded-[var(--radius-xs)] p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--color-money-out-soft)] hover:text-[var(--text-out)]"
       >
@@ -545,6 +763,18 @@ function Row({
             <option value="">{dict["Sem categoria"]}</option>{options.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
           </Select>
         </Field> : <p className="text-sm text-[var(--text-muted)]">{dict["Transferência entre contas."]}</p>}
+        {inlineUndo ? (
+          <UndoToast
+            message={inlineUndo.message}
+            undoLabel={dict["Desfazer"]}
+            undoingLabel={dict["Desfazendo…"]}
+            closeLabel={dict["Fechar"]}
+            undoing={inlineUndo.undoing}
+            onUndo={inlineUndo.onUndo}
+            onDismiss={inlineUndo.onDismiss}
+            variant="inline"
+          />
+        ) : null}
         {actionError ? (
           <div role="alert" className="mt-3">
             <Hint tone="warn" className="flex items-center justify-between gap-2">
