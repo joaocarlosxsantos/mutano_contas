@@ -195,8 +195,6 @@ export default async function DashboardPage({
   const [
     user,
     summary,
-    series,
-    breakdown,
     cardBreakdown,
     avgCost,
     saved,
@@ -212,8 +210,6 @@ export default async function DashboardPage({
   ] = await Promise.all([
     getUser(userId),
     getMonthSummary(userId, ref, { cardMode: "cash" }),
-    getMonthlySeries(userId, 6, ref, { cardMode: "cash" }),
-    getCategoryBreakdown(userId, ref, { cardMode: "cash" }),
     getCardCategoryBreakdown(userId, ref),
     getAvgMonthlyCostCents(userId, 3),
     getTotalSavedCents(userId),
@@ -257,35 +253,25 @@ export default async function DashboardPage({
 
   const hasData = summary.incomeCents > 0 || summary.expenseCents > 0 || cardBreakdown.length > 0;
 
-  const previousMonthPoint = series.length >= 2 ? series[series.length - 2] : undefined;
-  const previousMonthExpenseCents =
-    previousMonthPoint && (previousMonthPoint.saiu > 0 || previousMonthPoint.entrou > 0)
-      ? previousMonthPoint.saiu
-      : null;
-  const budgetedRows = (budget.rows ?? []).filter((r) => r.limitCents !== null);
-  const budgetsTotal = budgetedRows.length;
-  const budgetsWithinLimit = budgetedRows.filter((r) => r.status !== "estourou").length;
-  const recurringCount = (recurring.rules ?? []).filter((r) => r.active && r.kind === "EXPENSE").length;
-
-  const perceivedValue = hasData
-    ? computePerceivedValue({
-        currentMonthExpenseCents: summary.expenseCents,
-        previousMonthExpenseCents,
-        budgetsWithinLimit,
-        budgetsTotal,
-        recurringCount,
-        emergencySavedCents: emergencySaved,
-        emergencyTargetCents: emergencyTarget,
-      })
-    : null;
-
   const calendar = forecastCalendar(ref, now);
   const isCurrentMonth = calendar.period === "current";
   const emptyTotals: ForecastTotals = { incomeCents: 0, expenseCents: 0, variableCents: 0, count: 0 };
   const reviewDue = isMonthlyReviewDue(now, user.lastReviewedMonth);
 
-  const [forecast, dailyAnalysis, atypicalSpending, futureCardCommitments, cashFlowTimeline, netWorthTrend, monthlyReview] = hasData
+  const [
+    series,
+    breakdown,
+    forecast,
+    dailyAnalysis,
+    atypicalSpending,
+    futureCardCommitments,
+    cashFlowTimeline,
+    netWorthTrend,
+    monthlyReview,
+  ] = hasData
     ? await Promise.all([
+        getMonthlySeries(userId, 6, ref, { cardMode: "cash" }),
+        getCategoryBreakdown(userId, ref, { cardMode: "cash" }),
         getDashboardForecast(userId, ref, {
           now,
           expectedIncomeCents: user.monthlyIncomeCents,
@@ -319,6 +305,8 @@ export default async function DashboardPage({
           : null,
       ])
     : [
+        [],
+        [],
         dashboardForecast({
           ref,
           now,
@@ -333,6 +321,28 @@ export default async function DashboardPage({
         null,
         null,
       ];
+
+  const previousMonthPoint = series.length >= 2 ? series[series.length - 2] : undefined;
+  const previousMonthExpenseCents =
+    previousMonthPoint && (previousMonthPoint.saiu > 0 || previousMonthPoint.entrou > 0)
+      ? previousMonthPoint.saiu
+      : null;
+  const budgetedRows = (budget.rows ?? []).filter((r) => r.limitCents !== null);
+  const budgetsTotal = budgetedRows.length;
+  const budgetsWithinLimit = budgetedRows.filter((r) => r.status !== "estourou").length;
+  const recurringCount = (recurring.rules ?? []).filter((r) => r.active && r.kind === "EXPENSE").length;
+
+  const perceivedValue = hasData
+    ? computePerceivedValue({
+        currentMonthExpenseCents: summary.expenseCents,
+        previousMonthExpenseCents,
+        budgetsWithinLimit,
+        budgetsTotal,
+        recurringCount,
+        emergencySavedCents: emergencySaved,
+        emergencyTargetCents: emergencyTarget,
+      })
+    : null;
 
       return {
         user,
