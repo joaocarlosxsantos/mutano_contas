@@ -196,27 +196,32 @@ function subscribeSavedFilters(storageKey: string, listener: () => void) {
   };
 }
 
-function writeSavedFilters(storageKey: string, next: SavedFilter[]): void {
-  if (typeof window === "undefined") return;
+function writeSavedFilters(storageKey: string, next: SavedFilter[]): boolean {
+  if (typeof window === "undefined") return false;
+  let saved = false;
   try {
     window.localStorage.setItem(storageKey, JSON.stringify(next));
+    saved = true;
   } catch {
-    /* Storage may be unavailable. */
+    saved = false;
   }
   cachedStorageKey = null;
   cachedRawValue = null;
-  window.dispatchEvent(new Event(SAVED_FILTERS_CHANGE_EVENT));
+  if (saved) {
+    window.dispatchEvent(new Event(SAVED_FILTERS_CHANGE_EVENT));
+  }
+  return saved;
 }
 
-export function saveSavedFilter(
+export function trySaveSavedFilter(
   storageKey: string,
   name: string,
   rawQuery: string,
-): SavedFilter[] {
+): { filters: SavedFilter[]; saved: boolean } {
   const cleanName = name.trim().slice(0, MAX_FILTER_NAME_LENGTH);
   const cleanQuery = sanitizeFilterQuery(rawQuery);
   const current = [...readSavedFiltersSnapshot(storageKey)];
-  if (!cleanName || !cleanQuery) return current;
+  if (!cleanName || !cleanQuery) return { filters: current, saved: false };
 
   const normalizedName = cleanName.toLocaleLowerCase();
   const existingIndex = current.findIndex(
@@ -233,8 +238,16 @@ export function saveSavedFilter(
     next = [...current, { id, name: cleanName, query: cleanQuery }].slice(-MAX_SAVED_FILTERS);
   }
 
-  writeSavedFilters(storageKey, next);
-  return next;
+  const saved = writeSavedFilters(storageKey, next);
+  return { filters: saved ? next : current, saved };
+}
+
+export function saveSavedFilter(
+  storageKey: string,
+  name: string,
+  rawQuery: string,
+): SavedFilter[] {
+  return trySaveSavedFilter(storageKey, name, rawQuery).filters;
 }
 
 export function removeSavedFilter(storageKey: string, id: string): SavedFilter[] {
@@ -263,6 +276,7 @@ export function Filters({
   const [syncedQ, setSyncedQ] = useState(paramQ);
   const [isSavingFilter, setIsSavingFilter] = useState(false);
   const [filterName, setFilterName] = useState("");
+  const [saveError, setSaveError] = useState(false);
 
   if (paramQ !== syncedQ) {
     setSyncedQ(paramQ);
@@ -306,7 +320,12 @@ export function Filters({
     if (!canSaveFilter) return;
     const trimmed = filterName.trim();
     if (!trimmed) return;
-    saveSavedFilter(storageKey, trimmed, activeFilterQuery);
+    const result = trySaveSavedFilter(storageKey, trimmed, activeFilterQuery);
+    if (!result.saved) {
+      setSaveError(true);
+      return;
+    }
+    setSaveError(false);
     setFilterName("");
     setIsSavingFilter(false);
   }
@@ -385,11 +404,15 @@ export function Filters({
             <input
               type="text"
               value={filterName}
-              onChange={(e) => setFilterName(e.target.value)}
+              onChange={(e) => {
+                setFilterName(e.target.value);
+                if (saveError) setSaveError(false);
+              }}
               onKeyDown={(e) => {
                 if (e.key === "Escape") {
                   setIsSavingFilter(false);
                   setFilterName("");
+                  setSaveError(false);
                 }
               }}
               maxLength={MAX_FILTER_NAME_LENGTH}
@@ -410,16 +433,25 @@ export function Filters({
               onClick={() => {
                 setIsSavingFilter(false);
                 setFilterName("");
+                setSaveError(false);
               }}
               className="min-h-11 min-w-11 muted inline-flex h-11 cursor-pointer items-center rounded-[var(--radius-button)] px-2.5 text-sm hover:bg-[var(--surface-2)] md:h-8 md:px-2 md:text-xs"
             >
               {dict["Cancelar"]}
             </button>
+            {saveError ? (
+              <p role="alert" className="w-full text-xs text-[var(--text-out)]">
+                {dict["Não foi possível salvar o filtro neste navegador."]}
+              </p>
+            ) : null}
           </form>
         ) : (
           <button
             type="button"
-            onClick={() => setIsSavingFilter(true)}
+            onClick={() => {
+              setSaveError(false);
+              setIsSavingFilter(true);
+            }}
             className="min-h-11 min-w-11 inline-flex h-11 cursor-pointer items-center gap-1 rounded-[var(--radius-button)] border border-[var(--border)] px-3 text-sm font-medium text-[var(--text-muted)] transition-colors hover:bg-[var(--surface-2)] md:h-8 md:px-2.5 md:text-xs"
           >
             <Bookmark className="size-3.5" aria-hidden="true" />
@@ -435,6 +467,7 @@ export function Filters({
             setQ("");
             setIsSavingFilter(false);
             setFilterName("");
+            setSaveError(false);
             router.push(pathname);
           }}
           className="min-h-11 min-w-11 muted inline-flex h-11 cursor-pointer items-center gap-1 rounded-[var(--radius-button)] px-3 text-sm hover:bg-[var(--surface-2)] md:h-8 md:px-2 md:text-xs"
@@ -451,40 +484,62 @@ export function Filters({
           className="mt-0.5 flex w-full flex-wrap items-center gap-1.5 border-t border-[var(--border)] pt-2"
         >
           <span className="muted text-xs font-medium">{dict["Filtros salvos"]}:</span>
-          {savedFilters.map((filter) => {
-            const active = activeFilterQuery === filter.query;
-            return (
-              <span
-                key={filter.id}
-                className={cn(
-                  "inline-flex items-center overflow-hidden rounded-[var(--radius-button)] border transition-colors",
-                  active
-                    ? "border-[var(--text-brand)] bg-[var(--color-save-soft)] text-[var(--text-brand)]"
-                    : "border-[var(--border)] text-[var(--text-muted)]",
-                )}
-              >
-                <button
-                  type="button"
-                  aria-pressed={active}
-                  onClick={() => handleApplySavedFilter(filter.query)}
-                  className="min-h-11 cursor-pointer px-3 text-sm font-medium hover:bg-[var(--surface-2)] md:h-7 md:min-h-7 md:px-2.5 md:text-xs"
-                >
-                  {filter.name}
-                </button>
-                <button
-                  type="button"
-                  aria-label={`${dict["Remover filtro salvo "]}${filter.name}`}
-                  onClick={() => removeSavedFilter(storageKey, filter.id)}
-                  className="min-h-11 min-w-9 inline-flex cursor-pointer items-center justify-center border-l border-[var(--border)] px-2 hover:bg-[var(--surface-2)] md:h-7 md:min-h-7 md:min-w-7 md:px-1.5"
-                >
-                  <X className="size-3" aria-hidden="true" />
-                </button>
-              </span>
-            );
-          })}
+          {savedFilters.map((filter) => (
+            <SavedFilterChip
+              key={filter.id}
+              filter={filter}
+              active={activeFilterQuery === filter.query}
+              removeLabel={`${dict["Remover filtro salvo "]}${filter.name}`}
+              onApply={() => handleApplySavedFilter(filter.query)}
+              onRemove={() => removeSavedFilter(storageKey, filter.id)}
+            />
+          ))}
         </div>
       ) : null}
     </div>
+  );
+}
+
+export function SavedFilterChip({
+  filter,
+  active,
+  removeLabel,
+  onApply,
+  onRemove,
+}: {
+  filter: SavedFilter;
+  active: boolean;
+  removeLabel: string;
+  onApply: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <span
+      className={cn(
+        "inline-flex max-w-full min-w-0 items-center overflow-hidden rounded-[var(--radius-button)] border transition-colors",
+        active
+          ? "border-[var(--text-brand)] bg-[var(--color-save-soft)] text-[var(--text-brand)]"
+          : "border-[var(--border)] text-[var(--text-muted)]",
+      )}
+    >
+      <button
+        type="button"
+        aria-pressed={active}
+        title={filter.name}
+        onClick={onApply}
+        className="min-h-11 min-w-0 cursor-pointer truncate px-3 text-sm font-medium hover:bg-[var(--surface-2)] md:h-7 md:min-h-7 md:px-2.5 md:text-xs"
+      >
+        {filter.name}
+      </button>
+      <button
+        type="button"
+        aria-label={removeLabel}
+        onClick={onRemove}
+        className="min-h-11 min-w-9 inline-flex shrink-0 cursor-pointer items-center justify-center border-l border-[var(--border)] px-2 hover:bg-[var(--surface-2)] md:h-7 md:min-h-7 md:min-w-7 md:px-1.5"
+      >
+        <X className="size-3" aria-hidden="true" />
+      </button>
+    </span>
   );
 }
 

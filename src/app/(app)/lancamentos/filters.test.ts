@@ -2,6 +2,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { I18nProvider } from "@/lib/i18n/context";
+import { getActivityDict } from "@/lib/i18n/dictionaries/activity";
 
 const state = vi.hoisted(() => ({ params: "" }));
 vi.mock("next/navigation", () => ({
@@ -12,12 +13,14 @@ vi.mock("next/navigation", () => ({
 
 import {
   Filters,
+  SavedFilterChip,
   buildSavedFilterHref,
   parseSavedFilters,
   removeSavedFilter,
   sanitizeFilterQuery,
   saveSavedFilter,
   savedFiltersStorageKey,
+  trySaveSavedFilter,
 } from "./filters";
 
 function createMockWindow(initial: Record<string, string> = {}) {
@@ -164,5 +167,54 @@ describe("saved filters in /lancamentos", () => {
     const afterRemove = removeSavedFilter(key, saved[0].id);
     expect(afterRemove).toEqual([]);
     expect(parseSavedFilters(store.get(key) ?? null)).toEqual([]);
+  });
+
+  it("sinaliza falha ao gravar no localStorage sem descartar filtros existentes nem disparar evento", () => {
+    const key = savedFiltersStorageKey("user-quota");
+    const initial = JSON.stringify([{ id: "existing-1", name: "Fixos", query: "nature=FIXED" }]);
+    const dispatchEvent = vi.fn();
+
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (k: string) => (k === key ? initial : null),
+        setItem: () => {
+          throw new Error("QuotaExceededError");
+        },
+      },
+      addEventListener: vi.fn(),
+      removeEventListener: vi.fn(),
+      dispatchEvent,
+    });
+
+    const result = trySaveSavedFilter(key, "Cartão", "acc=CARD");
+    expect(result.saved).toBe(false);
+    expect(result.filters).toEqual([{ id: "existing-1", name: "Fixos", query: "nature=FIXED" }]);
+    expect(dispatchEvent).not.toHaveBeenCalled();
+
+    expect(getActivityDict("pt-BR")["Não foi possível salvar o filtro neste navegador."]).toBe(
+      "Não foi possível salvar o filtro neste navegador.",
+    );
+    expect(getActivityDict("en")["Não foi possível salvar o filtro neste navegador."]).toBe(
+      "Could not save the filter in this browser.",
+    );
+  });
+
+  it("trunca nome longo sem espaços preservando title completo e botão X com shrink-0", () => {
+    const longName = "W".repeat(40);
+    const html = renderToStaticMarkup(
+      createElement(SavedFilterChip, {
+        filter: { id: "long-1", name: longName, query: "acc=CARD" },
+        active: false,
+        removeLabel: `Remover filtro salvo ${longName}`,
+        onApply: () => {},
+        onRemove: () => {},
+      }),
+    );
+
+    expect(html).toContain("max-w-full");
+    expect(html).toContain("min-w-0");
+    expect(html).toContain("truncate");
+    expect(html).toContain(`title="${longName}"`);
+    expect(html).toContain("shrink-0");
   });
 });
