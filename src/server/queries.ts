@@ -690,6 +690,7 @@ export async function getTransactions(userId: string, filters: TransactionFilter
       accountId: txTable.accountId,
       accountName: accountsTable.name,
       accountType: accountsTable.type,
+      accountFinanceMode: accountsTable.financeMode,
       isTransfer: txTable.isTransfer,
       isCardPayment: txTable.isCardPayment,
       transferGroupId: txTable.transferGroupId,

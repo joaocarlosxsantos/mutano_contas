@@ -2,9 +2,10 @@ import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 
-const { limitMock, selectCalls, ilikeCalls, whereCalls } = vi.hoisted(() => ({
+const { limitMock, selectCalls, selectFields, ilikeCalls, whereCalls } = vi.hoisted(() => ({
   limitMock: vi.fn(),
   selectCalls: [] as unknown[],
+  selectFields: [] as Array<Record<string, unknown> | undefined>,
   ilikeCalls: [] as Array<{ pattern: string }>,
   whereCalls: [] as SQL[],
 }));
@@ -22,8 +23,9 @@ vi.mock("drizzle-orm", async (importOriginal) => {
 
 vi.mock("@/db", () => ({
   db: {
-    select: () => {
+    select: (fields?: Record<string, unknown>) => {
       selectCalls.push(1);
+      selectFields.push(fields);
       const chain = {
         from: () => chain,
         leftJoin: () => chain,
@@ -45,6 +47,7 @@ vi.mock("@/db", () => ({
   },
 }));
 
+import { accounts as accountsTable } from "@/db/schema";
 import { getCreditCardsOverview, getTransactions } from "./queries";
 
 describe("queries optimizations and safety", () => {
@@ -112,5 +115,14 @@ describe("queries optimizations and safety", () => {
     expect(query.sql).toContain('"category_id" is null');
     expect(query.sql).toContain('"is_transfer" =');
     expect(query.params).toContain(false);
+  });
+
+  it("getTransactions inclui accountFinanceMode a partir de accounts.financeMode", async () => {
+    selectFields.length = 0;
+
+    await getTransactions("user-1", {});
+
+    const lastSelect = selectFields[selectFields.length - 1];
+    expect(lastSelect?.accountFinanceMode).toBe(accountsTable.financeMode);
   });
 });
