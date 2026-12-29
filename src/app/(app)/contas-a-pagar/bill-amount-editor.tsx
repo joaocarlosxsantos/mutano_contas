@@ -26,6 +26,7 @@ export type BillEditorSyncState = {
   billId: string;
   serverTotal: string;
   serverDueDay: string;
+  serverAmounts: Record<string, string>;
   participantIds: string[];
   total: string;
   dueDayVal: string;
@@ -39,16 +40,18 @@ function formatParticipantAmount(amountCents: number, locale: Locale): string {
 export function createBillEditorSyncState(input: BillEditorSyncInput): BillEditorSyncState {
   const serverTotal = input.totalCents ? formatCentsPlain(input.totalCents, input.locale) : "";
   const serverDueDay = input.dueDay != null ? String(input.dueDay) : "";
+  const serverAmounts = Object.fromEntries(
+    input.participants.map((p) => [p.id, formatParticipantAmount(p.amountCents, input.locale)]),
+  );
   return {
     billId: input.billId,
     serverTotal,
     serverDueDay,
+    serverAmounts,
     participantIds: input.participants.map((p) => p.id),
     total: serverTotal,
     dueDayVal: serverDueDay,
-    amounts: Object.fromEntries(
-      input.participants.map((p) => [p.id, formatParticipantAmount(p.amountCents, input.locale)]),
-    ),
+    amounts: { ...serverAmounts },
   };
 }
 
@@ -57,8 +60,9 @@ export function createBillEditorSyncState(input: BillEditorSyncInput): BillEdito
  * usuário já digitou no formulário:
  * - Troca de billId reseta o rascunho inteiro;
  * - total e dueDay só atualizam quando o valor vindo do servidor muda;
- * - participants só acrescenta IDs novos e remove IDs excluídos, preservando
- *   os valores digitados dos participantes mantidos.
+ * - participants acrescenta IDs novos, remove IDs excluídos, atualiza os
+ *   valores não editados pelo usuário quando o servidor recalcula e preserva
+ *   os valores já editados manualmente.
  */
 export function syncBillEditorState(
   current: BillEditorSyncState,
@@ -71,25 +75,30 @@ export function syncBillEditorState(
   const nextServerTotal = next.totalCents ? formatCentsPlain(next.totalCents, next.locale) : "";
   const nextServerDueDay = next.dueDay != null ? String(next.dueDay) : "";
   const nextIds = next.participants.map((p) => p.id);
+  const nextServerAmounts = Object.fromEntries(
+    next.participants.map((p) => [p.id, formatParticipantAmount(p.amountCents, next.locale)]),
+  );
 
   const totalChanged = nextServerTotal !== current.serverTotal;
   const dueDayChanged = nextServerDueDay !== current.serverDueDay;
   const idsChanged =
     nextIds.length !== current.participantIds.length ||
     nextIds.some((id, idx) => id !== current.participantIds[idx]);
+  const serverAmountsChanged =
+    idsChanged ||
+    next.participants.some((p) => nextServerAmounts[p.id] !== current.serverAmounts[p.id]);
 
-  if (!totalChanged && !dueDayChanged && !idsChanged) {
+  if (!totalChanged && !dueDayChanged && !serverAmountsChanged) {
     return current;
   }
 
-  const nextAmounts = idsChanged
+  const nextAmounts = serverAmountsChanged
     ? Object.fromEntries(
-        next.participants.map((p) => [
-          p.id,
-          Object.hasOwn(current.amounts, p.id)
-            ? current.amounts[p.id]
-            : formatParticipantAmount(p.amountCents, next.locale),
-        ]),
+        next.participants.map((p) => {
+          const hasLocal = Object.hasOwn(current.amounts, p.id);
+          const userEdited = hasLocal && current.amounts[p.id] !== current.serverAmounts[p.id];
+          return [p.id, userEdited ? current.amounts[p.id] : nextServerAmounts[p.id]];
+        }),
       )
     : current.amounts;
 
@@ -97,6 +106,7 @@ export function syncBillEditorState(
     billId: next.billId,
     serverTotal: nextServerTotal,
     serverDueDay: nextServerDueDay,
+    serverAmounts: nextServerAmounts,
     participantIds: nextIds,
     total: totalChanged ? nextServerTotal : current.total,
     dueDayVal: dueDayChanged ? nextServerDueDay : current.dueDayVal,

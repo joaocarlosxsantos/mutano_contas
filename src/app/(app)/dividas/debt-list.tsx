@@ -154,19 +154,21 @@ export async function saveEditableFieldValue(params: {
   onSave: (value: string) => Promise<{ error?: string; ok?: boolean }>;
   onError: (message: string | null) => void;
   fallbackError: string;
-}): Promise<boolean> {
-  if (params.current.trim() === params.value.trim()) return true;
+}): Promise<{ ok: boolean; nextValue: string }> {
+  if (params.current.trim() === params.value.trim()) {
+    return { ok: true, nextValue: params.current };
+  }
   params.onError(null);
   try {
     const res = await params.onSave(params.current);
     if (res?.error) {
       params.onError(res.error);
-      return false;
+      return { ok: false, nextValue: params.current };
     }
-    return true;
+    return { ok: true, nextValue: params.current };
   } catch {
     params.onError(params.fallbackError);
-    return false;
+    return { ok: false, nextValue: params.current };
   }
 }
 
@@ -210,13 +212,14 @@ function EditableField({
           onBlur={() => {
             if (current.trim() === value.trim()) return;
             start(async () => {
-              await saveEditableFieldValue({
+              const result = await saveEditableFieldValue({
                 current,
                 value,
                 onSave,
                 onError,
                 fallbackError: translatePlanning(locale, "Não foi possível concluir. Tente novamente."),
               });
+              setCurrent(result.nextValue);
             });
           }}
           onKeyDown={(e) => {

@@ -53,21 +53,18 @@ describe("dividas sync and async error guards", () => {
     expect(html).toContain('value="250,00"');
 
     const onError = vi.fn();
-    let typed = "1800,50";
-    const okOnServerError = await saveEditableFieldValue({
-      current: typed,
+    const onServerError = await saveEditableFieldValue({
+      current: "1800,50",
       value: "1500,00",
       onSave: async () => ({ error: "Valor inválido." }),
       onError,
       fallbackError: "Não foi possível concluir. Tente novamente.",
     });
-    expect(okOnServerError).toBe(false);
+    expect(onServerError).toEqual({ ok: false, nextValue: "1800,50" });
     expect(onError).toHaveBeenLastCalledWith("Valor inválido.");
-    expect(typed).toBe("1800,50");
 
-    typed = "1900,00";
-    const okOnRejection = await saveEditableFieldValue({
-      current: typed,
+    const onRejection = await saveEditableFieldValue({
+      current: "1900,00",
       value: "1500,00",
       onSave: async () => {
         throw new Error("network");
@@ -75,14 +72,17 @@ describe("dividas sync and async error guards", () => {
       onError,
       fallbackError: "Não foi possível concluir. Tente novamente.",
     });
-    expect(okOnRejection).toBe(false);
+    expect(onRejection).toEqual({ ok: false, nextValue: "1900,00" });
     expect(onError).toHaveBeenLastCalledWith("Não foi possível concluir. Tente novamente.");
-    expect(typed).toBe("1900,00");
 
     const source = readFileSync(join(__dirname, "debt-list.tsx"), "utf8");
-    expect(source).toContain("saveEditableFieldValue");
+    const editableIdx = source.indexOf("function EditableField(");
+    expect(editableIdx).toBeGreaterThan(-1);
+    const editableBody = source.slice(editableIdx);
+    expect(editableBody).toContain("saveEditableFieldValue(");
+    expect(editableBody).toContain("setCurrent(result.nextValue)");
     // Erro ao salvar não deve sobrescrever o texto digitado em onBlur
-    expect(source).not.toMatch(/onBlur[\s\S]*setCurrent\(value\)/);
+    expect(editableBody).not.toMatch(/onBlur[\s\S]*setCurrent\(value\)/);
   });
 
   it("ImportPluggyLoans catches rejected promises in loadLoans and handleImport", () => {
