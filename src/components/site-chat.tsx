@@ -96,8 +96,8 @@ export function SiteChat() {
   useEffect(() => () => request.current?.abort(), []);
 
   useEffect(() => {
-    // Respect existing navigation and the optional installation prompt, including dynamic height.
-    const selector = 'nav[aria-label="Navegação principal mobile"], nav[aria-label="Main mobile navigation"], [data-pwa-install-banner]';
+    // Respect existing navigation, optional installation prompt, and floating undo toast.
+    const selector = 'nav[aria-label="Navegação principal mobile"], nav[aria-label="Main mobile navigation"], [data-pwa-install-banner], [data-undo-toast="floating"]';
     const resize = new ResizeObserver(update);
     function update() {
       const rect = anchor.current?.getBoundingClientRect();

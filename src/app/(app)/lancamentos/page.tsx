@@ -294,20 +294,19 @@ export default async function TransactionsPage({
           ) : null}
 
           <Card className="min-w-0 p-0">
-            {plain.length ? (
-              <TransactionList
-                transactions={plain}
-                categories={plainCategories}
-                accounts={plainAccounts}
-                isFilteredByAccount={isFilteredByAccount}
-              />
-            ) : (
-              <EmptyState
-                icon={Receipt}
-                title={customRange ? dict["Nada lançado nesse período"] : `${dict["Nada lançado em "]}${monthLabel(ref, locale)}`}
-                description={manualEntry ? dict["Use o botão + para lançar ou importe um extrato."] : dict["Conecte e sincronize suas contas pelo Open Finance."]}
-              />
-            )}
+            <TransactionList
+              transactions={plain}
+              categories={plainCategories}
+              accounts={plainAccounts}
+              isFilteredByAccount={isFilteredByAccount}
+              emptyState={
+                <EmptyState
+                  icon={Receipt}
+                  title={customRange ? dict["Nada lançado nesse período"] : `${dict["Nada lançado em "]}${monthLabel(ref, locale)}`}
+                  description={manualEntry ? dict["Use o botão + para lançar ou importe um extrato."] : dict["Conecte e sincronize suas contas pelo Open Finance."]}
+                />
+              }
+            />
           </Card>
         </div>
 

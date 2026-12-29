@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
+import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
 import { accounts, categories, categoryRules, transactions, type CategoryKind, type ExpenseNature } from "@/db/schema";
 import { isInvoicePaymentLine } from "@/lib/import-filters";
@@ -110,6 +110,68 @@ export async function learnCategoryRule(
       },
     });
   return { ok: true, pattern: normalized.merchantKey };
+}
+
+/**
+ * Reverts a single user-learned rule increment when an immediate recategorization is undone.
+ * Deletes the rule if it was just created (matchCount <= 1) or decrements matchCount otherwise,
+ * strictly scoped to the same user, pattern, expected category, and USER source.
+ */
+export async function revertLearnedCategoryRule(
+  dbClient: DbOrTx,
+  params: { userId: string; description: string; expectedCategoryId: string },
+): Promise<{ reverted: boolean; pattern?: string }> {
+  const { userId, description, expectedCategoryId } = params;
+  if (!userId || !description || !expectedCategoryId) return { reverted: false };
+  const normalized = normalizeDescription(description);
+  if (!normalized.merchantKey) return { reverted: false };
+
+  const [existing] = await dbClient
+    .select({
+      id: categoryRules.id,
+      categoryId: categoryRules.categoryId,
+      source: categoryRules.source,
+      matchCount: categoryRules.matchCount,
+    })
+    .from(categoryRules)
+    .where(and(eq(categoryRules.userId, userId), eq(categoryRules.normalizedPattern, normalized.merchantKey)))
+    .limit(1);
+
+  if (!existing || existing.categoryId !== expectedCategoryId || existing.source !== "USER") {
+    return { reverted: false };
+  }
+
+  if (existing.matchCount <= 1) {
+    await dbClient
+      .delete(categoryRules)
+      .where(
+        and(
+          eq(categoryRules.id, existing.id),
+          eq(categoryRules.userId, userId),
+          eq(categoryRules.categoryId, expectedCategoryId),
+          eq(categoryRules.source, "USER"),
+          lte(categoryRules.matchCount, 1),
+        ),
+      );
+  } else {
+    await dbClient
+      .update(categoryRules)
+      .set({
+        matchCount: sql`${categoryRules.matchCount} - 1`,
+        updatedAt: new Date(),
+      })
+      .where(
+        and(
+          eq(categoryRules.id, existing.id),
+          eq(categoryRules.userId, userId),
+          eq(categoryRules.categoryId, expectedCategoryId),
+          eq(categoryRules.source, "USER"),
+          gt(categoryRules.matchCount, 1),
+        ),
+      );
+  }
+
+  return { reverted: true, pattern: normalized.merchantKey };
 }
 
 export type LearnCategoryRuleItem = {
