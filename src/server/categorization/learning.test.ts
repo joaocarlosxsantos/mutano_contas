@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeDescription } from "./normalize";
-import { matchLearnedRule, matchLearnedRuleWithSimilarity, buildRulesLookupMap, learnCategoryRule, learnCategoryRulesBatch } from "./learning";
+import { matchLearnedRule, matchLearnedRuleWithSimilarity, buildRulesLookupMap, learnCategoryRule, learnCategoryRulesBatch, bootstrapUserRulesFromHistory } from "./learning";
 
 describe("Categorization learning logic", () => {
   it("normalizes descriptions consistently for rule learning", () => {
@@ -138,5 +138,37 @@ describe("Categorization learning logic", () => {
     expect(batch).toHaveLength(2);
     expect(batch.find((r) => r.categoryId === "cat_food")?.matchCount).toBe(2);
     expect(batch.find((r) => r.categoryId === "cat_transport")?.matchCount).toBe(1);
+  });
+
+  it("bootstrapUserRulesFromHistory ignora PAGAMENTO COM SALDO (INCOME) para não poluir regras aprendidas", async () => {
+    const insertedBatches: unknown[] = [];
+    const db = {
+      select: () => ({
+        from: () => ({
+          innerJoin: () => ({
+            where: async () => [
+              { description: "PAGAMENTO COM SALDO", categoryId: "cat_salary", kind: "INCOME", nature: "FIXED", date: new Date(), origin: "PLUGGY" },
+              { description: "SALARIO EMPRESA", categoryId: "cat_salary", kind: "INCOME", nature: "FIXED", date: new Date(), origin: "PLUGGY" },
+            ],
+          }),
+        }),
+      }),
+      insert: () => ({
+        values: (rows: unknown) => {
+          insertedBatches.push(rows);
+          return {
+            onConflictDoNothing: () => ({
+              returning: async () => [{ id: "rule-1" }],
+            }),
+          };
+        },
+      }),
+    } as never;
+
+    const count = await bootstrapUserRulesFromHistory(db, "user-1");
+    expect(count).toBe(1);
+    expect(insertedBatches).toHaveLength(1);
+    const batch = insertedBatches[0] as Array<{ normalizedPattern: string }>;
+    expect(batch.map((r) => r.normalizedPattern)).toEqual(["SALARIO EMPRESA"]);
   });
 });

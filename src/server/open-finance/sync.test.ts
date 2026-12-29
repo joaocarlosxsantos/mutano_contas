@@ -539,4 +539,127 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
     const query = new PgDialect().sqlToQuery(invoicePredicates[0]!);
     expect(query.params).toContain("owner");
   });
+
+  it("pagamento parcial nos dois lados: ignora PAGAMENTO COM SALDO no cartão e marca isCardPayment no débito bancário sem virar Salário", async () => {
+    const inserted: Array<Record<string, unknown>> = [];
+    mocks.select.mockImplementation(() => {
+      let table: unknown, predicate: SQL;
+      const rows = () => {
+        if (table === openFinanceConnections) {
+          const params = new PgDialect().sqlToQuery(predicate).params;
+          return params.includes("owner") ? [{ ...connection }] : [];
+        }
+        if (table === accounts) {
+          return [
+            { id: "acc-bank", name: "Itaú", type: "CHECKING", externalAccountId: "remote-bank", closingDay: null, dueDay: null },
+            { id: "acc-card", name: "Cartão Itaú", type: "CREDIT_CARD", externalAccountId: "remote-card", closingDay: 25, dueDay: 5 },
+          ];
+        }
+        if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+        if (table === openFinanceInvoices) return [{ dueDate: new Date("2026-12-05T00:00:00Z"), totalAmountCents: 700_000 }];
+        return [];
+      };
+      const query = { from: (value: unknown) => { table = value; return query; }, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
+      return query;
+    });
+    mocks.remote.mockResolvedValue([
+      { id: "remote-bank", type: "BANK", currencyCode: "BRL", balance: 1000 },
+      { id: "remote-card", type: "CREDIT", currencyCode: "BRL", balance: 3000 },
+    ]);
+    mocks.remoteTx.mockImplementation(async (_apiKey: string, remoteAccountId: string) => {
+      if (remoteAccountId === "remote-bank") {
+        return {
+          transactions: [
+            { id: "bank-partial", accountId: "remote-bank", date: "2026-11-28T12:00:00Z", amount: 4000, type: "DEBIT", status: "POSTED", description: "Pagamento de fatura Fatura Paga Latam Pass I", currencyCode: "BRL" },
+          ],
+          invalid: 0,
+        };
+      }
+      return {
+        transactions: [
+          { id: "card-partial", accountId: "remote-card", date: "2026-11-28T12:00:00Z", amount: 4000, type: "CREDIT", status: "PENDING", description: "PAGAMENTO COM SALDO", currencyCode: "BRL" },
+          { id: "card-refund", accountId: "remote-card", date: "2026-11-27T12:00:00Z", amount: 120, type: "CREDIT", status: "POSTED", description: "ESTORNO UBER", currencyCode: "BRL" },
+          { id: "card-cashback", accountId: "remote-card", date: "2026-11-27T12:00:00Z", amount: 50, type: "CREDIT", status: "POSTED", description: "CASHBACK ITAU", currencyCode: "BRL" },
+        ],
+        invalid: 0,
+      };
+    });
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      select: mocks.select,
+      update: () => ({ set: () => ({ where: async () => {} }) }),
+      insert: () => ({
+        values: (rows: Array<Record<string, unknown>>) => {
+          inserted.push(...rows);
+          return { onConflictDoUpdate: async () => {} };
+        },
+      }),
+    }));
+
+    const result = await syncOpenFinanceForUser("owner", id, "manual");
+    expect(result).toMatchObject({ ok: true, status: "UPDATED" });
+    // PAGAMENTO COM SALDO foi ignorado na inserção (Opção C)
+    expect(inserted.find((r) => r.externalId === "card-partial")).toBeUndefined();
+    // Débito bancário parcial pareado com o crédito no cartão foi marcado como isCardPayment = true
+    expect(inserted.find((r) => r.externalId === "bank-partial")).toMatchObject({ isCardPayment: true, amountCents: 400_000 });
+    // Estorno e cashback continuam importados normalmente como INCOME sem isCardPayment
+    expect(inserted.find((r) => r.externalId === "card-refund")).toMatchObject({ kind: "INCOME", isCardPayment: false, amountCents: 12_000 });
+    expect(inserted.find((r) => r.externalId === "card-cashback")).toMatchObject({ kind: "INCOME", isCardPayment: false, amountCents: 5_000 });
+  });
+
+  it("registro já existente PAGAMENTO COM SALDO (PENDING -> POSTED) atualiza status e isCardPayment=true sem sobrescrever categoryId", async () => {
+    const updatedRows: Array<{ table: unknown; values: Record<string, unknown> }> = [];
+    const inserted: Array<Record<string, unknown>> = [];
+    mocks.select.mockImplementation(() => {
+      let table: unknown, predicate: SQL;
+      const rows = () => {
+        if (table === openFinanceConnections) {
+          const params = new PgDialect().sqlToQuery(predicate).params;
+          return params.includes("owner") ? [{ ...connection }] : [];
+        }
+        if (table === accounts) {
+          return [{ id: "acc-card", name: "Cartão Itaú", type: "CREDIT_CARD", externalAccountId: "remote-card", closingDay: 25, dueDay: 5 }];
+        }
+        if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+        if (table === transactions) return [{ externalId: "card-existing-pending" }];
+        return [];
+      };
+      const query = { from: (value: unknown) => { table = value; return query; }, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
+      return query;
+    });
+    mocks.remote.mockResolvedValue([{ id: "remote-card", type: "CREDIT", currencyCode: "BRL", balance: 3000 }]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [
+        { id: "card-existing-pending", accountId: "remote-card", date: "2026-11-28T12:00:00Z", amount: 4000, type: "CREDIT", status: "POSTED", description: "PAGAMENTO COM SALDO", currencyCode: "BRL" },
+      ],
+      invalid: 0,
+    });
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      select: mocks.select,
+      update: (table: unknown) => ({
+        set: (values: Record<string, unknown>) => ({
+          where: async () => {
+            updatedRows.push({ table, values });
+          },
+        }),
+      }),
+      insert: () => ({
+        values: (rows: Array<Record<string, unknown>>) => {
+          inserted.push(...rows);
+          return { onConflictDoUpdate: async () => {} };
+        },
+      }),
+    }));
+
+    const result = await syncOpenFinanceForUser("owner", id, "manual");
+    expect(result).toMatchObject({ ok: true, imported: 1, accounts: [{ inserted: 0, updated: 1 }] });
+    expect(inserted).toHaveLength(0);
+    const txUpdate = updatedRows.find((u) => u.table === transactions);
+    expect(txUpdate?.values).toMatchObject({
+      externalStatus: "POSTED",
+      isCardPayment: true,
+      amountCents: 400_000,
+    });
+    // Nunca sobrescreve categoryId existente
+    expect(txUpdate?.values).not.toHaveProperty("categoryId");
+  });
 });

@@ -170,6 +170,33 @@ describe("Previsão robusta do Telegram", () => {
     expect(fullyPaid.daily.availableForRestOfMonthCents).toBe(100000);
   });
 
+  it("ignora PAGAMENTO COM SALDO (INCOME no cartão) como receita no spendingForecast mesmo se isCardPayment ainda for false", () => {
+    const entries = [
+      entry("2026-11-10", 400_000, {
+        accountId: "card-1",
+        accountType: "CREDIT_CARD",
+        kind: "INCOME",
+        description: "PAGAMENTO COM SALDO",
+        isCardPayment: false,
+      }),
+      entry("2026-11-10", 100_000, {
+        accountId: "chk-1",
+        accountType: "CHECKING",
+        kind: "INCOME",
+        description: "Salário",
+        isCardPayment: false,
+      }),
+    ];
+    const result = spendingForecast({
+      today: "2026-11-14",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 0,
+    });
+    // Renda recebida é só R$ 1.000 (Salário), nunca R$ 5.000
+    expect(result.forecast.projectedBalanceCents).toBe(100_000);
+  });
+
   it("ajusta a janela até o próximo salário (dia 15 vs dia 5 do próximo mês)", () => {
     // Hoje dia 10, salário dia 15 -> janela de 5 dias (10, 11, 12, 13, 14)
     const until15 = spendingForecast({

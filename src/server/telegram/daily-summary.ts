@@ -1,7 +1,8 @@
 import { withOpenFinanceAge } from "@/server/open-finance/data-age";
 import { and, eq, gte, isNull, lt, notExists, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { telegramDeliveries, telegramLinks, telegramPreferences, transactions } from "@/db/schema";
+import { accounts, telegramDeliveries, telegramLinks, telegramPreferences, transactions } from "@/db/schema";
+import { notCardInvoicePaymentSql } from "@/server/card-payments";
 import { getNowInSaoPaulo, todayRef } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
 import { getBalances } from "@/server/queries";
@@ -134,11 +135,13 @@ export async function loadPeriodMovements(
       total: sql<number>`coalesce(sum(${transactions.amountCents}), 0)::int`,
     })
     .from(transactions)
+    .leftJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
     .where(
       and(
         eq(transactions.userId, userId),
         eq(transactions.isTransfer, false),
         eq(transactions.isCardPayment, false),
+        notCardInvoicePaymentSql(transactions, accounts),
         or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")),
         gte(transactions.date, start),
         lt(transactions.date, end),
@@ -180,11 +183,13 @@ export async function loadYesterdayMovements(
       total: sql<number>`coalesce(sum(${transactions.amountCents}), 0)::int`,
     })
     .from(transactions)
+    .leftJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
     .where(
       and(
         eq(transactions.userId, userId),
         eq(transactions.isTransfer, false),
         eq(transactions.isCardPayment, false),
+        notCardInvoicePaymentSql(transactions, accounts),
         or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")),
         gte(transactions.date, start),
         lt(transactions.date, end),

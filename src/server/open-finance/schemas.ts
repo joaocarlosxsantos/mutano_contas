@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isInvoicePaymentLine } from "@/lib/import-filters";
 import { MAX_CENTS } from "@/lib/money";
 
 const optionalCardDate = z.union([z.string().date(), z.string().datetime({ offset: true })]).nullish().catch(null);
@@ -95,11 +96,19 @@ export function isCompatiblePluggyAccount(localType: string, remoteType: "BANK" 
   return (localType === "CREDIT_CARD") === (remoteType === "CREDIT");
 }
 
-export function isCardPayment(accountType: "BANK" | "CREDIT", transaction: { type: "DEBIT" | "CREDIT"; operationType?: string | null }): boolean {
-  return accountType === "CREDIT" && transaction.type === "CREDIT" && transaction.operationType === "PAGAMENTO_FATURA";
+export function isCardPayment(
+  accountType: "BANK" | "CREDIT",
+  transaction: { type: "DEBIT" | "CREDIT"; operationType?: string | null; description?: string | null },
+): boolean {
+  if (accountType !== "CREDIT" || transaction.type !== "CREDIT") return false;
+  if (transaction.operationType === "PAGAMENTO_FATURA") return true;
+  return Boolean(transaction.description && isInvoicePaymentLine(transaction.description));
 }
 
-export function shouldImportPluggyTransaction(accountType: "BANK" | "CREDIT", transaction: { type: "DEBIT" | "CREDIT"; operationType?: string | null }): boolean {
+export function shouldImportPluggyTransaction(
+  accountType: "BANK" | "CREDIT",
+  transaction: { type: "DEBIT" | "CREDIT"; operationType?: string | null; description?: string | null },
+): boolean {
   return !isCardPayment(accountType, transaction);
 }
 

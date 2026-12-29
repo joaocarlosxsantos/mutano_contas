@@ -211,4 +211,30 @@ describe("buildCashFlowTimeline", () => {
     const custom30 = summarizeCashFlowHorizon(result.points, 30);
     expect(custom30.endingBalanceCents).toBe(79_000);
   });
+
+  it("abate pagamento parcial de fatura já realizado antes de hoje e agenda apenas o restante em aberto", () => {
+    const result = buildCashFlowTimeline({
+      today: "2026-04-10",
+      startingBalanceCents: 500_000,
+      scheduledTransactions: [
+        {
+          date: "2026-04-08",
+          description: "Pagamento de fatura Latam Pass",
+          amountCents: 400_000,
+          kind: "EXPENSE",
+          isCardPayment: true,
+        },
+      ],
+      recurringRules: [],
+      bills: [],
+      cardInvoices: [
+        { cardName: "Cartão Itaú", dueDate: "2026-04-20", remainingCents: 700_000 },
+      ],
+    });
+
+    const dueDay = result.points.find((p) => p.date === "2026-04-20");
+    // Fatura de R$ 7.000 com R$ 4.000 já pagos -> apenas R$ 3.000 restantes agendados no vencimento
+    expect(dueDay?.outflowsCents).toBe(300_000);
+    expect(result.summary30.endingBalanceCents).toBe(200_000);
+  });
 });

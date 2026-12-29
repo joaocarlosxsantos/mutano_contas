@@ -72,7 +72,7 @@ export function TransactionList({
           {dict["Lançamentos"]}
         </span>
         <div className="flex max-w-full flex-wrap items-center gap-2">
-          {transactions.some((transaction) => !transaction.categoryId && !transaction.isTransfer) ? (
+          {transactions.some((transaction) => !transaction.categoryId && !transaction.isTransfer && !(transaction.isCard && transaction.isCardPayment)) ? (
             <Button
               type="button"
               variant="outline"
@@ -147,7 +147,7 @@ export function TransactionList({
       <div className="divide-y divide-[var(--line)]">
         {grouped.map(([date, items]) => {
           const dayTotalCents = items
-            .filter((t) => !t.isTransfer)
+            .filter((t) => !t.isTransfer && !(t.isCard && t.isCardPayment))
             .reduce(
               (acc, t) => acc + (t.kind === "INCOME" ? t.amountCents : -t.amountCents),
               0,
@@ -220,10 +220,11 @@ function Row({
   const canSplit = tx.kind === "EXPENSE" && !tx.isTransfer;
   const isSplit = Boolean(tx.splits && tx.splits.length > 0);
   const isPairedTransfer = Boolean(tx.transferGroupId);
+  const isCardBillPaymentCredit = tx.isCard && tx.kind === "INCOME" && Boolean(tx.isCardPayment);
   const canEdit = canEditTransaction(tx, manualEntry);
 
   const showSignedTransfer = isPairedTransfer && Boolean(isFilteredByAccount);
-  const isNeutralValue = tx.isTransfer && !showSignedTransfer;
+  const isNeutralValue = (tx.isTransfer && !showSignedTransfer) || isCardBillPaymentCredit;
 
   const valueSignal = isNeutralValue
     ? ""
@@ -376,16 +377,16 @@ function Row({
     <li id={`transaction-${tx.id}`} className={cn("flex min-h-14 scroll-mt-24 flex-wrap items-center gap-2 px-4 py-3 transition-opacity target:bg-[var(--surface-2)]", pending && "opacity-50")}>
       <span
         className="hidden size-2 shrink-0 rounded-full md:block"
-        style={{ background: tx.categoryColor ?? "var(--text-muted)" }}
+        style={{ background: isCardBillPaymentCredit ? "var(--text-muted)" : (tx.categoryColor ?? "var(--text-muted)") }}
         aria-hidden
       />
 
       <div className="min-w-[140px] flex-1">
         <button type="button" aria-haspopup="dialog" onClick={() => setCategoryOpen(true)} className="min-h-11 max-w-full cursor-pointer text-left text-sm font-medium text-[var(--text)]" aria-label={`${dict["Ver "]}${tx.description}`}>
-          <span className="block line-clamp-2 break-words">{tx.description}</span><span className="block text-xs font-normal text-[var(--text-muted)] md:hidden">{tx.categoryName ?? dict["Sem categoria"]}</span>
+          <span className="block line-clamp-2 break-words">{tx.description}</span><span className="block text-xs font-normal text-[var(--text-muted)] md:hidden">{isCardBillPaymentCredit ? dict["pagamento de fatura"] : (tx.categoryName ?? dict["Sem categoria"])}</span>
         </button>
         <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-muted)]">
-          {!tx.isTransfer || tx.origin === "PLUGGY" ? (
+          {!isCardBillPaymentCredit && (!tx.isTransfer || tx.origin === "PLUGGY") ? (
             <select
               aria-label={dict["Categoria"]}
               value={tx.categoryId ?? ""}
@@ -540,7 +541,9 @@ function Row({
             }}
           />
         )}
-        {!tx.isTransfer || tx.origin === "PLUGGY" ? <Field label={dict["Categoria"]}>
+        {isCardBillPaymentCredit ? (
+          <p className="text-sm text-[var(--text-muted)]">{dict["Pagamento de fatura do cartão — fora das receitas."]}</p>
+        ) : !tx.isTransfer || tx.origin === "PLUGGY" ? <Field label={dict["Categoria"]}>
           <Select value={tx.categoryId ?? ""} disabled={pending} onChange={(e) => chooseCategory(e.target.value)}>
             <option value="">{dict["Sem categoria"]}</option>{options.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
           </Select>

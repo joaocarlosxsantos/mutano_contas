@@ -3,6 +3,8 @@ import { db } from "@/db";
 import { accounts, categories, openFinanceConnections, openFinanceInvoices, transactions } from "@/db/schema";
 import { currentMonthRef, getNowInSaoPaulo, monthRefToParam } from "@/lib/dates";
 import { formatCents } from "@/lib/money";
+import { isCardInvoicePaymentTransaction } from "@/lib/import-filters";
+import { isCardInvoicePaymentSql, notCardInvoicePaymentSql } from "@/server/card-payments";
 import { openFinanceAgeLine, openFinanceDataDate } from "@/server/open-finance/data-age";
 import {
   getAvgMonthlyCostCents,
@@ -176,11 +178,13 @@ async function loadTodayMovements(userId: string, now: Date) {
       total: sql<number>`coalesce(sum(${transactions.amountCents}), 0)::int`,
     })
     .from(transactions)
+    .leftJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
     .where(
       and(
         eq(transactions.userId, userId),
         eq(transactions.isTransfer, false),
         eq(transactions.isCardPayment, false),
+        notCardInvoicePaymentSql(transactions, accounts),
         or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")),
         gte(transactions.date, start),
         lt(transactions.date, end),
@@ -372,12 +376,13 @@ export async function getExternalRecentTransactionsData(
   ];
 
   if (options.type === "TRANSFER") {
-    conditions.push(or(eq(transactions.isTransfer, true), eq(transactions.isCardPayment, true))!);
+    conditions.push(or(eq(transactions.isTransfer, true), eq(transactions.isCardPayment, true), isCardInvoicePaymentSql(transactions, accounts))!);
   } else if (options.type === "INCOME") {
     conditions.push(
       eq(transactions.isTransfer, false),
       eq(transactions.isCardPayment, false),
       eq(transactions.kind, "INCOME"),
+      notCardInvoicePaymentSql(transactions, accounts),
     );
   } else if (options.type === "EXPENSE") {
     conditions.push(
@@ -403,6 +408,7 @@ export async function getExternalRecentTransactionsData(
       invoiceRef: transactions.invoiceRef,
       accountId: transactions.accountId,
       accountName: accounts.name,
+      accountType: accounts.type,
       categoryId: transactions.categoryId,
       categoryName: categories.name,
     })
@@ -414,8 +420,16 @@ export async function getExternalRecentTransactionsData(
     .limit(limit);
 
   const items = rows.map((row) => {
+    const effectiveCardPayment =
+      row.isCardPayment ||
+      isCardInvoicePaymentTransaction({
+        accountType: row.accountType,
+        kind: row.kind,
+        description: row.description,
+        isCardPayment: row.isCardPayment,
+      });
     const type: ExternalTransactionTypeFilter =
-      row.isTransfer || row.isCardPayment ? "TRANSFER" : row.kind === "INCOME" ? "INCOME" : "EXPENSE";
+      row.isTransfer || effectiveCardPayment ? "TRANSFER" : row.kind === "INCOME" ? "INCOME" : "EXPENSE";
 
     return {
       id: row.id,
@@ -428,11 +442,11 @@ export async function getExternalRecentTransactionsData(
       nature: row.nature,
       accountId: row.accountId,
       accountName: row.accountName ?? null,
-      categoryId: row.categoryId ?? null,
-      categoryName: row.categoryName ?? null,
+      categoryId: effectiveCardPayment && row.accountType === "CREDIT_CARD" ? null : row.categoryId ?? null,
+      categoryName: effectiveCardPayment && row.accountType === "CREDIT_CARD" ? null : row.categoryName ?? null,
       origin: row.origin,
       isTransfer: row.isTransfer,
-      isCardPayment: row.isCardPayment,
+      isCardPayment: effectiveCardPayment,
       installmentNumber: row.installmentNumber ?? null,
       installmentTotal: row.installmentTotal ?? null,
       invoiceRef: row.invoiceRef ?? null,

@@ -114,4 +114,16 @@ describe("setTransactionCategory", () => {
     expect(result).toEqual({ error: "DB failure" });
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
   });
+
+  it("preserva escolha manual de categoria mas não aprende regra global para pagamento de fatura", async () => {
+    mocks.selectQueue = [
+      [{ description: "Pagamento de fatura Latam Pass", kind: "EXPENSE", isCardPayment: true }],
+      [{ id: "cat-fatura", nature: "VARIABLE" }],
+    ];
+
+    const result = await setTransactionCategory("tx-bill", "cat-fatura");
+    expect(result).toEqual({ ok: true });
+    expect(mocks.updateSetCalls[0]).toMatchObject({ categoryId: "cat-fatura" });
+    expect(mocks.learnCategoryRule).not.toHaveBeenCalled();
+  });
 });

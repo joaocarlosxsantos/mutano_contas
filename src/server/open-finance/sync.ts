@@ -2,7 +2,7 @@ import { and, eq, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, categories, categoryRules, openFinanceConnections, openFinanceCredentials, openFinanceDeleted, openFinanceInvoices, transactions } from "@/db/schema";
 import { getProfileRestriction } from "@/server/usage-profile";
-import { amountToCents, isCompatiblePluggyAccount, openFinanceConnectionIdSchema, shouldImportPluggyTransaction, transactionKind } from "./schemas";
+import { amountToCents, isCardPayment, isCompatiblePluggyAccount, openFinanceConnectionIdSchema, shouldImportPluggyTransaction, transactionKind } from "./schemas";
 import { decryptSecret } from "./crypto";
 import { authenticatePluggy, getPluggyAccounts, getPluggyBills, getPluggyInvestmentSnapshot, investmentRemoteId, getPluggyItemStatus, getPluggyTransactions, PluggyHttpError, pluggyErrorForUser } from "./client";
 import { todayRef } from "@/lib/dates";
@@ -12,7 +12,7 @@ import { anchorPluggyCivilDate, isBeforeCutoff } from "./cutoff";
 import { categorizeBatch, getCategorizerProvider, type CategorizationCategory } from "@/server/categorization";
 import { isExternalIdentityTombstoned } from "./deletion-policy";
 import { findMatchingIngestTransaction, type ExistingIngestRow } from "./reconcile-ingest";
-import { matchCardPaymentDebit } from "@/lib/import-filters";
+import { matchBankDebitToCardPaymentCredit, matchCardPaymentDebit, type CardPaymentCreditSignal } from "@/lib/import-filters";
 
 import { notificationDispatcher } from "@/server/notifications/dispatcher";
 import { describeSyncFailure, pluggyItemFailure, type SyncStage } from "./sync-failure";
@@ -203,6 +203,25 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           })
           : []),
       ];
+      const cardPaymentCredits: CardPaymentCreditSignal[] = prepared.flatMap((entry) => {
+        if (entry.remote.type !== "CREDIT") return [];
+        const entryBillMonth = new Map(entry.bills.map((bill) => [bill.id, new Date(bill.dueDate).toISOString().slice(0, 7)]));
+        const signals: CardPaymentCreditSignal[] = [];
+        for (const row of entry.transactions.transactions) {
+          if (row.accountId !== entry.remote.id || row.currencyCode !== "BRL") continue;
+          if (isBeforeCutoff(row.date, cutoff)) continue;
+          if (!isCardPayment("CREDIT", row)) continue;
+          let value: number | null;
+          try { value = amountToCents(row.amount); } catch { continue; }
+          if (value === null || value === 0) continue;
+          const date = anchorPluggyCivilDate(row.date);
+          const billId = row.billId ?? row.creditCardMetadata?.billId;
+          const invoiceRef = (billId ? entryBillMonth.get(billId) : row.billForecastDate?.slice(0, 7))
+            ?? resolveTransactionInvoiceRef({ accountType: entry.local.type, closingDay: entry.local.closingDay, dueDay: entry.local.dueDay, date });
+          signals.push({ accountId: entry.local.id, date: date.toISOString().slice(0, 10), amountCents: Math.abs(value), invoiceRef });
+        }
+        return signals;
+      });
       for (const batch of prepared) {
         signal?.throwIfAborted();
         const [current] = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, batch.local.id), eq(accounts.userId, userId), eq(accounts.externalConnectionId, connection.id), eq(accounts.financeMode, "integracao"), eq(accounts.archived, false))).for("update").limit(1);
@@ -229,11 +248,38 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
         const availableIngestRows: ExistingIngestRow[] = ingestRowsRaw.filter((row) => row.externalId?.startsWith("ingest:"));
         await tx.update(accounts).set(batch.remote.type === "BANK" ? { bankBalanceCents: batch.snapshot, bankBalanceAt: batch.snapshotAt } : { bankBalanceCents: batch.snapshot, bankBalanceAt: batch.snapshotAt, creditLimitCents: amountToCents(batch.remote.creditData?.creditLimit), availableCreditCents: amountToCents(batch.remote.creditData?.availableCreditLimit), creditSnapshotAt: batch.snapshotAt }).where(and(eq(accounts.id, batch.local.id), eq(accounts.userId, userId), eq(accounts.financeMode, "integracao")));
         const validRows: Array<{ row: typeof batch.transactions.transactions[number]; amountCents: number; kind: ReturnType<typeof transactionKind>; date: Date; invoiceRef: string | null; installmentNumber: number | null; installmentTotal: number | null; matchedIngest: ExistingIngestRow | null; wasExisting: boolean }> = [];
+        const existingCardPaymentUpdates: Array<{ externalId: string; date: Date; description: string; amountCents: number; kind: ReturnType<typeof transactionKind>; externalStatus: string; invoiceRef: string | null }> = [];
+        const seenLegacyCardPayments = new Set<string>();
         for (const row of batch.transactions.transactions) {
           if (row.accountId !== batch.remote.id) { batch.summary.invalid++; continue; }
           if (isBeforeCutoff(row.date, cutoff)) { batch.summary.ignoredByDate++; continue; }
           if (isExternalIdentityTombstoned(row.id, tombstonedExternalIds)) { batch.summary.ignoredByTombstone++; continue; }
-          if (!shouldImportPluggyTransaction(batch.remote.type, row)) { batch.summary.ignoredByType++; continue; }
+          if (!shouldImportPluggyTransaction(batch.remote.type, row)) {
+            if (!existingExternalIds.has(row.id)) { batch.summary.ignoredByType++; continue; }
+            if (seenLegacyCardPayments.has(row.id)) { batch.summary.invalid++; continue; }
+            if (row.currencyCode !== "BRL") { batch.summary.invalid++; continue; }
+            let legacyValue: number | null;
+            try { legacyValue = amountToCents(row.amount); } catch { batch.summary.invalid++; continue; }
+            if (legacyValue === null || legacyValue === 0) { batch.summary.invalid++; continue; }
+            const legacyDate = anchorPluggyCivilDate(row.date);
+            const legacyBillId = row.billId ?? row.creditCardMetadata?.billId;
+            const legacyInvoiceRef = batch.local.type === "CREDIT_CARD"
+              ? (legacyBillId ? billMonth.get(legacyBillId) : row.billForecastDate?.slice(0, 7))
+                ?? resolveTransactionInvoiceRef({ accountType: batch.local.type, closingDay: batch.local.closingDay, dueDay: batch.local.dueDay, date: legacyDate })
+              : null;
+            seenLegacyCardPayments.add(row.id);
+            existingCardPaymentUpdates.push({
+              externalId: row.id,
+              date: legacyDate,
+              description: row.description,
+              amountCents: Math.abs(legacyValue),
+              kind: transactionKind(batch.remote.type, row.type),
+              externalStatus: row.status,
+              invoiceRef: legacyInvoiceRef,
+            });
+            batch.summary.updated++;
+            continue;
+          }
           if (row.currencyCode !== "BRL") { batch.summary.invalid++; continue; }
           let value: number | null;
           try { value = amountToCents(row.amount); } catch { batch.summary.invalid++; continue; }
@@ -277,7 +323,7 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           if (wasExisting || matchedIngest) batch.summary.updated++;
           else batch.summary.inserted++;
         }
-        const categorized = await categorizeBatch(validRows.map(({ row, kind }) => ({ description: row.description, kind, operationType: row.operationType, payeeMCC: row.creditCardMetadata?.payeeMCC })), { categories: categoryOptions, userRules, providerCache, ownAccountNames: ownAccountRows.map((account) => account.name), provider: getCategorizerProvider() });
+        const categorized = await categorizeBatch(validRows.map(({ row, kind }) => ({ description: row.description, kind, operationType: row.operationType, payeeMCC: row.creditCardMetadata?.payeeMCC, accountType: batch.local.type })), { categories: categoryOptions, userRules, providerCache, ownAccountNames: ownAccountRows.map((account) => account.name), provider: getCategorizerProvider() });
         signal?.throwIfAborted();
         for (const key of Object.keys(categorizationCounts) as (keyof typeof categorizationCounts)[]) categorizationCounts[key] += categorized.counts[key];
         if (categorized.aiCacheUpdates.length > 0) {
@@ -330,9 +376,10 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
                 .where(and(eq(transactions.id, match.id), eq(transactions.userId, userId)));
             } else {
               // isCardPayment só na inserção: o onConflictDoUpdate abaixo não o altera, preservando decisões manuais.
-              const isCardPayment = !candidate.wasExisting && (batch.local.type === "CHECKING" || batch.local.type === "SAVINGS") && candidate.kind === "EXPENSE" && !category.isTransfer
-                && matchCardPaymentDebit({ date: candidate.date.toISOString().slice(0, 10), amountCents: candidate.amountCents, description: candidate.row.description }, cardInvoices) === "exact";
-              upsertRows.push({ id: createId(), userId, accountId: batch.local.id, date: candidate.date, description: candidate.row.description, amountCents: candidate.amountCents, kind: candidate.kind, nature: category.nature ?? "VARIABLE", categoryId: category.categoryId, isTransfer: category.isTransfer, origin: "PLUGGY" as const, externalId: candidate.row.id, externalStatus: candidate.row.status, invoiceRef: candidate.invoiceRef, installmentNumber: candidate.installmentNumber, installmentTotal: candidate.installmentTotal, isCardPayment });
+              const debitCandidate = { date: candidate.date.toISOString().slice(0, 10), amountCents: candidate.amountCents, description: candidate.row.description, operationType: candidate.row.operationType };
+              const isCardPaymentFlag = !candidate.wasExisting && (batch.local.type === "CHECKING" || batch.local.type === "SAVINGS") && candidate.kind === "EXPENSE" && !category.isTransfer
+                && (matchCardPaymentDebit(debitCandidate, cardInvoices) === "exact" || matchBankDebitToCardPaymentCredit(debitCandidate, cardPaymentCredits) !== null);
+              upsertRows.push({ id: createId(), userId, accountId: batch.local.id, date: candidate.date, description: candidate.row.description, amountCents: candidate.amountCents, kind: candidate.kind, nature: category.nature ?? "VARIABLE", categoryId: category.categoryId, isTransfer: category.isTransfer, origin: "PLUGGY" as const, externalId: candidate.row.id, externalStatus: candidate.row.status, invoiceRef: candidate.invoiceRef, installmentNumber: candidate.installmentNumber, installmentTotal: candidate.installmentTotal, isCardPayment: isCardPaymentFlag });
             }
           }
           if (upsertRows.length) {
@@ -352,6 +399,30 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
               },
             });
           }
+        }
+        for (const legacyPayment of existingCardPaymentUpdates) {
+          // Atualiza registro já existente de pagamento de fatura no cartão (ex.: PENDING -> POSTED)
+          // marcando isCardPayment = true sem sobrescrever categoria escolhida manualmente pelo dono.
+          await tx
+            .update(transactions)
+            .set({
+              date: legacyPayment.date,
+              description: legacyPayment.description,
+              amountCents: legacyPayment.amountCents,
+              kind: legacyPayment.kind,
+              externalStatus: legacyPayment.externalStatus,
+              invoiceRef: legacyPayment.invoiceRef,
+              isCardPayment: true,
+              updatedAt: new Date(),
+            })
+            .where(
+              and(
+                eq(transactions.userId, userId),
+                eq(transactions.accountId, batch.local.id),
+                eq(transactions.externalId, legacyPayment.externalId),
+                eq(transactions.origin, "PLUGGY"),
+              ),
+            );
         }
         if (batch.remote.type === "CREDIT" && batch.bills.length > 0) {
           const nowSynced = new Date();

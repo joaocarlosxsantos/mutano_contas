@@ -75,33 +75,34 @@ it("usa a fatura no filtro mensal de um cartão e mantém datas no período expl
   expect(query.mock.calls[2][0]).toContain('"transactions"."date" desc');
 });
 
-it("o /cartao mostra só compras ocorridas, incluindo a 1ª parcela na data da compra", async () => {
-  query.mockImplementation(async (statement: string, params: unknown[]) => {
-    if (statement.includes('from "accounts"')) {
-      return { rows: [["card", "Meu cartão", 20, 28, 50000, null]] };
-    }
-    if (statement.includes('from "open_finance_invoices"')) return { rows: [[15000]] };
-    let rows = [...purchases, {
-      description: "Compra do dia",
-      date: new Date("2026-11-10T23:59:59Z"),
-      invoiceRef: "2026-11",
-      installmentNumber: null,
-    }];
-    if (statement.includes('"transactions"."installment_number" is null')) {
-      rows = rows.filter(({ installmentNumber }) => installmentNumber === null || installmentNumber === 1);
-    }
-    const cutoff = params.find((param) => typeof param === "string" && param.startsWith("2026-11-11T"));
-    if (typeof cutoff === "string") rows = rows.filter(({ date }) => date < new Date(cutoff));
-    return {
-      rows: rows.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 5)
-        .map(({ description, date }) => [description, 5000, date.toISOString()]),
-    };
-  });
+  it("o /cartao mostra só compras ocorridas, incluindo a 1ª parcela na data da compra", async () => {
+    query.mockImplementation(async (statement: string, params: unknown[]) => {
+      if (statement.includes('from "accounts"')) {
+        return { rows: [["card", "Meu cartão", "Itaú", 20, 28, 50000, null]] };
+      }
+      if (statement.includes('from "open_finance_invoices"')) return { rows: [[15000, "2026-11-28T00:00:00.000Z"]] };
+      if (statement.includes('inner join "accounts"')) return { rows: [] };
+      let rows = [...purchases, {
+        description: "Compra do dia",
+        date: new Date("2026-11-10T23:59:59Z"),
+        invoiceRef: "2026-11",
+        installmentNumber: null,
+      }];
+      if (statement.includes('"transactions"."installment_number" is null')) {
+        rows = rows.filter(({ installmentNumber }) => installmentNumber === null || installmentNumber === 1);
+      }
+      const cutoff = params.find((param) => typeof param === "string" && param.startsWith("2026-11-11T"));
+      if (typeof cutoff === "string") rows = rows.filter(({ date }) => date < new Date(cutoff));
+      return {
+        rows: rows.sort((a, b) => b.date.getTime() - a.date.getTime()).slice(0, 5)
+          .map(({ description, date }) => [description, 5000, date.toISOString()]),
+      };
+    });
 
-  const result = await loadCardSummary("owner", undefined, new Date("2026-11-11T02:30:00Z"));
-  expect(result.match(/^  📅 .*$/gm)?.map((line) => line.split(":")[0]))
-    .toEqual(["  📅 10/11 · 🛍️ Compra do dia", "  📅 05/11 · 🛍️ Mercado", "  📅 30/09 · 🛍️ Loja (1/3)"]);
-  expect(result).toContain("150,00");
-  expect(result).toContain("350,00");
-  expect(query.mock.calls.at(-1)?.[0]).toMatch(/order by "transactions"\."date" desc,.*"transactions"\."id" desc limit/);
-});
+    const result = await loadCardSummary("owner", undefined, new Date("2026-11-11T02:30:00Z"));
+    expect(result.match(/^  📅 .*$/gm)?.map((line) => line.split(":")[0]))
+      .toEqual(["  📅 10/11 · 🛍️ Compra do dia", "  📅 05/11 · 🛍️ Mercado", "  📅 30/09 · 🛍️ Loja (1/3)"]);
+    expect(result).toContain("150,00");
+    expect(result).toContain("350,00");
+    expect(query.mock.calls.at(-1)?.[0]).toMatch(/order by "transactions"\."date" desc,.*"transactions"\."id" desc limit/);
+  });

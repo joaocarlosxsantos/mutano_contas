@@ -33,6 +33,8 @@ import { transactionDateOrder, transactionsInInvoice } from "./transaction-dates
 import { getCivilToday, invoiceCycle } from "@/lib/invoices";
 import { endOfCutoffDay, isAtypicalCategorySpending } from "@/lib/insight-metrics";
 import { todayRef } from "@/lib/dates";
+import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
+import { loadCardInvoicePaymentCandidates, notCardInvoicePaymentSql } from "./card-payments";
 import { effectiveAmountCents, splitShareJoin, withSplitShare } from "./split-share";
 
 /**
@@ -162,6 +164,7 @@ export async function getMonthSummary(
         lt(txTable.date, opts?.endExclusive && opts.endExclusive < end ? opts.endExclusive : end),
         cash ? sql`${accountsTable.type} <> 'CREDIT_CARD'` : sql`true`,
         cash ? sql`true` : eq(txTable.isCardPayment, false),
+        cash ? sql`true` : notCardInvoicePaymentSql(txTable, accountsTable),
       ),
     )
     .groupBy(txTable.kind, txTable.nature));
@@ -255,6 +258,7 @@ export async function getMonthlySeries(
         lt(txTable.date, last),
         cash ? sql`${accountsTable.type} <> 'CREDIT_CARD'` : sql`true`,
         cash ? sql`true` : eq(txTable.isCardPayment, false),
+        cash ? sql`true` : notCardInvoicePaymentSql(txTable, accountsTable),
       ),
     )
     .groupBy(sql`1`, txTable.kind, txTable.nature);
@@ -1661,6 +1665,7 @@ export async function getCreditCardsOverview(
     let currentCycleRef: string | null = currentMonthRef;
     let periodStart: Date | null = null;
     let closesOn: Date | null = null;
+    let dueOn: Date | null = null;
 
     if (card.closingDay && card.dueDay) {
       try {
@@ -1668,23 +1673,25 @@ export async function getCreditCardsOverview(
         currentCycleRef = cycle.ref;
         periodStart = cycle.periodStart;
         closesOn = cycle.closesOn;
+        dueOn = cycle.dueOn;
       } catch {
         // Valores fora de 1-31 usam o mês corrente como referência.
       }
     }
 
-    return { card, currentCycleRef, periodStart, closesOn };
+    return { card, currentCycleRef, periodStart, closesOn, dueOn };
   });
 
   const cardIds = cardAccounts.map((card) => card.id);
   const cycleRefs = [...new Set(cardCycles.map((c) => c.currentCycleRef).filter((r): r is string => Boolean(r)))];
 
-  const invoiceMap = new Map<string, number>();
+  const invoiceMap = new Map<string, { totalAmountCents: number; dueDate: string | null }>();
   if (cycleRefs.length > 0) {
     const invoiceRows = await connection
       .select({
         accountId: openFinanceInvoices.accountId,
         invoiceRef: openFinanceInvoices.invoiceRef,
+        dueDate: openFinanceInvoices.dueDate,
         totalAmountCents: openFinanceInvoices.totalAmountCents,
       })
       .from(openFinanceInvoices)
@@ -1698,7 +1705,15 @@ export async function getCreditCardsOverview(
 
     for (const row of invoiceRows) {
       if (row.totalAmountCents !== null && !invoiceMap.has(`${row.accountId}:${row.invoiceRef}`)) {
-        invoiceMap.set(`${row.accountId}:${row.invoiceRef}`, row.totalAmountCents);
+        const dueDate = row.dueDate instanceof Date
+          ? row.dueDate.toISOString().slice(0, 10)
+          : row.dueDate
+            ? new Date(row.dueDate).toISOString().slice(0, 10)
+            : null;
+        invoiceMap.set(`${row.accountId}:${row.invoiceRef}`, {
+          totalAmountCents: row.totalAmountCents,
+          dueDate,
+        });
       }
     }
   }
@@ -1755,11 +1770,43 @@ export async function getCreditCardsOverview(
     }
   }
 
-  return cardCycles.map(({ card, currentCycleRef }) => {
-    const invoiceCents =
-      (currentCycleRef ? invoiceMap.get(`${card.id}:${currentCycleRef}`) : undefined) ??
-      txSumMap.get(card.id) ??
-      0;
+  const dueDates = cardCycles
+    .map(({ card, currentCycleRef, dueOn }) => {
+      const ofDue = currentCycleRef ? invoiceMap.get(`${card.id}:${currentCycleRef}`)?.dueDate : null;
+      return ofDue ? new Date(`${ofDue}T12:00:00Z`) : dueOn ?? civilToday;
+    })
+    .filter((d) => Number.isFinite(d.getTime()));
+  const minDueMs = dueDates.length ? Math.min(...dueDates.map((d) => d.getTime())) : civilToday.getTime();
+  const maxDueMs = dueDates.length ? Math.max(...dueDates.map((d) => d.getTime())) : civilToday.getTime();
+  const paymentWindowStart = new Date(minDueMs - 30 * 86_400_000);
+  const paymentWindowEnd = new Date(maxDueMs + 10 * 86_400_000);
+
+  const paymentCandidates = await loadCardInvoicePaymentCandidates(
+    userId,
+    paymentWindowStart,
+    paymentWindowEnd,
+    connection,
+  );
+  const allCards = cardAccounts.map((c) => ({ cardId: c.id, cardName: c.name, institution: c.institution }));
+
+  return cardCycles.map(({ card, currentCycleRef, dueOn }) => {
+    const ofInvoice = currentCycleRef ? invoiceMap.get(`${card.id}:${currentCycleRef}`) : undefined;
+    const rawInvoiceCents = ofInvoice?.totalAmountCents ?? txSumMap.get(card.id) ?? 0;
+    const dueDate = ofInvoice?.dueDate ?? (dueOn ? dueOn.toISOString().slice(0, 10) : null);
+    const paidCents = currentCycleRef
+      ? computeCardInvoicePaidCents(
+          {
+            cardId: card.id,
+            cardName: card.name,
+            institution: card.institution,
+            invoiceRef: currentCycleRef,
+            dueDate,
+          },
+          paymentCandidates,
+          { cardCount: cardAccounts.length, allCards },
+        )
+      : 0;
+    const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents);
 
     const usedLimitCents =
       card.creditLimitCents !== null && card.creditLimitCents !== undefined

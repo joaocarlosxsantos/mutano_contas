@@ -184,7 +184,7 @@ describe("applyCategoryRuleToExisting", () => {
 
     expect(result).toEqual({ ok: true, updated: 500 });
     expect(state.selects).toHaveLength(1);
-    // owner + isTransfer(false) + kind + 500 ids
-    expect(sqlOf(state.updates[0].where).params).toHaveLength(503);
+    // owner + isTransfer(false) + isCardPayment(false) + kind + 500 ids
+    expect(sqlOf(state.updates[0].where).params).toHaveLength(504);
   });
 });

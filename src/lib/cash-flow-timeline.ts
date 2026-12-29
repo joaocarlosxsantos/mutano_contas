@@ -84,7 +84,8 @@ export type CashFlowTimelineResult = {
 
 const MS_PER_DAY = 86_400_000;
 const MAX_DAILY_EVENTS = 5;
-const CARD_PAYMENT_MATCH_WINDOW_DAYS = 5;
+const CARD_PAYMENT_LOOKBACK_DAYS = 22;
+const CARD_PAYMENT_LOOKAHEAD_DAYS = 5;
 
 function parseYmdUtc(ymd: string): { year: number; month: number; day: number; ms: number } {
   const [y, m, d] = ymd.split("-").map(Number);
@@ -194,13 +195,16 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
   };
 
   // 1. Scheduled / existing transactions
-  const cardPaymentTxs: Array<{ date: string; amountCents: number }> = [];
+  const cardPaymentTxs: Array<{ date: string; amountCents: number; consumed: boolean }> = [];
   for (const tx of input.scheduledTransactions) {
     const ym = tx.date.slice(0, 7);
     if (tx.recurringRuleId) {
       const set = generatedRulesByMonth.get(ym);
       if (set) set.add(tx.recurringRuleId);
       else generatedRulesByMonth.set(ym, new Set([tx.recurringRuleId]));
+    }
+    if (tx.isCardPayment && tx.kind === "EXPENSE" && tx.amountCents > 0) {
+      cardPaymentTxs.push({ date: tx.date, amountCents: tx.amountCents, consumed: false });
     }
     if (tx.date >= today && tx.date <= endDate) {
       addEvent(tx.date, {
@@ -209,9 +213,6 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
         kind: tx.kind,
       });
       markDedup(ym, tx.description, tx.amountCents);
-      if (tx.isCardPayment) {
-        cardPaymentTxs.push({ date: tx.date, amountCents: tx.amountCents });
-      }
     }
   }
 
@@ -259,21 +260,24 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
     markDedup(ym, bill.name, bill.totalCents);
   }
 
-  // 4. Card invoices in [today, endDate], skipping if matching isCardPayment exists within ±5 days
+  // 4. Card invoices in [today, endDate], deducting full or partial isCardPayment debits in the cycle window
   for (const inv of input.cardInvoices) {
     if (inv.remainingCents <= 0) continue;
     if (inv.dueDate < today || inv.dueDate > endDate) continue;
 
-    const alreadyScheduled = cardPaymentTxs.some(
-      (tx) =>
-        tx.amountCents === inv.remainingCents &&
-        Math.abs(diffDaysYmd(tx.date, inv.dueDate)) <= CARD_PAYMENT_MATCH_WINDOW_DAYS,
-    );
-    if (alreadyScheduled) continue;
+    let remaining = inv.remainingCents;
+    for (const tx of cardPaymentTxs) {
+      if (tx.consumed || remaining <= 0) continue;
+      const delta = diffDaysYmd(tx.date, inv.dueDate);
+      if (delta < -CARD_PAYMENT_LOOKBACK_DAYS || delta > CARD_PAYMENT_LOOKAHEAD_DAYS) continue;
+      tx.consumed = true;
+      remaining = Math.max(0, remaining - tx.amountCents);
+    }
+    if (remaining <= 0) continue;
 
     addEvent(inv.dueDate, {
       label: inv.cardName,
-      amountCents: inv.remainingCents,
+      amountCents: remaining,
       kind: "EXPENSE",
     });
   }

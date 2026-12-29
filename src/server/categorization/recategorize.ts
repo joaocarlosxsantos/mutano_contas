@@ -18,16 +18,17 @@ export async function recategorizeUserTransactions(
   const [categoryRows, ruleRows, ownAccounts, pending] = await Promise.all([
     dbClient.select({ id: categories.id, name: categories.name, kind: categories.kind, nature: categories.nature, keywords: categories.keywords }).from(categories).where(and(eq(categories.userId, userId), eq(categories.archived, false))),
     dbClient.select({ normalizedPattern: categoryRules.normalizedPattern, categoryId: categoryRules.categoryId, source: categoryRules.source }).from(categoryRules).where(eq(categoryRules.userId, userId)),
-    dbClient.select({ name: accounts.name }).from(accounts).where(and(eq(accounts.userId, userId), eq(accounts.archived, false))),
-    dbClient.select({ id: transactions.id, description: transactions.description, kind: transactions.kind }).from(transactions).where(and(eq(transactions.userId, userId), isNull(transactions.categoryId), eq(transactions.isTransfer, false))),
+    dbClient.select({ id: accounts.id, name: accounts.name, type: accounts.type }).from(accounts).where(and(eq(accounts.userId, userId), eq(accounts.archived, false))),
+    dbClient.select({ id: transactions.id, accountId: transactions.accountId, description: transactions.description, kind: transactions.kind }).from(transactions).where(and(eq(transactions.userId, userId), isNull(transactions.categoryId), eq(transactions.isTransfer, false), eq(transactions.isCardPayment, false))),
   ]);
   const categoryOptions: CategorizationCategory[] = categoryRows;
+  const accountTypeById = new Map(ownAccounts.map((row) => [row.id, row.type]));
   const userRules = new Map(ruleRows.filter((row) => row.source === "USER").map((row) => [row.normalizedPattern, row.categoryId]));
   const providerCache = new Map(ruleRows.filter((row) => row.source === "AI").flatMap((row) => {
     const category = categoryRows.find((candidate) => candidate.id === row.categoryId);
     return category ? [[row.normalizedPattern, { categoryKey: category.name, confidence: 1 }] as const] : [];
   }));
-  const result = await categorizeBatch(pending.map((row) => ({ description: row.description, kind: row.kind })), {
+  const result = await categorizeBatch(pending.map((row) => ({ description: row.description, kind: row.kind, accountType: accountTypeById.get(row.accountId) })), {
     categories: categoryOptions, userRules, providerCache, ownAccountNames: ownAccounts.map((row) => row.name), provider: createEnvironmentCategorizerProvider(),
   });
   if (!options.dryRun && result.aiCacheUpdates.length > 0) {
@@ -71,7 +72,7 @@ export async function recategorizeUserTransactions(
         const idsChunk = group.ids.slice(offset, offset + CHUNK_SIZE);
         const saved = await dbClient.update(transactions)
           .set({ categoryId: group.categoryId, isTransfer: group.isTransfer, ...(group.nature ? { nature: group.nature } : {}), updatedAt: nowDate })
-          .where(and(inArray(transactions.id, idsChunk), eq(transactions.userId, userId), isNull(transactions.categoryId), eq(transactions.isTransfer, false)))
+          .where(and(inArray(transactions.id, idsChunk), eq(transactions.userId, userId), isNull(transactions.categoryId), eq(transactions.isTransfer, false), eq(transactions.isCardPayment, false)))
           .returning({ id: transactions.id });
         updated += saved.length;
       }

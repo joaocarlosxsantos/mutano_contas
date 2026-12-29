@@ -112,4 +112,102 @@ describe("TransactionsPage wiring of accountFinanceMode", () => {
     expect(html).toContain('aria-label="Editar Almoço arquivado"');
     expect(html).not.toContain('aria-label="Editar Compra integrada"');
   });
+
+  it("exibe registro já existente PAGAMENTO COM SALDO como pagamento de fatura neutro (não Salário/receita) e sugere pagamento no débito bancário pareado", async () => {
+    getAccountsMock.mockResolvedValue([
+      { id: "acc-bank", name: "Itaú", type: "CHECKING", financeMode: "integracao" },
+      { id: "acc-card", name: "Cartão Itaú", type: "CREDIT_CARD", financeMode: "integracao" },
+    ]);
+
+    getTransactionsMock.mockResolvedValue([
+      {
+        id: "tx-card-legacy",
+        date: new Date("2026-12-28T12:00:00.000Z"),
+        description: "PAGAMENTO COM SALDO",
+        amountCents: 400_000,
+        kind: "INCOME",
+        nature: "FIXED",
+        notes: null,
+        categoryId: "cat-salary",
+        categoryName: "Salário",
+        categoryColor: "#16a34a",
+        accountId: "acc-card",
+        accountName: "Cartão Itaú",
+        accountType: "CREDIT_CARD",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: false,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "PENDING",
+        origin: "PLUGGY",
+      },
+      {
+        id: "tx-bank-partial",
+        date: new Date("2026-12-28T12:00:00.000Z"),
+        description: "Pagamento de fatura Fatura Paga Latam Pass I",
+        amountCents: 400_000,
+        kind: "EXPENSE",
+        nature: "VARIABLE",
+        notes: null,
+        categoryId: "cat-bill",
+        categoryName: "Fatura Cartão",
+        categoryColor: "#ef4444",
+        accountId: "acc-bank",
+        accountName: "Itaú",
+        accountType: "CHECKING",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: false,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "POSTED",
+        origin: "PLUGGY",
+      },
+      {
+        id: "tx-card-refund",
+        date: new Date("2026-12-27T12:00:00.000Z"),
+        description: "ESTORNO UBER",
+        amountCents: 15_000,
+        kind: "INCOME",
+        nature: "VARIABLE",
+        notes: null,
+        categoryId: "cat-extra",
+        categoryName: "Renda extra",
+        categoryColor: "#2563eb",
+        accountId: "acc-card",
+        accountName: "Cartão Itaú",
+        accountType: "CREDIT_CARD",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: false,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "POSTED",
+        origin: "PLUGGY",
+      },
+    ]);
+
+    const element = await TransactionsPage({ searchParams: Promise.resolve({ m: "2026-12" }) });
+    const html = renderToStaticMarkup(element);
+
+    // PAGAMENTO COM SALDO aparece como pagamento de fatura (não como Salário/receita)
+    expect(html).toContain("PAGAMENTO COM SALDO");
+    expect(html).toContain("pagamento de fatura");
+    expect(html).not.toContain(">Salário<");
+    // Débito bancário pareado recebe sugestão mesmo fora da janela da fatura
+    expect(html).toContain("possível pagamento de fatura");
+    // Estorno no cartão continua como antes (não marcado como pagamento de fatura)
+    expect(html).toContain("ESTORNO UBER");
+    expect(html).toContain("Renda extra");
+  });
 });

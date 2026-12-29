@@ -2,6 +2,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { formatCents } from "./money";
 import { formatDate } from "./dates";
+import { isCardInvoicePaymentTransaction } from "./import-filters";
 import { resolveTransactionInvoiceRef } from "./invoices";
 import type { MonthForecastResult } from "./forecast";
 import type { DailyBudgetResult } from "./daily-budget";
@@ -68,7 +69,7 @@ function localizedweekdays(locale: Locale) {
 }
 
 export function isConsumption(row: SpendingEntry) {
-  return !row.isTransfer && !row.isCardPayment && row.accountType !== "INVESTMENT"
+  return !row.isTransfer && !row.isCardPayment && !isCardInvoicePaymentTransaction(row) && row.accountType !== "INVESTMENT"
     && (row.externalStatus === null || row.externalStatus === "POSTED" || row.externalStatus === "PENDING");
 }
 

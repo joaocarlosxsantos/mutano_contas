@@ -17,6 +17,7 @@ import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { insertInstallments } from "@/server/installments";
 import { learnCategoryRule, loadUserRulesMap } from "@/server/categorization/learning";
 import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
+import { isInvoicePaymentLine } from "@/lib/import-filters";
 import {
   safeDescriptionSchema,
   safeNotesSchema,
@@ -130,11 +131,12 @@ export async function createTransaction(_prev: ActionState, formData: FormData):
     const [categoryRows, rules, ownAccounts] = await Promise.all([
       db.select({ id: categories.id, name: categories.name, kind: categories.kind, nature: categories.nature, keywords: categories.keywords }).from(categories).where(and(eq(categories.userId, userId), eq(categories.archived, false))),
       loadUserRulesMap(db, userId),
-      db.select({ name: accounts.name }).from(accounts).where(and(eq(accounts.userId, userId), eq(accounts.archived, false))),
+      db.select({ id: accounts.id, name: accounts.name, type: accounts.type }).from(accounts).where(and(eq(accounts.userId, userId), eq(accounts.archived, false))),
     ]);
     const categoryOptions: CategorizationCategory[] = categoryRows;
     const userRuleIds = new Map([...rules].map(([pattern, rule]) => [pattern, rule.categoryId]));
-    const result = categorizeDeterministic({ description: d.description, kind: d.kind }, categoryOptions, userRuleIds, ownAccounts.map((row) => row.name));
+    const selectedAccountType = ownAccounts.find((row) => row.id === d.accountId)?.type;
+    const result = categorizeDeterministic({ description: d.description, kind: d.kind, accountType: selectedAccountType }, categoryOptions, userRuleIds, ownAccounts.map((row) => row.name));
     d.categoryId = result.categoryId ?? undefined;
     if (result.nature) d.nature = result.nature;
     inferredTransfer = result.isTransfer;
@@ -654,7 +656,11 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
   const userId = await requireUserId();
 
   try {
-    const [ownedTransaction] = await db.select({ description: transactions.description })
+    const [ownedTransaction] = await db.select({
+      description: transactions.description,
+      kind: transactions.kind,
+      isCardPayment: transactions.isCardPayment,
+    })
       .from(transactions).where(and(eq(transactions.id, id), eq(transactions.userId, userId))).limit(1);
     if (!ownedTransaction) return { error: translateServer(locale, "Não encontrado.") };
 
@@ -681,7 +687,9 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
       .returning({ id: transactions.id });
 
     if (result.length === 0) return { error: translateServer(locale, "Não encontrado.") };
-    if (categoryId) {
+    const skipLearning = Boolean(ownedTransaction.isCardPayment)
+      || (ownedTransaction.kind === "INCOME" && isInvoicePaymentLine(ownedTransaction.description));
+    if (categoryId && !skipLearning) {
       await learnCategoryRule(db, { userId, description: ownedTransaction.description, categoryId, source: "USER" });
       revalidatePath("/configuracoes");
     }

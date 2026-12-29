@@ -39,8 +39,15 @@ describe("Open Finance", () => {
     expect(transactionKind("CREDIT", "DEBIT")).toBe("EXPENSE");
     expect(transactionKind("CREDIT", "CREDIT")).toBe("INCOME");
     expect(isCardPayment("CREDIT", { type: "CREDIT", operationType: "PAGAMENTO_FATURA" })).toBe(true);
+    expect(isCardPayment("CREDIT", { type: "CREDIT", description: "PAGAMENTO COM SALDO" })).toBe(true);
+    expect(isCardPayment("CREDIT", { type: "CREDIT", description: "ESTORNO UBER" })).toBe(false);
+    expect(isCardPayment("CREDIT", { type: "CREDIT", description: "CASHBACK ITAU" })).toBe(false);
     expect(isCardPayment("BANK", { type: "DEBIT", operationType: "PAGAMENTO_FATURA" })).toBe(false);
+    expect(isCardPayment("BANK", { type: "CREDIT", description: "PAGAMENTO COM SALDO" })).toBe(false);
     expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", operationType: "PAGAMENTO_FATURA" })).toBe(false);
+    expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", description: "PAGAMENTO COM SALDO" })).toBe(false);
+    expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", description: "ESTORNO UBER" })).toBe(true);
+    expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", description: "CASHBACK ITAU" })).toBe(true);
     expect(shouldImportPluggyTransaction("BANK", { type: "DEBIT" })).toBe(true);
   });
 

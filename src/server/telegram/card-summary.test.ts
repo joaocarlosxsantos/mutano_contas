@@ -127,49 +127,55 @@ describe("card-summary (TDD para /cartao)", () => {
           selectCallCount++;
           const currentCall = selectCallCount;
 
-          return {
-            from: vi.fn().mockReturnValue({
-              where: vi.fn().mockImplementation((whereClause) => {
-                capturedWheres.push(whereClause);
+          const chain = {
+            from: vi.fn().mockImplementation(() => chain),
+            innerJoin: vi.fn().mockImplementation(() => chain),
+            where: vi.fn().mockImplementation((whereClause) => {
+              capturedWheres.push(whereClause);
 
-                return {
-                  limit: vi.fn().mockImplementation(() => {
-                    if (currentCall === 1) {
-                      // Busca cartões
-                      return Promise.resolve([
-                        {
-                          id: "card-99",
-                          name: "Mastercard Platinum 1234 5678 9012 3456",
-                          closingDay: 20,
-                          dueDay: 28,
-                          creditLimitCents: 500000,
-                          availableCreditCents: null,
-                        },
-                      ]);
-                    }
-                    if (currentCall === 2) {
-                      // Busca fatura Open Finance (não encontra)
-                      return Promise.resolve([]);
-                    }
+              return {
+                limit: vi.fn().mockImplementation(() => {
+                  if (currentCall === 1) {
+                    // Busca cartões
+                    return Promise.resolve([
+                      {
+                        id: "card-99",
+                        name: "Mastercard Platinum 1234 5678 9012 3456",
+                        institution: "Banco X",
+                        closingDay: 20,
+                        dueDay: 28,
+                        creditLimitCents: 500000,
+                        availableCreditCents: null,
+                      },
+                    ]);
+                  }
+                  if (currentCall === 3) {
+                    // Busca fatura Open Finance (não encontra)
                     return Promise.resolve([]);
+                  }
+                  return Promise.resolve([]);
+                }),
+                orderBy: vi.fn().mockReturnValue({
+                  limit: vi.fn().mockImplementation(() => {
+                    // Call 5: últimas compras
+                    return Promise.resolve([
+                      { description: "Posto Ipiranga", amountCents: 12000, date: new Date("2026-11-09T10:00Z") },
+                      { description: "Padaria Pão Quente\n", amountCents: 2500, date: new Date("2026-11-08T09:00Z") },
+                    ]);
                   }),
-                  orderBy: vi.fn().mockReturnValue({
-                    limit: vi.fn().mockImplementation(() => {
-                      // Call 4: últimas compras
-                      return Promise.resolve([
-                        { description: "Posto Ipiranga", amountCents: 12000, date: new Date("2026-11-09T10:00Z") },
-                        { description: "Padaria Pão Quente\n", amountCents: 2500, date: new Date("2026-11-08T09:00Z") },
-                      ]);
-                    }),
-                  }),
-                  then: vi.fn().mockImplementation((resolve) => {
-                    // Call 3: soma das transações da fatura
-                    return Promise.resolve([{ total: 14500 }]).then(resolve);
-                  }),
-                };
-              }),
+                }),
+                then: vi.fn().mockImplementation((resolve) => {
+                  if (currentCall === 2) {
+                    // Call 2: candidatos a pagamento de fatura
+                    return Promise.resolve([]).then(resolve);
+                  }
+                  // Call 4: soma das transações da fatura
+                  return Promise.resolve([{ total: 14500 }]).then(resolve);
+                }),
+              };
             }),
           };
+          return chain;
         }),
       };
 

@@ -126,4 +126,48 @@ describe("pure categorization pipeline", () => {
     expect(categorizeDeterministic({ description: "RENDIMENTO CDB", kind: "INCOME" }, categories))
       .toMatchObject({ isTransfer: false, categoryId: "earnings", layer: "rule" });
   });
+
+  it("never classifies PAGAMENTO COM SALDO on credit card as Salário even with legacy 'pagamento' keyword or polluted learned rule, while keeping refund/cashback", () => {
+    const legacyCategories: CategorizationCategory[] = [
+      { id: "salary", name: "Salário", kind: "INCOME", nature: "FIXED", keywords: ["salario", "salário", "pagamento", "folha"] },
+      ...categories.filter((c) => c.id !== "salary"),
+    ];
+    const pollutedUserRules = new Map([[normalizeDescription("PAGAMENTO COM SALDO").merchantKey, "salary"]]);
+
+    expect(
+      categorizeDeterministic(
+        { description: "PAGAMENTO COM SALDO", kind: "INCOME", accountType: "CREDIT_CARD" },
+        legacyCategories,
+        pollutedUserRules,
+      ),
+    ).toMatchObject({ categoryId: null, isTransfer: false, suggestIsCardPayment: true, layer: "rule" });
+
+    expect(
+      categorizeDeterministic(
+        { description: "Pagamento de fatura Fatura Paga Latam Pass I", kind: "EXPENSE", accountType: "CHECKING" },
+        legacyCategories,
+      ),
+    ).toMatchObject({ categoryId: null, isTransfer: false, suggestIsCardPayment: true, layer: "rule" });
+
+    // Estorno e cashback no cartão continuam funcionando normalmente
+    expect(
+      categorizeDeterministic(
+        { description: "ESTORNO UBER", kind: "INCOME", accountType: "CREDIT_CARD" },
+        legacyCategories,
+      ),
+    ).toMatchObject({ categoryId: "extra", isTransfer: false, suggestIsCardPayment: false });
+
+    expect(
+      categorizeDeterministic(
+        { description: "CASHBACK ITAU", kind: "INCOME", accountType: "CREDIT_CARD" },
+        legacyCategories,
+      ),
+    ).toMatchObject({ isTransfer: false, suggestIsCardPayment: false });
+    expect(
+      categorizeDeterministic(
+        { description: "CASHBACK ITAU", kind: "INCOME", accountType: "CREDIT_CARD" },
+        legacyCategories,
+      ).categoryId,
+    ).not.toBe("salary");
+  });
 });

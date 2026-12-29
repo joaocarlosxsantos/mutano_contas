@@ -4,6 +4,8 @@ import { db } from "@/db";
 import { accounts, openFinanceInvoices, telegramDeliveries, transactions } from "@/db/schema";
 import { type InsightData, type InsightWindow } from "./insights";
 import { getCivilToday, invoiceCycle, toCivilUtcDate } from "@/lib/invoices";
+import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
+import { loadCardInvoicePaymentCandidates } from "@/server/card-payments";
 import { sanitizeCardName } from "./card-summary";
 import { loadSpendingForecast } from "./spending-forecast";
 import { loadProactiveContext } from "./proactive-context";
@@ -53,6 +55,7 @@ export async function loadCardInvoicesAlerts(
       .select({
         id: accounts.id,
         name: accounts.name,
+        institution: accounts.institution,
         closingDay: accounts.closingDay,
         dueDay: accounts.dueDay,
       })
@@ -72,36 +75,52 @@ export async function loadCardInvoicesAlerts(
       validCards.map((card) => [card.id, invoiceCycle(civilToday, card.closingDay, card.dueDay)]),
     );
 
-    const ofInvoices = await connection
-      .select({
-        accountId: openFinanceInvoices.accountId,
-        invoiceRef: openFinanceInvoices.invoiceRef,
-        totalAmountCents: openFinanceInvoices.totalAmountCents,
-      })
-      .from(openFinanceInvoices)
-      .where(
-        and(
-          eq(openFinanceInvoices.userId, userId),
-          inArray(
-            openFinanceInvoices.accountId,
-            validCards.map((c) => c.id),
+    const [ofInvoices, paymentCandidates] = await Promise.all([
+      connection
+        .select({
+          accountId: openFinanceInvoices.accountId,
+          invoiceRef: openFinanceInvoices.invoiceRef,
+          dueDate: openFinanceInvoices.dueDate,
+          totalAmountCents: openFinanceInvoices.totalAmountCents,
+        })
+        .from(openFinanceInvoices)
+        .where(
+          and(
+            eq(openFinanceInvoices.userId, userId),
+            inArray(
+              openFinanceInvoices.accountId,
+              validCards.map((c) => c.id),
+            ),
           ),
         ),
-      );
+      loadCardInvoicePaymentCandidates(
+        userId,
+        new Date(civilToday.getTime() - 45 * 86_400_000),
+        new Date(civilToday.getTime() + 45 * 86_400_000),
+        connection,
+      ),
+    ]);
 
-    const ofInvoiceMap = new Map<string, number | null>();
+    const allCards = cardAccounts.map((c) => ({ cardId: c.id, cardName: c.name, institution: c.institution }));
+    const ofInvoiceMap = new Map<string, { totalAmountCents: number | null; dueDate: string | null }>();
     for (const inv of ofInvoices) {
       if (inv.accountId && inv.invoiceRef) {
-        ofInvoiceMap.set(`${inv.accountId}:${inv.invoiceRef}`, inv.totalAmountCents);
+        const dueDate = inv.dueDate instanceof Date
+          ? inv.dueDate.toISOString().slice(0, 10)
+          : inv.dueDate
+            ? new Date(inv.dueDate).toISOString().slice(0, 10)
+            : null;
+        ofInvoiceMap.set(`${inv.accountId}:${inv.invoiceRef}`, { totalAmountCents: inv.totalAmountCents, dueDate });
       }
     }
 
     for (const card of validCards) {
       try {
         const cycle = cyclesByCard.get(card.id)!;
-        let invoiceCents: number | null = ofInvoiceMap.get(`${card.id}:${cycle.ref}`) ?? null;
+        const ofEntry = ofInvoiceMap.get(`${card.id}:${cycle.ref}`);
+        let rawInvoiceCents: number | null = ofEntry?.totalAmountCents ?? null;
 
-        if (invoiceCents === null) {
+        if (rawInvoiceCents === null) {
           const [txRow] = await connection
             .select({ total: sql<number>`coalesce(sum(${transactions.amountCents}), 0)::int` })
             .from(transactions)
@@ -117,8 +136,21 @@ export async function loadCardInvoicesAlerts(
                 lt(transactions.date, cycle.closesOn),
               ),
             );
-          invoiceCents = Number(txRow?.total ?? 0);
+          rawInvoiceCents = Number(txRow?.total ?? 0);
         }
+
+        const paidCents = computeCardInvoicePaidCents(
+          {
+            cardId: card.id,
+            cardName: card.name,
+            institution: card.institution,
+            invoiceRef: cycle.ref,
+            dueDate: ofEntry?.dueDate ?? cycle.dueOn.toISOString().slice(0, 10),
+          },
+          paymentCandidates,
+          { cardCount: cardAccounts.length, allCards },
+        );
+        const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents);
 
         if (invoiceCents > 0) {
           const dueCivil = toCivilUtcDate(cycle.dueOn);

@@ -15,7 +15,7 @@ import {
 import { monthRefFromParam, monthLabel } from "@/lib/dates";
 import { hasPossibleCardPaymentMatch } from "@/server/open-finance/schemas";
 import { getCardInvoicesForMatching } from "@/server/open-finance/card-invoices";
-import { matchCardPaymentDebit } from "@/lib/import-filters";
+import { isCardInvoicePaymentTransaction, matchBankDebitToCardPaymentCredit, matchCardPaymentDebit, type CardPaymentCreditSignal } from "@/lib/import-filters";
 import { PageHeader } from "@/components/page-header";
 import { RecurringBanner } from "@/components/recurring-banner";
 import { Card } from "@/components/ui/card";
@@ -170,7 +170,12 @@ export default async function TransactionsPage({
       isTransfer: t.isTransfer,
       externalStatus: t.externalStatus,
       origin: t.origin,
-      isCardPayment: t.isCardPayment,
+      isCardPayment: t.isCardPayment || isCardInvoicePaymentTransaction({
+        accountType: t.accountType,
+        kind: t.kind,
+        description: t.description,
+        isCardPayment: t.isCardPayment,
+      }),
       possibleCardPayment: false,
       transferGroupId: t.transferGroupId,
       transferRoute,
@@ -185,11 +190,26 @@ export default async function TransactionsPage({
     };
   });
 
+  const cardPaymentSignals: CardPaymentCreditSignal[] = plain
+    .filter((tx) => tx.isCard && tx.kind === "INCOME" && Boolean(tx.isCardPayment))
+    .map((tx) => ({
+      accountId: tx.accountId,
+      date: tx.date,
+      amountCents: tx.amountCents,
+    }));
+
   for (const transaction of plain) {
     const bankAccount = transaction.accountType === "CHECKING" || transaction.accountType === "SAVINGS";
     const sameConditions = bankAccount && !transaction.isCard && transaction.kind === "EXPENSE";
-    transaction.possibleCardPayment = sameConditions && (hasPossibleCardPaymentMatch({ date: transaction.date, amountCents: transaction.amountCents, origin: transaction.origin ?? "", isCardPayment: Boolean(transaction.isCardPayment) }, cardInvoices)
-      || (!transaction.isCardPayment && transaction.origin !== "MANUAL" && matchCardPaymentDebit({ date: transaction.date, amountCents: transaction.amountCents, description: transaction.description }, cardInvoices) !== "none"));
+    const matchedCardCredit = sameConditions && !transaction.isCardPayment && transaction.origin !== "MANUAL"
+      && matchBankDebitToCardPaymentCredit({ date: transaction.date, amountCents: transaction.amountCents, description: transaction.description }, cardPaymentSignals) !== null;
+    transaction.possibleCardPayment = sameConditions && (
+      hasPossibleCardPaymentMatch({ date: transaction.date, amountCents: transaction.amountCents, origin: transaction.origin ?? "", isCardPayment: Boolean(transaction.isCardPayment) }, cardInvoices)
+      || (!transaction.isCardPayment && transaction.origin !== "MANUAL" && (
+        matchCardPaymentDebit({ date: transaction.date, amountCents: transaction.amountCents, description: transaction.description }, cardInvoices) !== "none"
+        || matchedCardCredit
+      ))
+    );
   }
 
   const plainCategories = categories.map((c) => ({
@@ -202,10 +222,10 @@ export default async function TransactionsPage({
   }));
 
   const plainAccounts = accounts.filter((account) => account.financeMode === "manual").map((a) => ({ id: a.id, name: a.name }));
-  const uncategorized = plain.filter((t) => !t.categoryId && !t.isTransfer).length;
+  const uncategorized = plain.filter((t) => !t.categoryId && !t.isTransfer && !(t.isCard && t.isCardPayment)).length;
 
   const cash = plain.filter((t) => !t.isTransfer && !t.isCard);
-  const card = plain.filter((t) => !t.isTransfer && t.isCard);
+  const card = plain.filter((t) => !t.isTransfer && t.isCard && !t.isCardPayment);
 
   const entrouCents = sumByKind(cash, "INCOME");
   const saiuCents = sumByKind(cash, "EXPENSE");

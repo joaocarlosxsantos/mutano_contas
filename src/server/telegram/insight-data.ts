@@ -1,6 +1,7 @@
 import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { bills, budgets, categories, transactions } from "@/db/schema";
+import { accounts, bills, budgets, categories, transactions } from "@/db/schema";
+import { notCardInvoicePaymentSql } from "@/server/card-payments";
 import { dayDate, type InsightData, type InsightWindow } from "./insights";
 import { getDetectedSubscriptions } from "@/server/queries";
 
@@ -18,7 +19,10 @@ export async function loadInsightData(userId: string, window: InsightWindow, con
     eq(transactions.isCardPayment, false), or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")));
   const [totals, spending, limits, upcoming, subscriptions] = await Promise.all([
     connection.select({ kind: transactions.kind, total: sql<number>`coalesce(sum(${transactions.amountCents}),0)` })
-      .from(transactions).where(and(common, gte(transactions.date, summaryStart), lt(transactions.date, summaryEnd))).groupBy(transactions.kind),
+      .from(transactions)
+      .leftJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
+      .where(and(common, notCardInvoicePaymentSql(transactions, accounts), gte(transactions.date, summaryStart), lt(transactions.date, summaryEnd)))
+      .groupBy(transactions.kind),
     connection.select({
       id: transactions.categoryId, name: categories.name,
       todayCents: sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.date} >= ${todayIso}::timestamptz),0)`,

@@ -611,7 +611,7 @@ export async function ingestExternalTransaction(
   const ownAccountNames = userAccounts.map((acc) => acc.name);
 
   const categorization = categorizeDeterministic(
-    { description, kind: data.kind },
+    { description, kind: data.kind, accountType: account.type },
     categoryOptions,
     userRules,
     ownAccountNames,

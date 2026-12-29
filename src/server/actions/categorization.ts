@@ -8,6 +8,7 @@ import { categories, categoryRules, transactions } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { recategorizeUserTransactions } from "@/server/categorization/recategorize";
 import { normalizeDescription } from "@/server/categorization/normalize";
+import { isInvoicePaymentLine } from "@/lib/import-filters";
 
 export async function recategorizeUncategorizedTransactions() {
   const userId = await requireUserId();
@@ -57,6 +58,7 @@ async function findRetroactiveMatchIds(
           eq(transactions.userId, userId),
           isNull(transactions.categoryId),
           eq(transactions.isTransfer, false),
+          eq(transactions.isCardPayment, false),
           eq(transactions.kind, kind),
           gt(transactions.id, lastId),
         ),
@@ -65,6 +67,7 @@ async function findRetroactiveMatchIds(
       .limit(RETRO_BATCH_SIZE);
 
     for (const row of batch) {
+      if (kind === "INCOME" && isInvoicePaymentLine(row.description)) continue;
       if (normalizeDescription(row.description).merchantKey !== pattern) continue;
       matched.push(row.id);
       if (matched.length >= RETRO_MAX_UPDATES) return matched;
@@ -169,6 +172,7 @@ export async function applyCategoryRuleToExisting(id: string) {
           eq(transactions.userId, userId),
           isNull(transactions.categoryId),
           eq(transactions.isTransfer, false),
+          eq(transactions.isCardPayment, false),
           eq(transactions.kind, rule.kind),
           inArray(transactions.id, matchedIds),
         ),

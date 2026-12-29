@@ -1,4 +1,5 @@
 import type { CategoryKind, ExpenseNature } from "@/db/schema";
+import { isBankInvoicePaymentDescription, isCardInvoicePaymentTransaction, isInvoicePaymentLine } from "@/lib/import-filters";
 import { matchMcc, matchMerchant } from "./catalog";
 import { normalizeDescription } from "./normalize";
 import { disabledCategorizerProvider, MIN_PROVIDER_CONFIDENCE, type CategorizerProvider } from "./provider";
@@ -16,7 +17,7 @@ export type CategorizationResult = {
   suggestIsCardPayment: boolean;
   layer: CategorizationLayer;
 };
-export type CategorizationInput = { description: string; kind: CategoryKind; payeeMCC?: number | string | null; operationType?: string | null };
+export type CategorizationInput = { description: string; kind: CategoryKind; payeeMCC?: number | string | null; operationType?: string | null; accountType?: string | null };
 export type CategorizationCounts = { user: number; rule: number; dictionary: number; provider: number; none: number; transfers: number; cardPaymentSuggestions: number };
 
 const PROVIDER_CATEGORY_NAMES: Record<CategoryKey, string> = {
@@ -35,15 +36,30 @@ function categoryByName(categories: readonly CategorizationCategory[], name: str
   return categories.find((category) => category.kind === kind && fold(category.name) === wanted) ?? null;
 }
 
-function categoryByKeyword(categories: readonly CategorizationCategory[], description: string, kind: CategoryKind): CategorizationCategory | null {
+function isForbiddenCategoryForAccount(category: CategorizationCategory, accountType?: string | null): boolean {
+  return accountType === "CREDIT_CARD" && category.kind === "INCOME" && fold(category.name) === "SALARIO";
+}
+
+function categoryByKeyword(
+  categories: readonly CategorizationCategory[],
+  description: string,
+  kind: CategoryKind,
+  accountType?: string | null,
+): CategorizationCategory | null {
   const hasKeyword = (keyword: string) => {
     const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
     return new RegExp(`(?:^|\\b)${escaped}(?:$|\\b)`).test(description);
   };
+  const invoiceLine = isInvoicePaymentLine(description);
   const match = categories
-    .filter((category) => category.kind === kind)
+    .filter((category) => category.kind === kind && !isForbiddenCategoryForAccount(category, accountType))
     .flatMap((category) => category.keywords.map((keyword) => ({ category, keyword: fold(keyword) })))
-    .filter(({ keyword }) => keyword.length > 1 && hasKeyword(keyword))
+    .filter(({ category, keyword }) => {
+      if (keyword.length <= 1) return false;
+      // Palavra genérica "PAGAMENTO" herdada em "Salário" não pode classificar linha de pagamento de fatura.
+      if (keyword === "PAGAMENTO" && fold(category.name) === "SALARIO" && invoiceLine) return false;
+      return hasKeyword(keyword);
+    })
     .sort((a, b) => b.keyword.length - a.keyword.length)[0];
   return match?.category ?? null;
 }
@@ -58,7 +74,7 @@ function providerKey(value: string): CategoryKey | null {
 function exactRule(input: CategorizationInput, categories: readonly CategorizationCategory[]): CategorizationCategory | null {
   const description = fold(input.description);
   const income = input.kind === "INCOME";
-  if (income && /\b(SALARIO|FOLHA\s+DE?\s+PAGAMENTO|REMUNERACAO|PROVENTO)\b/.test(description)) return categoryByName(categories, "Salário", input.kind);
+  if (income && input.accountType !== "CREDIT_CARD" && /\b(SALARIO|FOLHA\s+DE?\s+PAGAMENTO|REMUNERACAO|PROVENTO)\b/.test(description)) return categoryByName(categories, "Salário", input.kind);
   if (income && /\b(REND(?:IMENTO)?|REND\s+PAGO|DIVIDENDO|JUROS\s+SOBRE\s+CAPITAL)\b/.test(description)) return categoryByName(categories, "Rendimentos", input.kind);
   if (income && /\b(PIX\s+RECEBIDO|TED\s+RECEBID[AO]|DOC\s+RECEBID[AO]|ESTORNO|REEMBOLSO|DEVOLUCAO)\b/.test(description)) return categoryByName(categories, "Renda extra", input.kind);
   if (!income && /\b(IOF|ANUIDADE|JUROS|ENCARGOS|MULTA|ROTATIVO|PARCELAMENTO\s+FATURA)\b/.test(description)) return categoryByName(categories, "Dívidas e juros", input.kind);
@@ -74,8 +90,21 @@ function transferMatches(description: string, ownAccountNames: readonly string[]
   });
 }
 
-function cardPaymentMatches(description: string, operationType?: string | null): boolean {
-  return operationType === "PAGAMENTO_FATURA" || /\b(PAGTO|PAGAMENTO|PGTO)\s+(?:DA\s+)?FATURA\b|\bPAGTO\s+CARTAO\b/.test(fold(description));
+function cardPaymentMatches(input: CategorizationInput): boolean {
+  if (isCardInvoicePaymentTransaction({
+    accountType: input.accountType,
+    kind: input.kind,
+    description: input.description,
+    operationType: input.operationType,
+  })) {
+    return true;
+  }
+  if (input.kind === "EXPENSE" && isBankInvoicePaymentDescription(input.description, input.operationType)) {
+    return true;
+  }
+  if (!input.accountType && input.operationType === "PAGAMENTO_FATURA") return true;
+  if (!input.accountType && input.kind === "INCOME" && isInvoicePaymentLine(input.description)) return true;
+  return false;
 }
 
 function deterministic(input: CategorizationInput, categories: readonly CategorizationCategory[]): CategorizationCategory | null {
@@ -85,14 +114,14 @@ function deterministic(input: CategorizationInput, categories: readonly Categori
   const merchant = matchMerchant(normalized.key);
   if (merchant && merchant.kind === input.kind) {
     const category = categoryByName(categories, merchant.categoryName, input.kind);
-    if (category) return category;
+    if (category && !isForbiddenCategoryForAccount(category, input.accountType)) return category;
   }
   const mcc = matchMcc(input.payeeMCC);
   if (mcc && mcc.kind === input.kind) {
     const category = categoryByName(categories, mcc.categoryName, input.kind);
-    if (category) return category;
+    if (category && !isForbiddenCategoryForAccount(category, input.accountType)) return category;
   }
-  return categoryByKeyword(categories, normalized.key, input.kind);
+  return categoryByKeyword(categories, normalized.key, input.kind, input.accountType);
 }
 
 export function categorizeDeterministic(
@@ -105,12 +134,14 @@ export function categorizeDeterministic(
   if (transferMatches(input.description, ownAccountNames) || isInvestmentTransferDescription(input.description, input.operationType)) {
     return { normalizedKey: normalized.key, categoryId: null, nature: null, isTransfer: true, suggestIsCardPayment: false, layer: "rule" };
   }
-  const cardPayment = cardPaymentMatches(input.description, input.operationType);
+  const cardPayment = cardPaymentMatches(input);
   if (cardPayment) return { normalizedKey: normalized.key, categoryId: null, nature: null, isTransfer: false, suggestIsCardPayment: true, layer: "rule" };
   const historyIndex = new Map<string, LearnedRuleRecord>();
   for (const [pattern, categoryId] of userRules) {
     const learned = categories.find((category) => category.id === categoryId);
-    if (learned) historyIndex.set(pattern, { normalizedPattern: pattern, categoryId, kind: learned.kind, nature: learned.nature });
+    if (learned && !isForbiddenCategoryForAccount(learned, input.accountType)) {
+      historyIndex.set(pattern, { normalizedPattern: pattern, categoryId, kind: learned.kind, nature: learned.nature });
+    }
   }
   const learnedMatch = matchLearnedRuleWithSimilarity(input.description, input.kind, historyIndex);
   const historyCategory = learnedMatch ? categories.find((category) => category.id === learnedMatch.categoryId && category.kind === input.kind) : null;
@@ -152,8 +183,11 @@ export async function categorizeBatch(
       const canonical = providerKey(cached.categoryKey);
       const category = canonical ? categoryByName(options.categories, PROVIDER_CATEGORY_NAMES[canonical], item.kind) : null;
       if (category) {
-        for (const index of item.indexes) results[index] = { ...results[index]!, categoryId: category.id, nature: category.nature, layer: "provider" };
-        continue;
+        const allowedIndexes = item.indexes.filter((index) => !isForbiddenCategoryForAccount(category, inputs[index]?.accountType));
+        if (allowedIndexes.length > 0) {
+          for (const index of allowedIndexes) results[index] = { ...results[index]!, categoryId: category.id, nature: category.nature, layer: "provider" };
+          continue;
+        }
       }
     }
     pending.push({ key, ...item });
@@ -167,7 +201,9 @@ export async function categorizeBatch(
         const canonical = providerKey(suggestion.categoryKey);
         const category = canonical ? categoryByName(options.categories, PROVIDER_CATEGORY_NAMES[canonical], item.kind) : null;
         if (!category) return;
-        for (const index of item.indexes) results[index] = { ...results[index]!, categoryId: category.id, nature: category.nature, layer: "provider" };
+        const allowedIndexes = item.indexes.filter((index) => !isForbiddenCategoryForAccount(category, inputs[index]?.accountType));
+        if (!allowedIndexes.length) return;
+        for (const index of allowedIndexes) results[index] = { ...results[index]!, categoryId: category.id, nature: category.nature, layer: "provider" };
         cacheUpdates.push({ normalizedKey: item.key, categoryId: category.id });
       });
     }

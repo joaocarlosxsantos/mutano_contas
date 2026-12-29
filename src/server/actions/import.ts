@@ -180,7 +180,7 @@ export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
     // 1) Prioridade para regra aprendida do histórico do usuário (por descrição normalizada)
     const engineCategories: CategorizationCategory[] = cats;
     const userRuleIds = new Map([...userRulesMap].map(([pattern, rule]) => [pattern, rule.categoryId]));
-    const result = categorizeDeterministic({ description: r.description, kind }, engineCategories, userRuleIds, ownAccounts.map((account) => account.name));
+    const result = categorizeDeterministic({ description: r.description, kind, accountType: account.type }, engineCategories, userRuleIds, ownAccounts.map((account) => account.name));
     const categoryId = result.categoryId;
     const resolvedNature = (result.nature ?? (categoryId ? (natureById.get(categoryId) ?? "VARIABLE") : "VARIABLE")) as
       | "FIXED"

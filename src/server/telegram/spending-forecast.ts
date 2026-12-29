@@ -2,6 +2,7 @@ import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, bills, budgets, categories, openFinanceInvoices, recurringRules, transactions, users } from "@/db/schema";
 import { todayRef } from "@/lib/dates";
+import { computeCardInvoicePaidCents } from "@/lib/import-filters";
 import {
   spendingForecast,
   type Commitment,
@@ -59,6 +60,8 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
 
     connection.select({
       id: accounts.id,
+      name: accounts.name,
+      institution: accounts.institution,
       type: accounts.type,
       financeMode: accounts.financeMode,
       openingBalanceCents: accounts.openingBalanceCents,
@@ -156,26 +159,48 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
   }
 
   const cardAccounts = accountRows.filter((a) => a.type === "CREDIT_CARD");
-  const cardPaymentRows = entries.filter((r) => r.isCardPayment && r.date.startsWith(monthRef));
-  const checkingCardPaymentsTotal = cardPaymentRows
-    .filter((r) => r.accountType !== "CREDIT_CARD")
-    .reduce((acc, r) => acc + r.amountCents, 0);
+  const allCards = cardAccounts.map((card) => ({
+    cardId: card.id,
+    cardName: card.name,
+    institution: card.institution,
+  }));
+  const paymentCandidates = entries.map((r) => ({
+    accountId: r.accountId ?? "",
+    accountType: r.accountType,
+    kind: r.kind,
+    amountCents: r.amountCents,
+    date: r.date,
+    description: r.description,
+    isCardPayment: r.isCardPayment,
+    isTransfer: r.isTransfer,
+    invoiceRef: r.invoiceRef,
+    externalStatus: r.externalStatus,
+  }));
 
   const creditCardCycles: CreditCardCycle[] = cardAccounts.map((card) => {
     const invoice = invoiceRows.find((inv) => inv.accountId === card.id);
-    const directCardPayments = cardPaymentRows
-      .filter((r) => r.accountId === card.id)
-      .reduce((acc, r) => acc + r.amountCents, 0);
-    const fallbackCardPayments = directCardPayments === 0 && cardAccounts.length === 1 ? checkingCardPaymentsTotal : 0;
+    const invoiceRef = invoice?.invoiceRef ?? monthRef;
+    const invoiceDueDate = invoice ? invoice.dueDate.toISOString().slice(0, 10) : null;
+    const paidCents = computeCardInvoicePaidCents(
+      {
+        cardId: card.id,
+        cardName: card.name,
+        institution: card.institution,
+        invoiceRef,
+        dueDate: invoiceDueDate,
+      },
+      paymentCandidates,
+      { cardCount: cardAccounts.length, allCards },
+    );
 
     return {
       accountId: card.id,
       closingDay: card.closingDay,
       dueDay: card.dueDay,
       invoiceTotalCents: invoice?.totalAmountCents ?? null,
-      invoiceRef: invoice?.invoiceRef ?? monthRef,
-      invoiceDueDate: invoice ? invoice.dueDate.toISOString().slice(0, 10) : null,
-      paidCents: directCardPayments + fallbackCardPayments,
+      invoiceRef,
+      invoiceDueDate,
+      paidCents,
     };
   });
 

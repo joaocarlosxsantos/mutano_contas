@@ -2,6 +2,7 @@ import { and, desc, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, bills, categories, transactions } from "@/db/schema";
 import { getBalances } from "@/server/queries";
+import { notCardInvoicePaymentSql } from "@/server/card-payments";
 import { dayDate } from "./insights";
 import { safeLabel, validToolInput } from "./ai-policy";
 import { categoryLabel, dueBillLabel } from "@/server/ai/redaction";
@@ -14,6 +15,7 @@ export async function executeReadTool(userId: string, name: string, input: unkno
   const scope = "account_scope" in args ? args.account_scope ?? "all" : "all";
   const ownerAccount = and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId));
   const common = and(eq(transactions.userId, userId), eq(transactions.isTransfer, false), eq(transactions.isCardPayment, false),
+    notCardInvoicePaymentSql(transactions, accounts),
     scope === "credit_card" ? eq(accounts.type, "CREDIT_CARD") : scope === "checking" ? eq(accounts.type, "CHECKING") : undefined,
     or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED"),
       and(eq(accounts.type, "CREDIT_CARD"), eq(transactions.externalStatus, "PENDING"))));

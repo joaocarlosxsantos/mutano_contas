@@ -1,6 +1,15 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
-import { isBankInvoicePaymentDescription, isInvoicePaymentLine, matchCardPaymentDebit } from "./import-filters";
+import {
+  computeCardInvoicePaidCents,
+  effectiveRemainingInvoiceCents,
+  isBankInvoicePaymentDescription,
+  isCardInvoicePaymentTransaction,
+  isInvoicePaymentLine,
+  isRefundOrCashbackDescription,
+  matchBankDebitToCardPaymentCredit,
+  matchCardPaymentDebit,
+} from "./import-filters";
 
 test("reconhece variações comuns de confirmação de pagamento da fatura", () => {
   assert.equal(isInvoicePaymentLine("PAGAMENTO ON LINE"), true);
@@ -67,4 +76,68 @@ test("vencimento a 6 dias de distância não casa", () => {
 
 test("descrição comum com valor diferente não casa", () => {
   assert.equal(matchCardPaymentDebit({ date: "2026-11-10", amountCents: 50_000, description: "SUPERMERCADO" }, [INVOICE]), "none");
+});
+
+test("reconhece PAGAMENTO COM SALDO e variações de pagamento parcial sem confundir com estorno/cashback", () => {
+  assert.equal(isInvoicePaymentLine("PAGAMENTO COM SALDO"), true);
+  assert.equal(isInvoicePaymentLine("Pagamento Parcial Fatura"), true);
+  assert.equal(isInvoicePaymentLine("PGTO COM SALDO"), true);
+  assert.equal(isBankInvoicePaymentDescription("Pagamento de fatura Fatura Paga Latam Pass I"), true);
+
+  assert.equal(isRefundOrCashbackDescription("ESTORNO UBER"), true);
+  assert.equal(isRefundOrCashbackDescription("CASHBACK ITAU"), true);
+  assert.equal(isInvoicePaymentLine("ESTORNO UBER"), false);
+  assert.equal(isInvoicePaymentLine("ESTORNO PAGAMENTO"), false);
+  assert.equal(isInvoicePaymentLine("CASHBACK ITAU"), false);
+  assert.equal(isInvoicePaymentLine("CASHBACK FATURA"), false);
+  assert.equal(isInvoicePaymentLine("REEMBOLSO AMAZON"), false);
+
+  assert.equal(isCardInvoicePaymentTransaction({ accountType: "CREDIT_CARD", kind: "INCOME", description: "PAGAMENTO COM SALDO" }), true);
+  assert.equal(isCardInvoicePaymentTransaction({ accountType: "CREDIT_CARD", kind: "INCOME", description: "ESTORNO UBER" }), false);
+  assert.equal(isCardInvoicePaymentTransaction({ accountType: "CREDIT_CARD", kind: "INCOME", description: "CASHBACK ITAU" }), false);
+  assert.equal(isCardInvoicePaymentTransaction({ accountType: "CHECKING", kind: "INCOME", description: "PAGAMENTO COM SALDO" }), false);
+});
+
+test("pareia débito bancário parcial com crédito correspondente no cartão e deduz sem duplicar", () => {
+  const signal = matchBankDebitToCardPaymentCredit(
+    { date: "2026-12-28", amountCents: 400_000, description: "Pagamento de fatura Fatura Paga Latam Pass I" },
+    [{ accountId: "card-itau", date: "2026-12-29", amountCents: 400_000, invoiceRef: "2027-01" }],
+  );
+  assert.deepEqual(signal, { accountId: "card-itau", date: "2026-12-29", amountCents: 400_000, invoiceRef: "2027-01" });
+
+  // Estorno no cartão ou PIX sem descrição forte não pareiam
+  assert.equal(
+    matchBankDebitToCardPaymentCredit(
+      { date: "2026-12-28", amountCents: 400_000, description: "PIX JOAO" },
+      [{ accountId: "card-itau", date: "2026-12-29", amountCents: 400_000, invoiceRef: "2027-01" }],
+    ),
+    null,
+  );
+
+  // Pagamento parcial: dois lados do mesmo pagamento de R$ 4.000 em fatura de R$ 7.000 -> R$ 3.000 em aberto
+  const target = { cardId: "card-itau", cardName: "Cartão Itaú", institution: "Itaú", invoiceRef: "2027-01", dueDate: "2027-01-05" };
+  const partialPaid = computeCardInvoicePaidCents(
+    target,
+    [
+      { accountId: "card-itau", accountType: "CREDIT_CARD", kind: "INCOME", amountCents: 400_000, date: "2026-12-29", description: "PAGAMENTO COM SALDO", isCardPayment: false, isTransfer: false, invoiceRef: "2027-01", externalStatus: "PENDING" },
+      { accountId: "chk-itau", accountType: "CHECKING", kind: "EXPENSE", amountCents: 400_000, date: "2026-12-28", description: "Pagamento de fatura Fatura Paga Latam Pass I", isCardPayment: false, isTransfer: false, invoiceRef: null, externalStatus: "POSTED" },
+      { accountId: "card-itau", accountType: "CREDIT_CARD", kind: "INCOME", amountCents: 15_000, date: "2026-12-27", description: "ESTORNO UBER", isCardPayment: false, isTransfer: false, invoiceRef: "2027-01", externalStatus: "POSTED" },
+      { accountId: "card-itau", accountType: "CREDIT_CARD", kind: "INCOME", amountCents: 5_000, date: "2026-12-27", description: "CASHBACK ITAU", isCardPayment: false, isTransfer: false, invoiceRef: "2027-01", externalStatus: "POSTED" },
+    ],
+    { cardCount: 1 },
+  );
+  assert.equal(partialPaid, 400_000);
+  assert.equal(effectiveRemainingInvoiceCents(700_000, partialPaid), 300_000);
+
+  // Pagamento total (R$ 4.000 + R$ 3.000) zera a fatura em aberto
+  const fullPaid = computeCardInvoicePaidCents(
+    target,
+    [
+      { accountId: "chk-itau", accountType: "CHECKING", kind: "EXPENSE", amountCents: 400_000, date: "2026-12-28", description: "Pagamento de fatura Latam Pass", isCardPayment: true, isTransfer: false },
+      { accountId: "chk-itau", accountType: "CHECKING", kind: "EXPENSE", amountCents: 300_000, date: "2027-01-04", description: "Pagamento de fatura Latam Pass", isCardPayment: true, isTransfer: false },
+    ],
+    { cardCount: 1 },
+  );
+  assert.equal(fullPaid, 700_000);
+  assert.equal(effectiveRemainingInvoiceCents(700_000, fullPaid), 0);
 });

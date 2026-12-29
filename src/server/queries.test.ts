@@ -65,10 +65,10 @@ describe("queries optimizations and safety", () => {
     expect(limitMock).toHaveBeenCalledWith(1);
   });
 
-  it("getCreditCardsOverview evita N+1 usando 1 query de faturas e 1 query agregada de transações", async () => {
+  it("getCreditCardsOverview evita N+1 usando queries agregadas e abate pagamento parcial sem duplicar os dois lados", async () => {
     let callIdx = 0;
     const cards = [
-      { id: "card-1", name: "Card 1", institution: "Bank A", closingDay: 10, dueDay: 17, creditLimitCents: 100000, availableCreditCents: 80000 },
+      { id: "card-1", name: "Cartão Itaú", institution: "Itaú", closingDay: 10, dueDay: 17, creditLimitCents: 1000000, availableCreditCents: 800000 },
       { id: "card-2", name: "Card 2", institution: "Bank B", closingDay: 5, dueDay: 12, creditLimitCents: 200000, availableCreditCents: null },
       { id: "card-3", name: "Card 3", institution: "Bank C", closingDay: 15, dueDay: 22, creditLimitCents: 300000, availableCreditCents: null },
     ];
@@ -78,10 +78,40 @@ describe("queries optimizations and safety", () => {
         const idx = ++callIdx;
         const chain = {
           from: () => chain,
+          innerJoin: () => chain,
           where: () => {
             if (idx === 2) {
               return Promise.resolve([
-                { accountId: "card-1", invoiceRef: "2026-12", totalAmountCents: 15000 },
+                { accountId: "card-1", invoiceRef: "2026-12", dueDate: new Date("2026-12-17T00:00:00Z"), totalAmountCents: 700_000 },
+              ]);
+            }
+            if (idx === 4) {
+              // Ambos os lados do mesmo pagamento parcial de R$ 4.000 (cartão + conta corrente)
+              return Promise.resolve([
+                {
+                  accountId: "card-1",
+                  accountType: "CREDIT_CARD",
+                  kind: "INCOME",
+                  amountCents: 400_000,
+                  date: new Date("2026-12-10T12:00:00Z"),
+                  description: "PAGAMENTO COM SALDO",
+                  isCardPayment: false,
+                  isTransfer: false,
+                  invoiceRef: "2026-12",
+                  externalStatus: "PENDING",
+                },
+                {
+                  accountId: "checking-itau",
+                  accountType: "CHECKING",
+                  kind: "EXPENSE",
+                  amountCents: 400_000,
+                  date: new Date("2026-12-10T12:00:00Z"),
+                  description: "Pagamento de fatura Fatura Paga Latam Pass I",
+                  isCardPayment: false,
+                  isTransfer: false,
+                  invoiceRef: null,
+                  externalStatus: "POSTED",
+                },
               ]);
             }
             return chain;
@@ -98,9 +128,10 @@ describe("queries optimizations and safety", () => {
 
     const result = await getCreditCardsOverview("user-1", new Date("2026-12-01T12:00:00Z"), fakeConnection as never);
 
-    expect(callIdx).toBe(3);
+    expect(callIdx).toBe(4);
     expect(result).toHaveLength(3);
-    expect(result[0]?.invoiceCents).toBe(15000);
+    // Fatura de R$ 7.000 com R$ 4.000 pago (nos dois lados, sem duplicar) -> R$ 3.000 em aberto
+    expect(result[0]?.invoiceCents).toBe(300_000);
     expect(result[1]?.invoiceCents).toBe(25000);
     expect(result[2]?.invoiceCents).toBe(35000);
   });
