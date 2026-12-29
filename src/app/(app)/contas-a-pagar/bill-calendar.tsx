@@ -157,26 +157,103 @@ export function buildCalendarMonthData({
 }
 
 /**
- * Formatação curta do total diário para caber dentro de células estreitas em 360px/390px
- * sem causar rolagem horizontal.
+ * Capitaliza apenas a primeira letra do rótulo do mês para evitar "Dezembro De 2026"
+ * causado por CSS `capitalize`.
+ */
+export function formatCalendarMonthTitle(monthLabel: string, locale: Locale): string {
+  const trimmed = monthLabel.trim();
+  if (!trimmed) return "";
+  return trimmed[0].toLocaleUpperCase(locale) + trimmed.slice(1);
+}
+
+/**
+ * Formatação curta do total diário para caber dentro de células estreitas (360px/390px)
+ * sem truncamento, preservando centavos em valores pequenos e promovendo antes de 1000k.
  */
 export function formatCompactCalendarCents(cents: number, locale: Locale): string {
-  const abs = Math.abs(cents) / 100;
-  const sign = cents < 0 ? "-" : "";
+  const safeCents = cents || 0;
+  if (safeCents === 0) return "0";
+
+  const sign = safeCents < 0 ? "-" : "";
+  const absCents = Math.abs(safeCents);
+  const abs = absCents / 100;
   const decimalSep = locale === "en" ? "." : ",";
 
-  if (abs >= 1_000_000) {
-    const v = (abs / 1_000_000).toFixed(1).replace(/\.0$/, "").replace(".", decimalSep);
-    return `${sign}${v}M`;
+  const formatDecimal = (value: number, digits: number, trimTrailingZero: boolean): string => {
+    const fixed = value.toFixed(digits);
+    const normalized = trimTrailingZero ? fixed.replace(/\.0+$/, "") : fixed;
+    return normalized.replace(".", decimalSep);
+  };
+
+  if (abs < 100) {
+    if (absCents % 100 === 0) return `${sign}${Math.trunc(abs)}`;
+    return `${sign}${formatDecimal(abs, 2, false)}`;
   }
-  if (abs >= 1_000) {
-    const v = (abs / 1_000).toFixed(1).replace(/\.0$/, "").replace(".", decimalSep);
-    return `${sign}${v}k`;
+
+  if (abs < 1_000) {
+    if (absCents % 100 === 0) return `${sign}${Math.trunc(abs)}`;
+    const rounded1 = Math.round(abs * 10) / 10;
+    if (rounded1 < 1_000) {
+      return `${sign}${formatDecimal(rounded1, 1, true)}`;
+    }
+    return `${sign}1k`;
   }
-  if (Number.isInteger(abs)) {
-    return `${sign}${abs}`;
+
+  const units: ReadonlyArray<{ threshold: number; suffix: string }> = [
+    { threshold: 1_000_000_000, suffix: "B" },
+    { threshold: 1_000_000, suffix: "M" },
+    { threshold: 1_000, suffix: "k" },
+  ];
+
+  for (let i = units.length - 1; i >= 0; i--) {
+    const { threshold, suffix } = units[i];
+    const scaled = abs / threshold;
+    const hasNextUnit = i > 0;
+
+    if (scaled < 100) {
+      const rounded1 = Math.round(scaled * 10) / 10;
+      if (rounded1 < 100) {
+        return `${sign}${formatDecimal(rounded1, 1, true)}${suffix}`;
+      }
+      return `${sign}100${suffix}`;
+    }
+
+    const rounded0 = Math.round(scaled);
+    if (rounded0 < 1_000 || !hasNextUnit) {
+      return `${sign}${rounded0}${suffix}`;
+    }
   }
-  return `${sign}${abs.toFixed(0)}`;
+
+  return `${sign}${Math.round(abs / 1_000_000_000)}B`;
+}
+
+/**
+ * Seleciona container queries estáticas (Tailwind v4) para alternar entre formato
+ * compacto e completo somente quando a área útil da célula comporta o valor inteiro.
+ */
+function getDayTotalContainerClasses(fullTextLength: number): {
+  compact: string;
+  full: string;
+} {
+  if (fullTextLength <= 8) {
+    return { compact: "block @[60px]:hidden", full: "hidden @[60px]:block" };
+  }
+  if (fullTextLength <= 9) {
+    return { compact: "block @[68px]:hidden", full: "hidden @[68px]:block" };
+  }
+  if (fullTextLength <= 10) {
+    return { compact: "block @[74px]:hidden", full: "hidden @[74px]:block" };
+  }
+  if (fullTextLength <= 11) {
+    return { compact: "block @[82px]:hidden", full: "hidden @[82px]:block" };
+  }
+  if (fullTextLength <= 12) {
+    return { compact: "block @[88px]:hidden", full: "hidden @[88px]:block" };
+  }
+  if (fullTextLength <= 14) {
+    return { compact: "block @[104px]:hidden", full: "hidden @[104px]:block" };
+  }
+  return { compact: "block @[140px]:hidden", full: "hidden @[140px]:block" };
 }
 
 export function BillCalendar({
@@ -273,8 +350,8 @@ export function BillCalendar({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border)] bg-[var(--surface-2)] px-3 py-2.5 sm:px-4">
         <div className="flex min-w-0 items-center gap-2">
           <CalendarDays className="size-4 shrink-0 text-[var(--text-brand)]" aria-hidden="true" />
-          <h2 className="truncate text-sm font-semibold capitalize text-[var(--text)]">
-            {monthLabel}
+          <h2 className="truncate text-sm font-semibold text-[var(--text)]">
+            {formatCalendarMonthTitle(monthLabel, locale)}
           </h2>
         </div>
 
@@ -335,6 +412,11 @@ export function BillCalendar({
                     ? "border-[var(--text-in)]/35 bg-[var(--color-money-in-soft)]/40"
                     : "border-[var(--border)]/60 bg-[var(--surface)]";
 
+            const fullTotalLabel = hasBills && !hidden ? formatCents(dayData.totalCents, locale) : "";
+            const totalContainerClasses = hasBills && !hidden
+              ? getDayTotalContainerClasses(fullTotalLabel.length)
+              : null;
+
             return (
               <button
                 key={dayData.day}
@@ -344,15 +426,15 @@ export function BillCalendar({
                 aria-pressed={isSelected}
                 aria-label={buildDayAriaLabel(dayData)}
                 onClick={() => setSelectedDay(dayData.day)}
-                className={`flex min-h-[54px] w-full min-w-0 cursor-pointer flex-col items-start justify-between overflow-hidden rounded-lg border p-1 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--acento)] sm:min-h-[76px] sm:p-2 ${statusSurface} ${
+                className={`@container flex min-h-[58px] w-full min-w-0 cursor-pointer flex-col items-start justify-between overflow-hidden rounded-lg border px-0.5 py-1 text-left transition-colors motion-reduce:transition-none focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--acento)] sm:min-h-[76px] sm:p-1.5 ${statusSurface} ${
                   isSelected
                     ? "ring-2 ring-[var(--acento)] ring-inset"
                     : "hover:bg-[var(--surface-2)]"
                 }`}
               >
-                <div className="flex w-full min-w-0 items-center justify-between gap-0.5">
+                <div className="flex w-full min-w-0 flex-col items-start gap-0.5 @[64px]:flex-row @[64px]:items-center @[64px]:justify-between">
                   <span
-                    className={`inline-flex size-5 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold leading-none sm:size-6 sm:text-xs ${
+                    className={`inline-flex size-4 shrink-0 items-center justify-center rounded-full text-[10px] font-semibold leading-none sm:size-5 sm:text-xs ${
                       isToday
                         ? "bg-[var(--acento)] text-white"
                         : hasBills
@@ -367,19 +449,19 @@ export function BillCalendar({
                     <span className="flex shrink-0 items-center gap-0.5">
                       {dayData.overdueCount > 0 ? (
                         <AlertTriangle
-                          className="size-3 shrink-0 text-[var(--text-out)] sm:size-3.5"
+                          className="size-2.5 shrink-0 text-[var(--text-out)] sm:size-3"
                           aria-hidden="true"
                         />
                       ) : null}
                       {dayData.pendingCount > 0 ? (
                         <Clock
-                          className="size-3 shrink-0 text-[var(--text-warn)] sm:size-3.5"
+                          className="size-2.5 shrink-0 text-[var(--text-warn)] sm:size-3"
                           aria-hidden="true"
                         />
                       ) : null}
                       {dayData.paidCount > 0 ? (
                         <CheckCircle2
-                          className="size-3 shrink-0 text-[var(--text-in)] sm:size-3.5"
+                          className="size-2.5 shrink-0 text-[var(--text-in)] sm:size-3"
                           aria-hidden="true"
                         />
                       ) : null}
@@ -391,6 +473,7 @@ export function BillCalendar({
                   <div
                     data-sensitive-value="true"
                     data-masked={hidden ? "true" : undefined}
+                    title={hidden ? undefined : fullTotalLabel}
                     className="w-full min-w-0"
                   >
                     {hidden ? (
@@ -402,11 +485,15 @@ export function BillCalendar({
                       </span>
                     ) : (
                       <>
-                        <span className="block w-full truncate font-mono tnum text-[10px] font-semibold text-[var(--text)] sm:hidden">
+                        <span
+                          className={`${totalContainerClasses?.compact ?? "block"} w-full truncate font-mono tnum text-[10px] font-semibold leading-tight text-[var(--text)] sm:text-[11px]`}
+                        >
                           {formatCompactCalendarCents(dayData.totalCents, locale)}
                         </span>
-                        <span className="hidden w-full truncate font-mono tnum text-[11px] font-semibold text-[var(--text)] sm:block">
-                          {formatCents(dayData.totalCents, locale)}
+                        <span
+                          className={`${totalContainerClasses?.full ?? "hidden"} w-full truncate font-mono tnum text-[11px] font-semibold leading-tight text-[var(--text)]`}
+                        >
+                          {fullTotalLabel}
                         </span>
                       </>
                     )}

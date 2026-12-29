@@ -39,6 +39,7 @@ vi.mock("@/server/actions/bills", () => ({
 import {
   BillCalendar,
   buildCalendarMonthData,
+  formatCalendarMonthTitle,
   formatCompactCalendarCents,
   getCalendarMonthBounds,
   resolveEffectiveDueDay,
@@ -267,9 +268,51 @@ describe("BillCalendar — status, atualização ao pagar e privacidade", () => 
     expect(tabsHtml).toContain("aba=calendario");
   });
 
-  it("formata totais compactos para células estreitas sem overflow", () => {
+  it("formata totais compactos para células estreitas sem overflow nem perda de centavos", () => {
+    // Zero e centavos pequenos (nunca mostrar R$ 0,40 como "0")
+    expect(formatCompactCalendarCents(0, "pt-BR")).toBe("0");
+    expect(formatCompactCalendarCents(40, "pt-BR")).toBe("0,40");
+    expect(formatCompactCalendarCents(40, "en")).toBe("0.40");
+    expect(formatCompactCalendarCents(5, "pt-BR")).toBe("0,05");
+    expect(formatCompactCalendarCents(1250, "pt-BR")).toBe("12,50");
+    expect(formatCompactCalendarCents(-40, "pt-BR")).toBe("-0,40");
+
+    // Centenas (preserva fração em 1 casa, promove antes de 1000)
     expect(formatCompactCalendarCents(18500, "pt-BR")).toBe("185");
+    expect(formatCompactCalendarCents(18550, "pt-BR")).toBe("185,5");
+    expect(formatCompactCalendarCents(18550, "en")).toBe("185.5");
+    expect(formatCompactCalendarCents(99995, "pt-BR")).toBe("1k");
+
+    // Milhares (<= 5 chars; >= 100k sem decimal; nunca "1000k")
     expect(formatCompactCalendarCents(125000, "pt-BR")).toBe("1,3k");
     expect(formatCompactCalendarCents(125000, "en")).toBe("1.3k");
+    expect(formatCompactCalendarCents(12345678, "pt-BR")).toBe("123k");
+    expect(formatCompactCalendarCents(99999900, "pt-BR")).toBe("1M");
+    expect(formatCompactCalendarCents(99950000, "en")).toBe("1M");
+
+    // Milhões e bilhões (<= 5 chars)
+    expect(formatCompactCalendarCents(150000000, "pt-BR")).toBe("1,5M");
+    expect(formatCompactCalendarCents(14002450525, "pt-BR")).toBe("140M");
+    expect(formatCompactCalendarCents(99999999900, "pt-BR")).toBe("1B");
+  });
+
+  it("capitaliza apenas a primeira letra do título do mês sem alterar preposição", () => {
+    expect(formatCalendarMonthTitle("dezembro de 2026", "pt-BR")).toBe("Dezembro de 2026");
+    expect(formatCalendarMonthTitle("março de 2026", "pt-BR")).toBe("Março de 2026");
+    expect(formatCalendarMonthTitle("December 2026", "en")).toBe("December 2026");
+    expect(formatCalendarMonthTitle("", "pt-BR")).toBe("");
+
+    const html = renderToStaticMarkup(
+      createElement(BillCalendar, {
+        bills: [makeBill({ dueDay: 10 })],
+        year: 2026,
+        month: 12,
+        monthLabel: "dezembro de 2026",
+        groupings: [],
+        now: new Date("2026-12-10T15:00:00Z"),
+      }),
+    );
+    expect(html).toContain(">Dezembro de 2026</h2>");
+    expect(html).not.toContain("capitalize");
   });
 });
