@@ -165,8 +165,7 @@ export function spendingForecast(input: {
 
   const eligibleAll = input.entries.filter(isConsumption);
 
-  // Exclude credit card purchases that belong to next month's invoice (after closingDay)
-  // or are already covered by an openFinanceInvoice for the current cycle.
+  // Exclude credit card purchases that belong to next month's invoice (after closingDay).
   const isInCurrentCycle = (row: SpendingEntry): boolean => {
     if (row.accountType !== "CREDIT_CARD") return true;
     const cycle = row.accountId ? cycleMap.get(row.accountId) : undefined;
@@ -174,15 +173,6 @@ export function spendingForecast(input: {
     const entryRef = resolveEntryInvoiceRef(row, cycleMap);
     if (entryRef && entryRef > currentRef) return false;
     return true;
-  };
-
-  const isCoveredByOpenInvoice = (row: SpendingEntry): boolean => {
-    if (row.accountType !== "CREDIT_CARD" || !row.accountId) return false;
-    const cycle = cycleMap.get(row.accountId);
-    if (!cycle || cycle.invoiceTotalCents === null || cycle.invoiceTotalCents === undefined) return false;
-    const currentRef = cycle.invoiceRef ?? cycle.invoiceDueDate?.slice(0, 7) ?? month;
-    const entryRef = resolveEntryInvoiceRef(row, cycleMap);
-    return entryRef === null || entryRef === currentRef;
   };
 
   const eligible = eligibleAll.filter(isInCurrentCycle);
@@ -224,6 +214,7 @@ export function spendingForecast(input: {
   // Credit card invoice commitments (avoiding double counting with individual card purchases)
   let pendingCardInvoicesCents = 0;
   const openInvoiceExtraCommitments: Commitment[] = [];
+  const coveredCycleAccountIds = new Set<string>();
   for (const cycle of input.creditCardCycles ?? []) {
     const dueDate = cycle.invoiceDueDate ?? (cycle.dueDay ? clampDueDate(year, monthIdx, cycle.dueDay) : today);
     const dueStamp = stamp(dueDate);
@@ -236,15 +227,16 @@ export function spendingForecast(input: {
         cycle.grossCycleCents,
       );
       pendingCardInvoicesCents += remainingInvoice;
-      if (cycle.invoiceTotalCents > 0) {
-        // Previsão de gasto mensal usa o valor bruto do ciclo (as compras individuais
-        // cobertas pela fatura foram excluídas de nonCoveredExpense e o débito bancário
-        // isCardPayment foi excluído de isConsumption); apenas o fluxo de caixa / pendente
-        // (pendingCardInvoicesCents) usa o saldo restante em aberto.
-        const grossForForecast =
-          cycle.grossCycleCents != null && cycle.grossCycleCents > 0
-            ? Math.max(cycle.invoiceTotalCents, cycle.grossCycleCents)
-            : cycle.invoiceTotalCents;
+      // Previsão de gasto mensal usa o valor bruto do ciclo (as compras individuais
+      // cobertas pela fatura foram excluídas de nonCoveredExpense e o débito bancário
+      // isCardPayment foi excluído de isConsumption); apenas o fluxo de caixa / pendente
+      // (pendingCardInvoicesCents) usa o saldo restante em aberto.
+      const grossForForecast =
+        cycle.grossCycleCents != null && cycle.grossCycleCents > 0
+          ? Math.max(cycle.invoiceTotalCents, cycle.grossCycleCents)
+          : cycle.invoiceTotalCents;
+      if (grossForForecast > 0) {
+        coveredCycleAccountIds.add(cycle.accountId);
         openInvoiceExtraCommitments.push({
           date: dueDate,
           amountCents: grossForForecast,
@@ -297,6 +289,16 @@ export function spendingForecast(input: {
     }
   }
 
+  const isCoveredByOpenInvoice = (row: SpendingEntry): boolean => {
+    if (row.accountType !== "CREDIT_CARD" || !row.accountId) return false;
+    if (!coveredCycleAccountIds.has(row.accountId)) return false;
+    const cycle = cycleMap.get(row.accountId);
+    if (!cycle || cycle.invoiceTotalCents === null || cycle.invoiceTotalCents === undefined) return false;
+    const currentRef = cycle.invoiceRef ?? cycle.invoiceDueDate?.slice(0, 7) ?? month;
+    const entryRef = resolveEntryInvoiceRef(row, cycleMap);
+    return entryRef === null || entryRef === currentRef;
+  };
+
   const nonCoveredExpense = sum(
     realized.filter((r) => r.kind === "EXPENSE" && !isCoveredByOpenInvoice(r)),
   );
@@ -307,10 +309,11 @@ export function spendingForecast(input: {
     + sum(baseCommitments.slice(scheduledRows.length + input.commitments.filter((c) => c.paid !== true).length))
     + sum(openInvoiceExtraCommitments);
 
-  const effectiveRealizedExpense = input.creditCardCycles?.some((c) => c.invoiceTotalCents != null)
+  const hasCoveredOpenInvoice = coveredCycleAccountIds.size > 0;
+  const effectiveRealizedExpense = hasCoveredOpenInvoice
     ? nonCoveredExpense
     : expense;
-  const effectiveCommittedExpense = input.creditCardCycles?.some((c) => c.invoiceTotalCents != null)
+  const effectiveCommittedExpense = hasCoveredOpenInvoice
     ? nonCoveredScheduledExpense + externalCommitmentsExpense
     : committed;
 

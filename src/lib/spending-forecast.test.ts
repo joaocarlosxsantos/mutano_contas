@@ -225,6 +225,76 @@ describe("Previsão robusta do Telegram", () => {
     expect(alreadyNet.daily.availableForRestOfMonthCents).toBe(300_000);
   });
 
+  it("Achado #1 (re-revisão) Cenário A: pós-vencimento mantém gastos do cartão na previsão mensal quando o ciclo aberto vence fora da janela", () => {
+    const entries = [
+      entry("2026-12-08", 700_000, { accountId: "card-1", accountType: "CREDIT_CARD", invoiceRef: "2027-01" }),
+      entry("2026-12-10", 400_000, {
+        accountId: "card-1",
+        accountType: "CREDIT_CARD",
+        kind: "INCOME",
+        description: "PAGAMENTO COM SALDO",
+        isCardPayment: true,
+        invoiceRef: "2027-01",
+      }),
+    ];
+
+    const result = spendingForecast({
+      today: "2026-12-10",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 1_000_000,
+      availableBalanceCents: 600_000,
+      creditCardCycles: [{
+        accountId: "card-1",
+        closingDay: 25,
+        dueDay: 5,
+        invoiceTotalCents: 700_000,
+        invoiceRef: "2027-01",
+        invoiceDueDate: "2027-01-05",
+        paidCents: 400_000,
+        grossCycleCents: 700_000,
+      }],
+    });
+
+    // Fatura 2027-01 vence fora de dezembro: não reserva caixa em dezembro, mas mantém R$ 7.000 na previsão mensal
+    expect(result.forecast.projectedExpenseCents).toBe(700_000);
+    expect(result.forecast.projectedBalanceCents).toBe(300_000);
+    expect(result.forecast.savingsRatePct).toBe(30);
+    expect(result.reservedCommitmentsCents).toBe(0);
+    expect(result.daily.availableForRestOfMonthCents).toBe(600_000);
+  });
+
+  it("Achado #1 (re-revisão) Cenário B: mantém gasto bruto na previsão quando Pluggy devolve totalAmountCents === 0 após pagamento antecipado integral", () => {
+    const entries = [
+      entry("2026-11-04", 700_000, { accountId: "card-1", accountType: "CREDIT_CARD", invoiceRef: "2026-11" }),
+      entry("2026-11-12", 700_000, { accountId: "chk-1", accountType: "CHECKING", isCardPayment: true }),
+    ];
+
+    const result = spendingForecast({
+      today: "2026-11-14",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 1_000_000,
+      availableBalanceCents: 300_000,
+      creditCardCycles: [{
+        accountId: "card-1",
+        closingDay: 10,
+        dueDay: 20,
+        invoiceTotalCents: 0,
+        invoiceRef: "2026-11",
+        invoiceDueDate: "2026-11-20",
+        paidCents: 700_000,
+        grossCycleCents: 700_000,
+      }],
+    });
+
+    expect(result.forecast.projectedExpenseCents).toBe(700_000);
+    expect(result.forecast.projectedBalanceCents).toBe(300_000);
+    expect(result.forecast.savingsRatePct).toBe(30);
+    expect(result.reservedCommitmentsCents).toBe(0);
+    expect(result.daily.availableForRestOfMonthCents).toBe(300_000);
+  });
+
   it("ignora PAGAMENTO COM SALDO (INCOME no cartão) como receita no spendingForecast mesmo se isCardPayment ainda for false", () => {
     const entries = [
       entry("2026-11-10", 400_000, {

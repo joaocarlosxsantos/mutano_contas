@@ -1,4 +1,4 @@
-import { and, eq, isNull, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, openFinanceInvoices, transactions } from "@/db/schema";
 import { getCivilToday, invoiceCycle } from "@/lib/invoices";
@@ -205,12 +205,14 @@ export async function loadCardSummariesData(
         ];
 
         if (currentCycleRef && periodStart && closesOn) {
+          const periodStart00Z = new Date(`${periodStart.toISOString().slice(0, 10)}T00:00:00.000Z`);
+          const closesOn2359Z = new Date(`${closesOn.toISOString().slice(0, 10)}T23:59:59.999Z`);
           invoiceConditions.push(
             transactionsInInvoice(
               currentCycleRef,
               and(
-                sql`${transactions.date} >= ${periodStart.toISOString()}::timestamptz`,
-                sql`${transactions.date} <= ${closesOn.toISOString()}::timestamptz`,
+                gte(transactions.date, periodStart00Z),
+                lte(transactions.date, closesOn2359Z),
               ),
             ),
           );

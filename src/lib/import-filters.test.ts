@@ -6,6 +6,7 @@ import {
   isBankInvoicePaymentDescription,
   isCardInvoicePaymentTransaction,
   isCardStatementPaymentConfirmationRow,
+  isDateInInvoicePaymentWindow,
   isInvoicePaymentLine,
   isRefundOrCashbackDescription,
   matchBankDebitToCardPaymentCredit,
@@ -282,4 +283,60 @@ test("Achado #10: não trata crédito promocional/isenção genérico ('CREDITO 
   assert.equal(isInvoicePaymentLine("RECEBIMENTO DE PAGAMENTO"), true);
   assert.equal(isInvoicePaymentLine("BAIXA DE FATURA"), true);
   assert.equal(isInvoicePaymentLine("QUITACAO FATURA"), true);
+});
+
+test("Achado #2 (re-revisão): janelas de pagamento nunca se sobrepõem quando closingDay >= dueDay", () => {
+  // closingDay = 25, dueDay = 20: 2027-01 vence 20/01 (lookahead até 25/01), 2027-02 fecha 25/01 e vence 20/02
+  const jan2520 = {
+    cardId: "card-1",
+    invoiceRef: "2027-01",
+    dueDate: "2027-01-20",
+    periodStart: "2026-11-26",
+    closesOn: "2026-12-25",
+  };
+  const feb2520 = {
+    cardId: "card-1",
+    invoiceRef: "2027-02",
+    dueDate: "2027-02-20",
+    periodStart: "2026-12-26",
+    closesOn: "2027-01-25",
+  };
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-25", jan2520), true);
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-25", feb2520), false);
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-26", jan2520), false);
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-26", feb2520), true);
+
+  const payJan25 = [
+    { accountId: "chk-1", accountType: "CHECKING", kind: "EXPENSE", amountCents: 200_000, date: "2027-01-25", description: "Pagamento fatura", isCardPayment: true, isTransfer: false },
+  ];
+  assert.equal(computeCardInvoicePaidCents(jan2520, payJan25, { cardCount: 1 }), 200_000);
+  assert.equal(computeCardInvoicePaidCents(feb2520, payJan25, { cardCount: 1 }), 0);
+
+  // closingDay = 10, dueDay = 10: pagamento em dia em 2027-01-10 pertence só a 2027-01 e nunca abate 2027-02
+  const jan1010 = {
+    cardId: "card-1",
+    invoiceRef: "2027-01",
+    dueDate: "2027-01-10",
+    periodStart: "2026-11-11",
+    closesOn: "2026-12-10",
+  };
+  const feb1010 = {
+    cardId: "card-1",
+    invoiceRef: "2027-02",
+    dueDate: "2027-02-10",
+    periodStart: "2026-12-11",
+    closesOn: "2027-01-10",
+  };
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-10", jan1010), true);
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-10", feb1010), false);
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-15", jan1010), true);
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-15", feb1010), false);
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-16", jan1010), false);
+  assert.equal(isDateInInvoicePaymentWindow("2027-01-16", feb1010), true);
+
+  const payOnTime = [
+    { accountId: "chk-1", accountType: "CHECKING", kind: "EXPENSE", amountCents: 300_000, date: "2027-01-10", description: "Pagamento fatura", isCardPayment: true, isTransfer: false },
+  ];
+  assert.equal(computeCardInvoicePaidCents(jan1010, payOnTime, { cardCount: 1 }), 300_000);
+  assert.equal(computeCardInvoicePaidCents(feb1010, payOnTime, { cardCount: 1 }), 0);
 });

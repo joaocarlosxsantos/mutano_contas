@@ -227,8 +227,8 @@ export async function getCashFlowTimeline(
             transactionsInInvoice(
               row.invoiceRef,
               and(
-                sql`${transactions.date} >= ${`${bounds.periodStart}T00:00:00.000Z`}::timestamptz`,
-                sql`${transactions.date} <= ${`${bounds.closesOn}T23:59:59.999Z`}::timestamptz`,
+                gte(transactions.date, new Date(`${bounds.periodStart}T00:00:00.000Z`)),
+                lte(transactions.date, new Date(`${bounds.closesOn}T23:59:59.999Z`)),
               ),
             ),
           );
@@ -242,7 +242,9 @@ export async function getCashFlowTimeline(
         .select({
           accountId: transactions.accountId,
           invoiceRef: transactions.invoiceRef,
-          total: sql<number>`coalesce(sum(case when ${transactions.kind} = 'EXPENSE' then ${transactions.amountCents} else -${transactions.amountCents} end), 0)::int`,
+          date: transactions.date,
+          kind: transactions.kind,
+          amountCents: transactions.amountCents,
         })
         .from(transactions)
         .where(
@@ -259,13 +261,19 @@ export async function getCashFlowTimeline(
             ),
             or(...perInvoiceConditions),
           ),
-        )
-        .groupBy(transactions.accountId, transactions.invoiceRef);
+        );
 
-      for (const g of grossRows) {
-        if (!g.invoiceRef) continue;
-        const key = `${g.accountId}:${g.invoiceRef}`;
-        grossByCardRef.set(key, Math.max(0, (grossByCardRef.get(key) ?? 0) + Number(g.total ?? 0)));
+      for (const { row, bounds } of invoicesWithPayments) {
+        let gross = 0;
+        for (const tx of grossRows) {
+          if (tx.accountId !== row.accountId) continue;
+          const inInvoice = tx.invoiceRef
+            ? tx.invoiceRef === row.invoiceRef
+            : Boolean(bounds && toUtcYmd(tx.date) >= bounds.periodStart && toUtcYmd(tx.date) <= bounds.closesOn);
+          if (!inInvoice) continue;
+          gross += tx.kind === "EXPENSE" ? Number(tx.amountCents) : -Number(tx.amountCents);
+        }
+        grossByCardRef.set(`${row.accountId}:${row.invoiceRef}`, Math.max(0, gross));
       }
     }
 

@@ -42,7 +42,7 @@ beforeEach(() => {
       if (table === openFinanceInvoices) { invoicePredicates.push(predicate); return invoiceRows; }
       return [];
     };
-    const query = { from: (value: unknown) => { table = value; return query; }, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
+    const query = { from: (value: unknown) => { table = value; return query; }, innerJoin: () => query, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
     return query;
   });
   mocks.update.mockImplementation(() => {
@@ -559,7 +559,7 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
         if (table === openFinanceInvoices) return [{ dueDate: new Date("2026-12-05T00:00:00Z"), totalAmountCents: 700_000 }];
         return [];
       };
-      const query = { from: (value: unknown) => { table = value; return query; }, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
+      const query = { from: (value: unknown) => { table = value; return query; }, innerJoin: () => query, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
       return query;
     });
     mocks.remote.mockResolvedValue([
@@ -637,7 +637,7 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
         if (table === transactions) return [{ externalId: "card-existing-pending" }];
         return [];
       };
-      const query = { from: (value: unknown) => { table = value; return query; }, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
+      const query = { from: (value: unknown) => { table = value; return query; }, innerJoin: () => query, where: (value: SQL) => { predicate = value; return query; }, for: () => query, limit: async () => rows(), then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve) };
       return query;
     });
     mocks.remote.mockResolvedValue([{ id: "remote-card", type: "CREDIT", currencyCode: "BRL", balance: 3000 }]);
@@ -675,5 +675,103 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
     });
     // Nunca sobrescreve categoryId existente
     expect(txUpdate?.values).not.toHaveProperty("categoryId");
+  });
+
+  it("Achado #4 (re-revisão): pagamento parcial cross-connection/assíncrono casa débito bancário da Conexão B com crédito salvo no cartão da Conexão A", async () => {
+    const inserted: Array<Record<string, unknown>> = [];
+    const storedCreditWherePredicates: SQL[] = [];
+    const storedCreditJoinPredicates: SQL[] = [];
+
+    mocks.select.mockImplementation(() => {
+      let table: unknown, predicate: SQL;
+      let joinedAccounts = false;
+      const rows = () => {
+        if (table === openFinanceConnections) {
+          const params = new PgDialect().sqlToQuery(predicate).params;
+          return params.includes("owner") ? [{ ...connection }] : [];
+        }
+        if (table === accounts) {
+          // Conexão B possui apenas conta bancária Nubank (sem o cartão Itaú da Conexão A)
+          return [
+            { id: "acc-bank-nu", name: "Nubank", type: "CHECKING", externalAccountId: "remote-bank-nu", closingDay: null, dueDay: null },
+          ];
+        }
+        if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+        if (table === openFinanceInvoices) return [{ dueDate: new Date("2027-01-05T00:00:00Z"), totalAmountCents: 700_000 }];
+        if (table === transactions && joinedAccounts) {
+          storedCreditWherePredicates.push(predicate);
+          // Crédito de pagamento parcial já gravado pela Conexão A (Cartão Itaú) na virada do mês
+          return [
+            {
+              accountId: "acc-card-itau",
+              date: new Date("2027-01-02T12:00:00Z"),
+              amountCents: 400_000,
+              invoiceRef: "2027-01",
+              externalId: "card-conn-a-partial",
+            },
+          ];
+        }
+        return [];
+      };
+      const query = {
+        from: (value: unknown) => { table = value; return query; },
+        innerJoin: (_joined: unknown, onCond: SQL) => {
+          joinedAccounts = true;
+          storedCreditJoinPredicates.push(onCond);
+          return query;
+        },
+        where: (value: SQL) => { predicate = value; return query; },
+        for: () => query,
+        limit: async () => rows(),
+        then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve),
+      };
+      return query;
+    });
+
+    mocks.remote.mockResolvedValue([
+      { id: "remote-bank-nu", type: "BANK", currencyCode: "BRL", balance: 1500 },
+    ]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [
+        // Pagamento parcial na virada do mês (31/12 no banco, 02/01 no cartão)
+        { id: "bank-nu-partial", accountId: "remote-bank-nu", date: "2026-12-31T12:00:00Z", amount: 4000, type: "DEBIT", status: "POSTED", description: "Pagamento de fatura Fatura Paga Latam Pass I", currencyCode: "BRL" },
+        // Segundo débito de mesmo valor não pode reusar o mesmo crédito (1-para-1 preservado)
+        { id: "bank-nu-partial-2", accountId: "remote-bank-nu", date: "2026-12-31T12:00:00Z", amount: 4000, type: "DEBIT", status: "POSTED", description: "Pagamento de fatura Cartão B", currencyCode: "BRL" },
+      ],
+      invalid: 0,
+    });
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      select: mocks.select,
+      update: () => ({ set: () => ({ where: async () => {} }) }),
+      insert: () => ({
+        values: (rows: Array<Record<string, unknown>>) => {
+          inserted.push(...rows);
+          return { onConflictDoUpdate: async () => {} };
+        },
+      }),
+    }));
+
+    const result = await syncOpenFinanceForUser("owner", id, "manual");
+    expect(result).toMatchObject({ ok: true, status: "UPDATED" });
+    expect(inserted.find((r) => r.externalId === "bank-nu-partial")).toMatchObject({
+      accountId: "acc-bank-nu",
+      isCardPayment: true,
+      amountCents: 400_000,
+    });
+    expect(inserted.find((r) => r.externalId === "bank-nu-partial-2")).toMatchObject({
+      accountId: "acc-bank-nu",
+      isCardPayment: false,
+      amountCents: 400_000,
+    });
+
+    // Garante escopo por userId tanto em accounts quanto em transactions
+    const dialect = new PgDialect();
+    expect(storedCreditJoinPredicates).toHaveLength(1);
+    expect(dialect.sqlToQuery(storedCreditJoinPredicates[0]!).params).toContain("owner");
+    expect(storedCreditWherePredicates).toHaveLength(1);
+    const whereCompiled = dialect.sqlToQuery(storedCreditWherePredicates[0]!);
+    expect(whereCompiled.params).toContain("owner");
+    expect(whereCompiled.params).toContain("CREDIT_CARD");
+    expect(whereCompiled.params).toContain("INCOME");
   });
 });

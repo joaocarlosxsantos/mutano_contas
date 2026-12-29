@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 
-vi.mock("@/db", () => ({ db: { insert: vi.fn() } }));
+vi.mock("@/db", () => ({ db: { insert: vi.fn(), select: vi.fn() } }));
 
-import { alertDedupeKey, claimAlertDedupe, filterProactiveAlerts } from "./alerts";
+import { alertDedupeKey, claimAlertDedupe, filterProactiveAlerts, loadCardInvoicesAlerts } from "./alerts";
 import type { InsightData, InsightWindow } from "./insights";
 
 describe("Alertas proativos e deduplicação (F15)", () => {
@@ -100,5 +102,83 @@ describe("Alertas proativos e deduplicação (F15)", () => {
     expect(pass2.budgets).toHaveLength(0);
     expect(pass2.cardInvoices).toHaveLength(0);
     expect(pass2.forecast).toBeUndefined();
+  });
+
+  it("Achado #3: loadCardInvoicesAlerts usa transactionsInInvoice com limites de dia civil inteiro e preserva alerta com Pluggy líquido", async () => {
+    const capturedWheres: SQL[] = [];
+    let callIdx = 0;
+
+    const fakeConn = {
+      select: vi.fn().mockImplementation(() => {
+        const idx = ++callIdx;
+        const chain = {
+          from: () => chain,
+          innerJoin: () => chain,
+          where: (predicate: SQL) => {
+            capturedWheres.push(predicate);
+            if (idx === 1) {
+              // Cartões de crédito ativos (fechamento dia 15, vencimento dia 17)
+              return Promise.resolve([
+                { id: "card-1", name: "Cartão Itaú", institution: "Itaú", closingDay: 15, dueDay: 17 },
+              ]);
+            }
+            if (idx === 2) {
+              // Pluggy devolve total já líquido de R$ 3.000 após pagamento parcial de R$ 4.000
+              return Promise.resolve([
+                { accountId: "card-1", invoiceRef: "2026-12", dueDate: new Date("2026-12-17T12:00:00Z"), totalAmountCents: 300_000 },
+              ]);
+            }
+            if (idx === 3) {
+              // Pagamento parcial no cartão
+              return Promise.resolve([
+                {
+                  accountId: "card-1",
+                  accountType: "CREDIT_CARD",
+                  kind: "INCOME",
+                  amountCents: 400_000,
+                  date: new Date("2026-12-11T12:00:00Z"),
+                  description: "PAGAMENTO COM SALDO",
+                  isCardPayment: true,
+                  isTransfer: false,
+                  invoiceRef: "2026-12",
+                  externalStatus: "POSTED",
+                },
+              ]);
+            }
+            // Query 4: loadGrossCycleCents (parcelas 2..N + compras no dia de fechamento = R$ 7.000)
+            return Promise.resolve([{ total: 700_000 }]);
+          },
+        };
+        return chain;
+      }),
+    };
+
+    // 3 dias antes do vencimento 17/12/2026 (ciclo 2026-12: periodStart=2026-11-16, closesOn=2026-12-15)
+    const alerts = await loadCardInvoicesAlerts(
+      "user-1",
+      new Date("2026-12-14T12:00:00Z"),
+      fakeConn as unknown as Parameters<typeof loadCardInvoicesAlerts>[2],
+    );
+
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toMatchObject({
+      id: "card-1",
+      cardName: "Cartão Itaú",
+      invoiceCents: 300_000,
+      dueDate: "17/12",
+      diffDays: 3,
+    });
+
+    // Verifica SQL da query de loadGrossCycleCents: transactionsInInvoice + limites de dia civil inteiro [00:00:00.000Z, 23:59:59.999Z]
+    const dialect = new PgDialect();
+    const grossQuery = dialect.sqlToQuery(capturedWheres[3]!);
+    expect(grossQuery.sql).toContain('"transactions"."invoice_ref" =');
+    expect(grossQuery.sql).toContain('"transactions"."invoice_ref" is null');
+    expect(grossQuery.sql).toContain('"transactions"."date" >=');
+    expect(grossQuery.sql).toContain('"transactions"."date" <=');
+    expect(grossQuery.params).toContain("user-1");
+    expect(grossQuery.params).toContain("2026-12");
+    expect(grossQuery.params).toContain("2026-11-16T00:00:00.000Z");
+    expect(grossQuery.params).toContain("2026-12-15T23:59:59.999Z");
   });
 });

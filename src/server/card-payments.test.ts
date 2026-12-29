@@ -1,12 +1,16 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import {
   isBankInvoicePaymentDescription,
   isInvoicePaymentLine,
   isRefundOrCashbackDescription,
+  matchBankDebitToCardPaymentCredit,
 } from "@/lib/import-filters";
 import {
   BANK_INVOICE_PAYMENT_PG_RE,
   CARD_PAYMENT_DESC_PG_RE,
+  loadCardPaymentCreditSignals,
   PG_ACCENTED_CHARS,
   PG_UNACCENTED_CHARS,
   REFUND_OR_CASHBACK_PG_RE,
@@ -149,5 +153,68 @@ describe("Paridade SQL (PostgreSQL) x TS para padrões de pagamento de fatura (A
     expect(simulatePgIsBankInvoicePayment("PAGAMENTO EFETUADO BOLETO")).toBe(false);
     expect(simulatePgIsBankInvoicePayment("PAGAMENTO ONLINE NETFLIX")).toBe(false);
     expect(simulatePgIsBankInvoicePayment("Pagamento de fatura Fatura Paga Latam Pass I")).toBe(true);
+  });
+
+  it("Achado #4: loadCardPaymentCreditSignals escopa por userId em accounts/transactions e suporta pareamento na virada do mês (±5 dias)", async () => {
+    const capturedJoin: SQL[] = [];
+    const capturedWhere: SQL[] = [];
+    const fakeConn = {
+      select: vi.fn().mockImplementation(() => {
+        const chain = {
+          from: () => chain,
+          innerJoin: (_t: unknown, onCond: SQL) => {
+            capturedJoin.push(onCond);
+            return chain;
+          },
+          where: (cond: SQL) => {
+            capturedWhere.push(cond);
+            return Promise.resolve([
+              {
+                accountId: "card-itau",
+                date: new Date("2027-01-02T12:00:00Z"),
+                amountCents: 400_000,
+                invoiceRef: "2027-01",
+                externalId: "pluggy-card-credit-1",
+              },
+            ]);
+          },
+        };
+        return chain;
+      }),
+    };
+
+    // Janela expandida de dezembro/2026 com ±5 dias nas bordas (26/11 .. 05/01)
+    const signals = await loadCardPaymentCreditSignals(
+      "user-42",
+      new Date("2026-11-26T00:00:00.000Z"),
+      new Date("2027-01-05T23:59:59.999Z"),
+      fakeConn as unknown as Parameters<typeof loadCardPaymentCreditSignals>[3],
+    );
+
+    expect(signals).toEqual([
+      {
+        accountId: "card-itau",
+        date: "2027-01-02",
+        amountCents: 400_000,
+        invoiceRef: "2027-01",
+        externalId: "pluggy-card-credit-1",
+      },
+    ]);
+
+    const dialect = new PgDialect();
+    expect(dialect.sqlToQuery(capturedJoin[0]!).params).toContain("user-42");
+    const compiledWhere = dialect.sqlToQuery(capturedWhere[0]!);
+    expect(compiledWhere.params).toContain("user-42");
+    expect(compiledWhere.params).toContain("CREDIT_CARD");
+    expect(compiledWhere.params).toContain("INCOME");
+    expect(compiledWhere.sql).toContain('"transactions"."is_card_payment" = true');
+
+    // Débito bancário em 31/12/2026 casa com crédito no cartão em 02/01/2027
+    const matched = matchBankDebitToCardPaymentCredit(
+      { date: "2026-12-31", amountCents: 400_000, description: "Pagamento de fatura Fatura Paga Latam Pass I" },
+      signals,
+    );
+    expect(matched).not.toBeNull();
+    expect(matched?.accountId).toBe("card-itau");
   });
 });

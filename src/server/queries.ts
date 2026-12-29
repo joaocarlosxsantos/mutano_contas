@@ -1,6 +1,6 @@
 ﻿import { cache } from "react";
 import { redirect } from "next/navigation";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   accounts as accountsTable,
@@ -1735,12 +1735,14 @@ export async function getCreditCardsOverview(
     const perCardConditions = cardCycles.map(({ card, currentCycleRef, periodStart, closesOn }) => {
       const parts = [eq(txTable.accountId, card.id)];
       if (currentCycleRef && periodStart && closesOn) {
+        const periodStart00Z = new Date(`${periodStart.toISOString().slice(0, 10)}T00:00:00.000Z`);
+        const closesOn2359Z = new Date(`${closesOn.toISOString().slice(0, 10)}T23:59:59.999Z`);
         parts.push(
           transactionsInInvoice(
             currentCycleRef,
             and(
-              sql`${txTable.date} >= ${periodStart.toISOString()}::timestamptz`,
-              sql`${txTable.date} <= ${closesOn.toISOString()}::timestamptz`,
+              gte(txTable.date, periodStart00Z),
+              lte(txTable.date, closesOn2359Z),
             ),
           ),
         );

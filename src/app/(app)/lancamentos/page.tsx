@@ -1,3 +1,4 @@
+import { db } from "@/db";
 import { getUsageProfile } from "@/server/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
 import { MobileDisclosure } from "@/components/ui/mobile-disclosure";
@@ -12,10 +13,11 @@ import {
   getTransactions,
   getTransferCounterparts,
 } from "@/server/queries";
-import { monthRefFromParam, monthLabel } from "@/lib/dates";
+import { monthRange, monthRefFromParam, monthLabel } from "@/lib/dates";
 import { hasPossibleCardPaymentMatch } from "@/server/open-finance/schemas";
 import { getCardInvoicesForMatching } from "@/server/open-finance/card-invoices";
-import { isCardInvoicePaymentTransaction, matchBankDebitToCardPaymentCredit, matchCardPaymentDebit, type CardPaymentCreditSignal } from "@/lib/import-filters";
+import { loadCardPaymentCreditSignals } from "@/server/card-payments";
+import { isCardInvoicePaymentTransaction, matchBankDebitToCardPaymentCredit, matchCardPaymentDebit } from "@/lib/import-filters";
 import { PageHeader } from "@/components/page-header";
 import { RecurringBanner } from "@/components/recurring-banner";
 import { Card } from "@/components/ui/card";
@@ -79,7 +81,23 @@ export default async function TransactionsPage({
     sp.accountId || (sp.acc && sp.acc !== "CARD" && sp.acc !== "OTHER"),
   );
 
-  const [accounts, categories, rawTransactions, recurring, receivables, cardInvoices] = await Promise.all([
+  // Expande a busca de créditos de pagamento no cartão em ±5 dias nas bordas do período
+  // para cobrir pareamentos na virada de mês (ex.: débito em 31/12 e crédito em 02/01)
+  // e manter o pareamento mesmo quando a lista está filtrada por conta bancária.
+  const CARD_SIGNAL_EDGE_MS = 5 * 86_400_000;
+  const { start: signalBaseStart, end: signalBaseEnd } = customRange
+    ? {
+        start: new Date(`${customRange.from}T00:00:00.000Z`),
+        end: new Date(`${customRange.to}T23:59:59.999Z`),
+      }
+    : (() => {
+        const range = monthRange(ref);
+        return { start: range.start, end: new Date(range.end.getTime() - 1) };
+      })();
+  const cardSignalStart = new Date(signalBaseStart.getTime() - CARD_SIGNAL_EDGE_MS);
+  const cardSignalEnd = new Date(signalBaseEnd.getTime() + CARD_SIGNAL_EDGE_MS);
+
+  const [accounts, categories, rawTransactions, recurring, receivables, cardInvoices, cardPaymentSignals] = await Promise.all([
     getAccounts(userId),
     getCategories(userId),
     getTransactions(
@@ -101,6 +119,7 @@ export default async function TransactionsPage({
     getRecurringStatus(userId, ref),
     getReceivablesByPerson(userId, ref),
     getCardInvoicesForMatching(userId),
+    loadCardPaymentCreditSignals(userId, cardSignalStart, cardSignalEnd, db),
   ]);
 
   const txIds = rawTransactions.map((t) => t.id);
@@ -189,14 +208,6 @@ export default async function TransactionsPage({
       myShareCents,
     };
   });
-
-  const cardPaymentSignals: CardPaymentCreditSignal[] = plain
-    .filter((tx) => tx.isCard && tx.kind === "INCOME" && Boolean(tx.isCardPayment))
-    .map((tx) => ({
-      accountId: tx.accountId,
-      date: tx.date,
-      amountCents: tx.amountCents,
-    }));
 
   const matchedCardSignalIndexes = new Set<number>();
   for (const transaction of plain) {

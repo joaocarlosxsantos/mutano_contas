@@ -111,5 +111,36 @@ describe("Fontes da previsão Telegram", () => {
     // A fatura selecionada é a aberta (2027-01, vence 05/01 fora de dezembro), não a vencida 2026-12
     expect(result.reservedCommitmentsCents).toBe(0);
     expect(result.daily.availableForRestOfMonthCents).toBe(600_000);
+    // Achado #1 (Cenário A): gastos do cartão no mês permanecem na previsão mensal
+    expect(result.forecast.projectedExpenseCents).toBe(700_000);
+    expect(result.forecast.projectedBalanceCents).toBe(300_000);
+    expect(result.forecast.savingsRatePct).toBe(30);
+  });
+
+  it("Achado #1 (Cenário B): preserva gasto bruto na previsão mensal quando Pluggy devolve totalAmountCents === 0 após pagamento antecipado integral", async () => {
+    const { db } = connection([
+      [
+        tx({ date: new Date("2026-11-04T12:00:00Z"), accountId: "card-1", accountType: "CREDIT_CARD", description: "Compra nov", amountCents: 700_000, invoiceRef: "2026-11", recurringRuleId: null }),
+        tx({ date: new Date("2026-11-12T12:00:00Z"), accountId: "card-1", accountType: "CREDIT_CARD", kind: "INCOME", description: "PAGAMENTO COM SALDO", amountCents: 700_000, isCardPayment: true, invoiceRef: "2026-11", recurringRuleId: null }),
+      ],
+      [],
+      [],
+      [{ monthlyIncomeCents: 1_000_000 }],
+      [],
+      [
+        { id: "chk-1", name: "Itaú", institution: "Itaú", type: "CHECKING", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: 300_000, closingDay: null, dueDay: null },
+        { id: "card-1", name: "Cartão Itaú", institution: "Itaú", type: "CREDIT_CARD", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: null, closingDay: 10, dueDay: 20 },
+      ],
+      [
+        { accountId: "card-1", invoiceRef: "2026-11", dueDate: new Date("2026-11-20T12:00:00Z"), totalAmountCents: 0 },
+      ],
+    ]);
+
+    const result = await loadSpendingForecast("owner-test", db, now);
+    expect(result.forecast.projectedExpenseCents).toBe(700_000);
+    expect(result.forecast.projectedBalanceCents).toBe(300_000);
+    expect(result.forecast.savingsRatePct).toBe(30);
+    expect(result.reservedCommitmentsCents).toBe(0);
+    expect(result.daily.availableForRestOfMonthCents).toBe(300_000);
   });
 });

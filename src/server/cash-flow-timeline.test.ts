@@ -124,9 +124,9 @@ describe("getCashFlowTimeline", () => {
       if (statement.includes('from "transactions"') && statement.includes('"accounts"."type" in')) {
         return { rows: [] };
       }
-      if (statement.includes('from "transactions"') && statement.includes("group by")) {
+      if (statement.includes('from "transactions"') && !statement.includes('join "accounts"')) {
         // Bruto de compras do ciclo (R$ 7.000 no Itaú -> confirma que totalAmountCents é bruto)
-        return { rows: [["card-itau", "2027-01", 700_000]] };
+        return { rows: [["card-itau", "2027-01", "2026-12-10T12:00:00.000Z", "EXPENSE", 700_000]] };
       }
       if (statement.includes('from "transactions"')) {
         // Crédito de pagamento parcial feito em 28/12 (fim do mês anterior!) no Cartão Itaú
@@ -145,5 +145,50 @@ describe("getCashFlowTimeline", () => {
     expect(result?.points.find((p) => p.date === "2027-01-05")?.outflowsCents).toBe(300_000);
     // Fatura Nubank (10/01): preservada integral em R$ 3.000
     expect(result?.points.find((p) => p.date === "2027-01-10")?.outflowsCents).toBe(300_000);
+  });
+
+  it("Achado #5: mapeia grossCycleCents sem descartar lançamentos legados com invoiceRef NULL cobertos pelo bounds", async () => {
+    mockGetBalances.mockResolvedValue({
+      accounts: [{ id: "chk-1", name: "Itaú", type: "CHECKING", balanceCents: 1_000_000 }],
+      availableCents: 1_000_000,
+    });
+
+    query.mockImplementation(async (statement: string) => {
+      if (statement.includes('from "open_finance_invoices"')) {
+        return {
+          rows: [
+            // Pluggy já devolveu líquido R$ 3.000 após pagamento antecipado de R$ 4.000 sobre R$ 7.000 de compras legadas
+            ["card-itau", "2027-01", "Cartão Itaú", "Itaú", 25, 5, "2027-01-05T12:00:00.000Z", 300_000],
+          ],
+        };
+      }
+      if (statement.includes('from "transactions"') && statement.includes('"accounts"."type" in')) {
+        return { rows: [] };
+      }
+      if (statement.includes('from "transactions"') && !statement.includes('join "accounts"')) {
+        // Lançamentos legados sem invoiceRef (null) dentro de [2026-11-26, 2026-12-25] somam R$ 7.000;
+        // lançamento fora do ciclo (2026-11-20) não deve entrar no bruto da fatura 2027-01.
+        return {
+          rows: [
+            ["card-itau", null, "2026-12-01T12:00:00.000Z", "EXPENSE", 400_000],
+            ["card-itau", null, "2026-12-25T20:00:00.000Z", "EXPENSE", 300_000],
+            ["card-itau", null, "2026-11-20T12:00:00.000Z", "EXPENSE", 500_000],
+          ],
+        };
+      }
+      if (statement.includes('from "transactions"')) {
+        return {
+          rows: [
+            ["card-itau", "CREDIT_CARD", "INCOME", 400_000, "2026-12-28T12:00:00.000Z", "PAGAMENTO COM SALDO", true, false, "2027-01", "POSTED"],
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+
+    const result = await getCashFlowTimeline("user-42", new Date("2027-01-02T12:00:00Z"));
+    expect(result).not.toBeNull();
+    // Guarda contra abatimento duplo usa os R$ 7.000 legados e preserva R$ 3.000 em aberto (não zera)
+    expect(result?.points.find((p) => p.date === "2027-01-05")?.outflowsCents).toBe(300_000);
   });
 });

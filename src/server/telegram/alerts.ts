@@ -1,11 +1,12 @@
 import { createHash } from "crypto";
-import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, openFinanceInvoices, telegramDeliveries, transactions } from "@/db/schema";
 import { type InsightData, type InsightWindow } from "./insights";
 import { getCivilToday, invoiceCycle, toCivilUtcDate } from "@/lib/invoices";
 import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
 import { isCardPaymentCreditOnCardSql, loadCardInvoicePaymentCandidates } from "@/server/card-payments";
+import { transactionsInInvoice } from "../transaction-dates";
 import { sanitizeCardName } from "./card-summary";
 import { loadSpendingForecast } from "./spending-forecast";
 import { loadProactiveContext } from "./proactive-context";
@@ -135,6 +136,8 @@ export async function loadCardInvoicesAlerts(
         );
 
         const loadGrossCycleCents = async (): Promise<number> => {
+          const periodStart00Z = new Date(`${cycle.periodStart.toISOString().slice(0, 10)}T00:00:00.000Z`);
+          const closesOn2359Z = new Date(`${cycle.closesOn.toISOString().slice(0, 10)}T23:59:59.999Z`);
           const [txRow] = await connection
             .select({
               total: sql<number>`coalesce(sum(case when ${transactions.kind} = 'EXPENSE' then ${transactions.amountCents} else -${transactions.amountCents} end), 0)::int`,
@@ -148,8 +151,13 @@ export async function loadCardInvoicesAlerts(
                 eq(transactions.isCardPayment, false),
                 sql`not ${isCardPaymentCreditOnCardSql(transactions)}`,
                 or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED"), eq(transactions.externalStatus, "PENDING")),
-                gte(transactions.date, cycle.periodStart),
-                lt(transactions.date, cycle.closesOn),
+                transactionsInInvoice(
+                  cycle.ref,
+                  and(
+                    gte(transactions.date, periodStart00Z),
+                    lte(transactions.date, closesOn2359Z),
+                  ),
+                ),
               ),
             );
           return Math.max(0, Number(txRow?.total ?? 0));

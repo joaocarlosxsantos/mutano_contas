@@ -276,4 +276,33 @@ describe("buildCashFlowTimeline", () => {
     // Fatura C6 de 05/01 não sofre abatimento do pagamento de 15/12 -> continua R$ 4.000
     expect(result.points.find((p) => p.date === "2027-01-05")?.outflowsCents).toBe(400_000);
   });
+
+  it("Achado #5: duas faturas consecutivas do mesmo cartão sem cardId compartilham identidade e abatem pagamento do próprio cartão", () => {
+    const result = buildCashFlowTimeline({
+      today: "2027-01-05",
+      startingBalanceCents: 1_000_000,
+      scheduledTransactions: [
+        {
+          date: "2027-01-08",
+          description: "Pagamento Fatura Nubank",
+          amountCents: 20_000,
+          kind: "EXPENSE",
+          isCardPayment: true,
+        },
+      ],
+      recurringRules: [],
+      bills: [],
+      cardInvoices: [
+        // Duas faturas consecutivas do Nubank sem cardId + uma do Itaú
+        { cardName: "Nubank", dueDate: "2027-01-10", remainingCents: 50_000 },
+        { cardName: "Nubank", dueDate: "2027-02-10", remainingCents: 40_000 },
+        { cardName: "Itaú", dueDate: "2027-01-15", remainingCents: 30_000 },
+      ],
+    });
+
+    // Fatura de janeiro do Nubank (50k - 20k = 30k); fevereiro do Nubank (40k) e Itaú (30k) intactas
+    expect(result.points.find((p) => p.date === "2027-01-10")?.outflowsCents).toBe(30_000);
+    expect(result.points.find((p) => p.date === "2027-02-10")?.outflowsCents).toBe(40_000);
+    expect(result.points.find((p) => p.date === "2027-01-15")?.outflowsCents).toBe(30_000);
+  });
 });

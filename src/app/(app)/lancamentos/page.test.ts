@@ -1,9 +1,10 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-const { getAccountsMock, getTransactionsMock } = vi.hoisted(() => ({
+const { getAccountsMock, getTransactionsMock, loadCardPaymentCreditSignalsMock } = vi.hoisted(() => ({
   getAccountsMock: vi.fn(),
   getTransactionsMock: vi.fn(),
+  loadCardPaymentCreditSignalsMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -19,6 +20,9 @@ vi.mock("@/components/usage-profile", () => ({ useUsageProfile: () => "MANUAL" }
 vi.mock("@/components/ui/confirm-dialog", () => ({ useConfirm: () => async () => false }));
 vi.mock("@/server/open-finance/card-invoices", () => ({
   getCardInvoicesForMatching: async () => [],
+}));
+vi.mock("@/server/card-payments", () => ({
+  loadCardPaymentCreditSignals: loadCardPaymentCreditSignalsMock,
 }));
 vi.mock("@/server/queries", () => ({
   getAccounts: getAccountsMock,
@@ -49,6 +53,7 @@ import TransactionsPage from "./page";
 describe("TransactionsPage wiring of accountFinanceMode", () => {
   it("preserves edit button for archived manual accounts not returned by getAccounts and hides it for integrated accounts", async () => {
     // getAccounts only returns active accounts (archived manual account acc-archived is omitted).
+    loadCardPaymentCreditSignalsMock.mockResolvedValue([]);
     getAccountsMock.mockResolvedValue([
       { id: "acc-integrated", name: "Banco Integrado", type: "CHECKING", financeMode: "integracao" },
     ]);
@@ -114,6 +119,15 @@ describe("TransactionsPage wiring of accountFinanceMode", () => {
   });
 
   it("exibe registro já existente PAGAMENTO COM SALDO como pagamento de fatura neutro (não Salário/receita) e sugere pagamento no débito bancário pareado", async () => {
+    loadCardPaymentCreditSignalsMock.mockResolvedValue([
+      {
+        accountId: "acc-card",
+        date: "2026-12-28",
+        amountCents: 400_000,
+        invoiceRef: "2027-01",
+        externalId: "tx-card-legacy",
+      },
+    ]);
     getAccountsMock.mockResolvedValue([
       { id: "acc-bank", name: "Itaú", type: "CHECKING", financeMode: "integracao" },
       { id: "acc-card", name: "Cartão Itaú", type: "CREDIT_CARD", financeMode: "integracao" },
@@ -209,5 +223,59 @@ describe("TransactionsPage wiring of accountFinanceMode", () => {
     // Estorno no cartão continua como antes (não marcado como pagamento de fatura)
     expect(html).toContain("ESTORNO UBER");
     expect(html).toContain("Renda extra");
+  });
+
+  it("Achado #4 (re-revisão): expande busca de cardPaymentSignals em ±5 dias nas bordas do mês para parear virada de mês (31/12 ↔ 02/01)", async () => {
+    loadCardPaymentCreditSignalsMock.mockClear();
+    loadCardPaymentCreditSignalsMock.mockResolvedValue([
+      {
+        accountId: "acc-card",
+        date: "2027-01-02",
+        amountCents: 400_000,
+        invoiceRef: "2027-01",
+        externalId: "card-credit-jan2",
+      },
+    ]);
+    getAccountsMock.mockResolvedValue([
+      { id: "acc-bank", name: "Nubank", type: "CHECKING", financeMode: "integracao" },
+    ]);
+    getTransactionsMock.mockResolvedValue([
+      {
+        id: "tx-bank-dec31",
+        date: new Date("2026-12-31T12:00:00.000Z"),
+        description: "Pagamento de fatura Fatura Paga Latam Pass I",
+        amountCents: 400_000,
+        kind: "EXPENSE",
+        nature: "VARIABLE",
+        notes: null,
+        categoryId: null,
+        categoryName: null,
+        categoryColor: null,
+        accountId: "acc-bank",
+        accountName: "Nubank",
+        accountType: "CHECKING",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: false,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "POSTED",
+        origin: "PLUGGY",
+      },
+    ]);
+
+    const element = await TransactionsPage({ searchParams: Promise.resolve({ m: "2026-12" }) });
+    const html = renderToStaticMarkup(element);
+
+    expect(loadCardPaymentCreditSignalsMock).toHaveBeenCalledWith(
+      "user-1",
+      new Date("2026-11-26T00:00:00.000Z"),
+      new Date("2027-01-05T23:59:59.999Z"),
+      expect.anything(),
+    );
+    expect(html).toContain("possível pagamento de fatura");
   });
 });

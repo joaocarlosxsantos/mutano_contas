@@ -278,15 +278,23 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
 
   // 4. Card invoices in [today, endDate]: usa valor já calculado por cartão (servidor)
   // ou delega ao mesmo motor `computeCardInvoicePaidCents` com janela real do ciclo.
-  const allCards = input.cardInvoices.map((inv, idx) => ({
-    cardId: inv.cardId ?? `card-${idx}`,
-    cardName: inv.cardName,
-    institution: inv.institution ?? null,
-  }));
-  const uniqueCardCount = new Set(allCards.map((c) => c.cardId)).size;
+  const cardIdentityKey = (inv: CashFlowCardInvoiceInput) =>
+    inv.cardId ?? normalizeLabel(inv.cardName);
+  const uniqueCardsMap = new Map<string, { cardId: string; cardName: string; institution: string | null }>();
+  for (const inv of input.cardInvoices) {
+    const key = cardIdentityKey(inv);
+    if (!uniqueCardsMap.has(key)) {
+      uniqueCardsMap.set(key, {
+        cardId: key,
+        cardName: inv.cardName,
+        institution: inv.institution ?? null,
+      });
+    }
+  }
+  const allCards = [...uniqueCardsMap.values()];
+  const uniqueCardCount = allCards.length;
 
-  for (let idx = 0; idx < input.cardInvoices.length; idx++) {
-    const inv = input.cardInvoices[idx]!;
+  for (const inv of input.cardInvoices) {
     if (inv.remainingCents <= 0) continue;
     if (inv.dueDate < today || inv.dueDate > endDate) continue;
 
@@ -294,7 +302,7 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
     if (!inv.paidAlreadyDeducted && bankCardPaymentCandidates.length > 0) {
       const paidCents = computeCardInvoicePaidCents(
         {
-          cardId: inv.cardId ?? `card-${idx}`,
+          cardId: cardIdentityKey(inv),
           cardName: inv.cardName,
           institution: inv.institution ?? null,
           invoiceRef: inv.invoiceRef ?? inv.dueDate.slice(0, 7),

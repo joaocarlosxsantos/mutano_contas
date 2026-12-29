@@ -7,6 +7,7 @@ import {
   compileNormalizedPattern,
   REFUND_OR_CASHBACK_NORMALIZED_PATTERN,
   type CardInvoicePaymentCandidate,
+  type CardPaymentCreditSignal,
 } from "@/lib/import-filters";
 
 /**
@@ -111,4 +112,66 @@ export async function loadCardInvoicePaymentCandidates(
     invoiceRef: row.invoiceRef,
     externalStatus: row.externalStatus,
   }));
+}
+
+export type StoredCardPaymentCredit = CardPaymentCreditSignal & {
+  externalId: string | null;
+};
+
+/**
+ * Carrega créditos de pagamento de fatura já gravados em contas de cartão do
+ * mesmo usuário (`CREDIT_CARD` + `INCOME`, `isCardPayment = true` ou padrão
+ * `isCardInvoicePaymentSql`) na janela informada, escopado por `userId` em
+ * `transactions` e `accounts`.
+ */
+export async function loadCardPaymentCreditSignals(
+  userId: string,
+  windowStart: Date,
+  windowEnd: Date,
+  connection: Pick<typeof db, "select">,
+): Promise<StoredCardPaymentCredit[]> {
+  const rows = await connection
+    .select({
+      accountId: transactions.accountId,
+      date: transactions.date,
+      amountCents: transactions.amountCents,
+      invoiceRef: transactions.invoiceRef,
+      externalId: transactions.externalId,
+    })
+    .from(transactions)
+    .innerJoin(
+      accounts,
+      and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)),
+    )
+    .where(
+      and(
+        eq(transactions.userId, userId),
+        eq(accounts.type, "CREDIT_CARD"),
+        eq(transactions.kind, "INCOME"),
+        eq(transactions.isTransfer, false),
+        or(
+          isNull(transactions.externalStatus),
+          eq(transactions.externalStatus, "POSTED"),
+          eq(transactions.externalStatus, "PENDING"),
+        ),
+        gte(transactions.date, windowStart),
+        lte(transactions.date, windowEnd),
+        isCardInvoicePaymentSql(transactions, accounts),
+      ),
+    );
+
+  return rows.flatMap((row) => {
+    if (!row.accountId || !row.date) return [];
+    const amountCents = Number(row.amountCents);
+    if (!Number.isFinite(amountCents) || amountCents <= 0) return [];
+    const dateObj = row.date instanceof Date ? row.date : new Date(row.date);
+    if (Number.isNaN(dateObj.getTime())) return [];
+    return [{
+      accountId: row.accountId,
+      date: dateObj.toISOString().slice(0, 10),
+      amountCents,
+      invoiceRef: row.invoiceRef ?? null,
+      externalId: row.externalId ?? null,
+    }];
+  });
 }

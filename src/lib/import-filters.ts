@@ -386,11 +386,15 @@ export function isDateInInvoicePaymentWindow(
 
     // A janela começa após o fim da carência da fatura anterior; porém, se a fatura
     // atual já fechou antes desse ponto (ex.: fechamento dia 25, vencimento dia 20),
-    // pagamentos a partir de closesOn já pertencem à fatura atual.
+    // pagamentos a partir de closesOn já pertencem à fatura atual, mas nunca antes
+    // do fim do lookahead da fatura anterior (para evitar sobreposição entre janelas).
     let minDate: string | null = null;
-    if (prevDueGraceEnd) {
+    if (prevDue && prevDueGraceEnd) {
       if (target.closesOn && target.closesOn <= prevDueGraceEnd) {
-        minDate = target.closesOn;
+        const afterPrevLookahead = addCivilDays(prevDue, INVOICE_PAYMENT_LOOKAHEAD_DAYS + 1);
+        minDate = afterPrevLookahead && afterPrevLookahead > target.closesOn
+          ? afterPrevLookahead
+          : target.closesOn;
       } else {
         minDate = addCivilDays(prevDueGraceEnd, 1);
       }
