@@ -6,7 +6,7 @@ import { useTranslation } from "@/lib/i18n/use-translation";
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { UserMenuFooter } from "@/components/user-menu-footer";
 import { NavigationSections } from "@/components/navigation-sections";
@@ -15,6 +15,10 @@ import { useUsageProfile } from "@/components/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
 import { NotificationBell } from "@/components/notification-center";
 import { PrivacyToggle } from "@/components/privacy-values";
+import {
+  CommandPaletteTrigger,
+  OPEN_QUICK_ENTRY_EVENT,
+} from "@/components/command-palette";
 import { Logo } from "@/components/brand/logo";
 import { BottomNav, QuickEntry } from "@/components/bottom-nav";
 import type { PlainAccount, PlainCategory } from "@/app/(app)/lancamentos/types";
@@ -30,6 +34,16 @@ export function Sidebar({ userName, accounts, categories }: {
   const profile = useUsageProfile();
   const manualEntry = canUseCapability(profile, "manual-entry");
   const [newOpen, setNewOpen] = useState(false);
+
+  useEffect(() => {
+    if (!manualEntry) return;
+    const onOpenQuickEntry = () => setNewOpen(true);
+    window.addEventListener(OPEN_QUICK_ENTRY_EVENT, onOpenQuickEntry);
+    return () => {
+      window.removeEventListener(OPEN_QUICK_ENTRY_EVENT, onOpenQuickEntry);
+    };
+  }, [manualEntry]);
+
   const brand = <Link href="/painel" className="flex min-h-11 min-w-0 items-center" aria-label={t("Mutano Contas — ir para o painel")}>
     <Logo compacto className="gap-2 lg:gap-1 lg:[&_svg]:h-4" />
   </Link>;
@@ -37,6 +51,7 @@ export function Sidebar({ userName, accounts, categories }: {
     <header className="sticky top-0 z-40 flex h-[calc(4rem+env(safe-area-inset-top))] min-h-[calc(4rem+env(safe-area-inset-top))] items-center justify-between gap-2 border-b bg-[var(--bg)] px-3 pt-[env(safe-area-inset-top)] lg:fixed lg:left-0 lg:top-0 lg:z-10 lg:w-[232px] lg:border-b-0 lg:px-2 lg:pt-4">
       {brand}
       <div className="flex shrink-0 items-center gap-1.5">
+        <CommandPaletteTrigger mobileOnly />
         <PrivacyToggle mobileOnly />
         <NotificationBell mobileOnly />
       </div>

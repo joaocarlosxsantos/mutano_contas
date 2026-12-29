@@ -10,6 +10,7 @@ import { canUseCapability } from "@/lib/usage-profile";
 import { OpenFinanceSyncBanner } from "@/components/open-finance-sync-banner";
 import { NotificationBell } from "@/components/notification-center";
 import { PrivacyToggle, PrivacyValuesProvider } from "@/components/privacy-values";
+import { CommandPalette, CommandPaletteTrigger } from "@/components/command-palette";
 import { SiteChat } from "@/components/site-chat";
 import { Sidebar } from "@/components/sidebar";
 import { ConfirmProvider } from "@/components/ui/confirm-dialog";
@@ -71,6 +72,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           categories={categories.map(({ id, name, kind, nature, color, keywords }) => ({ id, name, kind, nature, color, keywords }))} />
         <div className="min-w-0 flex-1">
           <div className="mx-auto flex max-w-[1280px] items-center justify-end gap-2 px-4 pt-3 md:px-6 xl:px-8">
+            <CommandPaletteTrigger />
             <PrivacyToggle />
             <NotificationBell />
           </div>
@@ -82,6 +84,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           </main>
         </div>
       </div>
+      <CommandPalette />
       <SiteChat key={userId} />
     </PrivacyValuesProvider></ConfirmProvider></UsageProfileProvider>
   );

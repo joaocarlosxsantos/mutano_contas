@@ -380,6 +380,19 @@ export const ptBR = {
   "Fechar": "Fechar",
   "Próximo": "Próximo",
   "Concluir fechamento": "Concluir fechamento",
+  "Paleta de comandos": "Paleta de comandos",
+  "Abrir paleta de comandos": "Abrir paleta de comandos",
+  "Buscar telas e ações rápidas": "Buscar telas e ações rápidas",
+  "Buscar tela ou ação…": "Buscar tela ou ação…",
+  "Resultados da paleta de comandos": "Resultados da paleta de comandos",
+  "Ações rápidas": "Ações rápidas",
+  "Navegação": "Navegação",
+  "Novo lançamento": "Novo lançamento",
+  "Minha conta": "Minha conta",
+  "Nenhum resultado encontrado.": "Nenhum resultado encontrado.",
+  "Navegar": "Navegar",
+  "Executar": "Executar",
+  "Atual": "Atual",
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -762,6 +775,19 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Fechar": "Close",
   "Próximo": "Next",
   "Concluir fechamento": "Finish review",
+  "Paleta de comandos": "Command palette",
+  "Abrir paleta de comandos": "Open command palette",
+  "Buscar telas e ações rápidas": "Search pages and quick actions",
+  "Buscar tela ou ação…": "Search page or action…",
+  "Resultados da paleta de comandos": "Command palette results",
+  "Ações rápidas": "Quick actions",
+  "Navegação": "Navigation",
+  "Novo lançamento": "New transaction",
+  "Minha conta": "My account",
+  "Nenhum resultado encontrado.": "No results found.",
+  "Navegar": "Navigate",
+  "Executar": "Run",
+  "Atual": "Current",
 };
 
 export function getComponentsDict(locale: Locale) { return locale === "en" ? en : ptBR; }
