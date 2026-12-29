@@ -35,5 +35,14 @@ describe("Chat acessível e menu compartilhado", () => {
     expect(floatingChatBottom(390, { left: 16, right: 64 }, [{ left: 0, right: 800, top: 318, height: 72 }])).toBe(88);
     expect(floatingChatBottom(844, { left: 326, right: 374 }, [{ left: 0, right: 390, top: 756, height: 88 }])).toBe(104);
     expect(floatingChatBottom(720, { left: 1208, right: 1256 }, [{ left: 900, right: 1280, top: 700, height: 20 }])).toBe(36);
+    // Floating undo toast on 360x640 and 390x844 lifts the chat launcher above the toast
+    expect(floatingChatBottom(640, { left: 296, right: 344 }, [{ left: 12, right: 348, top: 488, height: 64 }])).toBe(168);
+    expect(floatingChatBottom(844, { left: 326, right: 374 }, [{ left: 12, right: 378, top: 692, height: 64 }])).toBe(168);
+  });
+  it("observa o toast flutuante de desfazer como obstaculo para evitar sobreposicao no mobile", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { resolve } = await import("node:path");
+    const source = readFileSync(resolve(process.cwd(), "src/components/site-chat.tsx"), "utf8");
+    expect(source).toContain('[data-undo-toast="floating"]');
   });
 });

@@ -258,10 +258,188 @@ describe("undo-controller", () => {
     expect(canUndoRecategorization({ origin: "CSV", isTransfer: false })).toBe(true);
     expect(canUndoRecategorization({ origin: "PLUGGY", isTransfer: true })).toBe(false);
   });
+
+  it("tracks hasPendingDelete while pending and while in-flight, and still reports commit/error after dispose (Finding #1)", async () => {
+    let resolveCommit!: (value: { error?: string; ok?: boolean }) => void;
+    const commit = vi.fn(
+      () =>
+        new Promise<{ error?: string; ok?: boolean }>((resolve) => {
+          resolveCommit = resolve;
+        }),
+    );
+
+    const controller = createUndoController();
+    const action = makeDeleteAction({ commit });
+
+    expect(controller.getSnapshot().hasPendingDelete).toBe(false);
+    controller.scheduleDelete(action);
+    expect(controller.getSnapshot().hasPendingDelete).toBe(true);
+
+    controller.dispose();
+    expect(controller.hasPendingDelete()).toBe(true);
+
+    resolveCommit({ ok: true });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(controller.hasPendingDelete()).toBe(false);
+    expect(action.onCommitted).toHaveBeenCalledTimes(1);
+
+    // Also verify error callback is NOT swallowed after dispose
+    const errController = createUndoController();
+    const errAction = makeDeleteAction({
+      commit: vi.fn(async () => ({ error: "Erro no servidor" })),
+    });
+    errController.scheduleDelete(errAction);
+    errController.dispose();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(errAction.onCommitError).toHaveBeenCalledWith("Erro no servidor");
+  });
+
+  it("cancels recategorize undo on row action, batch recategorize, or divergent server refresh (Finding #2)", () => {
+    const controller = createUndoController();
+    const recat = makeRecatAction({
+      transactionId: "tx-1",
+      previousCategoryId: "cat-food",
+      expectedCategoryId: "cat-health",
+      previousIsTransfer: false,
+      expectedIsTransfer: false,
+    });
+
+    controller.scheduleRecategorize(recat);
+
+    // Pre-refresh state still has previousCategoryId -> keep toast
+    controller.syncTransactions([{ id: "tx-1", categoryId: "cat-food", isTransfer: false }]);
+    expect(controller.getSnapshot().active?.id).toBe("recat-1");
+
+    // Refresh delivers expected state -> keep toast
+    controller.syncTransactions([{ id: "tx-1", categoryId: "cat-health", isTransfer: false }]);
+    expect(controller.getSnapshot().active?.id).toBe("recat-1");
+
+    // Divergent state (e.g. marked as transfer or another category) -> cancel toast
+    controller.syncTransactions([{ id: "tx-1", categoryId: "cat-health", isTransfer: true }]);
+    expect(controller.getSnapshot().active).toBeNull();
+
+    // Row action on another row keeps toast; same row cancels it
+    controller.scheduleRecategorize(recat);
+    controller.cancelRecategorize("tx-other");
+    expect(controller.getSnapshot().active?.id).toBe("recat-1");
+    controller.cancelRecategorize("tx-1");
+    expect(controller.getSnapshot().active).toBeNull();
+
+    // Batch cancel clears any active recategorize
+    controller.scheduleRecategorize(recat);
+    controller.cancelRecategorize();
+    expect(controller.getSnapshot().active).toBeNull();
+  });
+
+  it("does not leak in-flight recategorize undoing state into a new delete toast (Finding #3)", async () => {
+    let resolveRecatUndo!: (value: { ok: boolean }) => void;
+    const controller = createUndoController();
+    const recat = makeRecatAction({
+      id: "recat-slow",
+      undo: vi.fn(
+        () =>
+          new Promise<{ ok: boolean }>((resolve) => {
+            resolveRecatUndo = resolve;
+          }),
+      ),
+    });
+
+    controller.scheduleRecategorize(recat);
+    const recatPromise = controller.undoActive();
+    expect(controller.getSnapshot().undoing).toBe(true);
+
+    // New delete arrives while recat undo is still in-flight
+    const del = makeDeleteAction({ id: "del-pluggy", transactionId: "tx-pluggy", hiddenIds: ["tx-pluggy"] });
+    controller.scheduleDelete(del);
+
+    expect(controller.getSnapshot().active?.id).toBe("del-pluggy");
+    expect(controller.getSnapshot().undoing).toBe(false);
+
+    // User can immediately undo the new delete while recat undo is still in-flight
+    const delUndone = await controller.undoActive();
+    expect(delUndone).toBe(true);
+    expect(controller.getSnapshot().active).toBeNull();
+    expect(controller.getSnapshot().hiddenIds.has("tx-pluggy")).toBe(false);
+
+    resolveRecatUndo({ ok: true });
+    expect(await recatPromise).toBe(true);
+    expect(del.commit).not.toHaveBeenCalled();
+  });
+
+  it("pauses and resumes active delete and recategorize timers on hover/focus (Finding #6)", async () => {
+    const controller = createUndoController({ windowMs: 6000 });
+    const del = makeDeleteAction();
+    controller.scheduleDelete(del);
+
+    await vi.advanceTimersByTimeAsync(2500);
+    controller.pauseActive();
+
+    // Advancing long past the original window while paused must NOT commit
+    await vi.advanceTimersByTimeAsync(20000);
+    expect(del.commit).not.toHaveBeenCalled();
+    expect(controller.getSnapshot().active?.id).toBe("del-1");
+
+    controller.resumeActive();
+    await vi.advanceTimersByTimeAsync(3499);
+    expect(del.commit).not.toHaveBeenCalled();
+
+    await vi.advanceTimersByTimeAsync(1);
+    expect(del.commit).toHaveBeenCalledTimes(1);
+
+    // Also verify recategorize pause/resume
+    const recat = makeRecatAction();
+    controller.scheduleRecategorize(recat);
+    await vi.advanceTimersByTimeAsync(4000);
+    controller.pauseActive();
+    await vi.advanceTimersByTimeAsync(15000);
+    expect(controller.getSnapshot().active?.id).toBe("recat-1");
+
+    controller.resumeActive();
+    await vi.advanceTimersByTimeAsync(1999);
+    expect(controller.getSnapshot().active?.id).toBe("recat-1");
+    await vi.advanceTimersByTimeAsync(1);
+    expect(controller.getSnapshot().active).toBeNull();
+  });
+
+  it("preserves in-flight deleted IDs across filter/month switches in syncPresentIds (Finding #8)", async () => {
+    let resolveFirst!: (value: { ok: boolean }) => void;
+    const first = makeDeleteAction({
+      id: "del-1",
+      transactionId: "tx-1",
+      hiddenIds: ["tx-1"],
+      commit: vi.fn(
+        () =>
+          new Promise<{ ok: boolean }>((resolve) => {
+            resolveFirst = resolve;
+          }),
+      ),
+    });
+    const second = makeDeleteAction({ id: "del-2", transactionId: "tx-2", hiddenIds: ["tx-2"] });
+
+    const controller = createUndoController();
+    controller.scheduleDelete(first);
+    controller.scheduleDelete(second); // flushes first (now in-flight)
+
+    // Switch filter/month where tx-1 is absent
+    controller.syncPresentIds(new Set(["tx-other"]));
+    expect(controller.getSnapshot().hiddenIds.has("tx-1")).toBe(true);
+    expect(controller.getSnapshot().hiddenIds.has("tx-2")).toBe(true);
+
+    // Finish first delete; now syncPresentIds can prune tx-1 safely
+    resolveFirst({ ok: true });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    controller.syncPresentIds(new Set(["tx-other"]));
+    expect(controller.getSnapshot().hiddenIds.has("tx-1")).toBe(false);
+    expect(controller.getSnapshot().hiddenIds.has("tx-2")).toBe(true);
+  });
 });
 
 describe("UndoToast & i18n", () => {
-  it("renders accessible status region with PT-BR and EN labels and 360px-safe layout", () => {
+  it("renders accessible status region with PT-BR and EN labels, line-clamp-2, sticky inline, and 360px-safe layout", () => {
     const pt = getActivityDict("pt-BR");
     const en = getActivityDict("en");
 
@@ -284,6 +462,8 @@ describe("UndoToast & i18n", () => {
     expect(htmlPt).toContain('aria-label="Fechar"');
     expect(htmlPt).toContain("inset-x-3");
     expect(htmlPt).toContain("min-h-11");
+    expect(htmlPt).toContain("line-clamp-2");
+    expect(htmlPt).toContain('data-undo-action="true"');
 
     const htmlEn = renderToStaticMarkup(
       createElement(UndoToast, {
@@ -298,6 +478,7 @@ describe("UndoToast & i18n", () => {
       }),
     );
     expect(htmlEn).toContain('data-undo-toast="inline"');
+    expect(htmlEn).toContain("sticky bottom-0");
     expect(htmlEn).toContain("Category changed to &quot;Food&quot;.");
     expect(htmlEn).toContain(">Undoing…<");
     expect(htmlEn).toContain('aria-label="Close"');

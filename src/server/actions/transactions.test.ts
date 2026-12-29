@@ -4,6 +4,7 @@ const mocks = vi.hoisted(() => ({
   requireUserId: vi.fn(),
   revalidatePath: vi.fn(),
   learnCategoryRule: vi.fn(),
+  revertLearnedCategoryRule: vi.fn(),
   selectQueue: [] as unknown[][],
   updateSetCalls: [] as Record<string, unknown>[],
   updateReturning: [] as Array<{ id: string }>,
@@ -20,6 +21,7 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/server/categorization/learning", () => ({
   learnCategoryRule: (...args: unknown[]) => mocks.learnCategoryRule(...args),
+  revertLearnedCategoryRule: (...args: unknown[]) => mocks.revertLearnedCategoryRule(...args),
   loadUserRulesMap: vi.fn(),
 }));
 
@@ -113,5 +115,63 @@ describe("setTransactionCategory", () => {
 
     expect(result).toEqual({ error: "DB failure" });
     expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("recusa desfazer quando expectedCategoryId ou expectedIsTransfer diverge no servidor", async () => {
+    mocks.selectQueue = [
+      [{ description: "Supermercado" }],
+      [{ id: "cat-old", nature: "FIXED" }],
+    ];
+    mocks.updateReturning = [];
+
+    const result = await setTransactionCategory("tx-1", "cat-old", {
+      expectedCategoryId: "cat-new",
+      expectedIsTransfer: false,
+      restoreNature: "FIXED",
+      skipLearning: true,
+    });
+
+    expect(result).toEqual({ error: "Este lançamento foi alterado depois. Não foi possível desfazer." });
+    expect(mocks.learnCategoryRule).not.toHaveBeenCalled();
+    expect(mocks.revertLearnedCategoryRule).not.toHaveBeenCalled();
+    expect(mocks.revalidatePath).not.toHaveBeenCalled();
+  });
+
+  it("ao desfazer para null restaura nature e reverte regra aprendida sem chamar learnCategoryRule", async () => {
+    mocks.selectQueue = [[{ description: "Aluguel" }]];
+    mocks.revertLearnedCategoryRule.mockResolvedValue({ reverted: true });
+
+    const result = await setTransactionCategory("tx-1", null, {
+      expectedCategoryId: "cat-food",
+      expectedIsTransfer: false,
+      restoreNature: "FIXED",
+      skipLearning: true,
+    });
+
+    expect(result).toEqual({ ok: true });
+    expect(mocks.updateSetCalls[0]).toMatchObject({
+      categoryId: null,
+      nature: "FIXED",
+    });
+    expect(mocks.learnCategoryRule).not.toHaveBeenCalled();
+    expect(mocks.revertLearnedCategoryRule).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({
+        userId: "user-1",
+        description: "Aluguel",
+        expectedCategoryId: "cat-food",
+      }),
+    );
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/configuracoes");
+    expect(mocks.revalidatePath).toHaveBeenCalledWith("/lancamentos");
+  });
+
+  it("rejeita opcoes invalidas em setTransactionCategory", async () => {
+    const result = await setTransactionCategory("tx-1", null, {
+      restoreNature: "INVALID" as "FIXED",
+    });
+
+    expect(result).toEqual({ error: "Dados inválidos." });
+    expect(mocks.updateSetCalls).toHaveLength(0);
   });
 });

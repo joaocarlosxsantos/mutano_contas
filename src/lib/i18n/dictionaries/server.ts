@@ -425,7 +425,8 @@ export const ptBR = {
   "Selecione uma conta manual válida como origem da transferência.": "Selecione uma conta manual válida como origem da transferência.",
   "Metas externas não aceitam transferência entre contas.": "Metas externas não aceitam transferência entre contas.",
   "A conta de origem deve ser diferente da conta vinculada à meta.": "A conta de origem deve ser diferente da conta vinculada à meta.",
-  "A conta vinculada à meta não aceita transferências manuais.": "A conta vinculada à meta não aceita transferências manuais."
+  "A conta vinculada à meta não aceita transferências manuais.": "A conta vinculada à meta não aceita transferências manuais.",
+  "Este lançamento foi alterado depois. Não foi possível desfazer.": "Este lançamento foi alterado depois. Não foi possível desfazer."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -853,7 +854,8 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Selecione uma conta manual válida como origem da transferência.": "Select a valid manual account as the transfer source.",
   "Metas externas não aceitam transferência entre contas.": "External goals do not support transfers between accounts.",
   "A conta de origem deve ser diferente da conta vinculada à meta.": "The source account must be different from the goal's linked account.",
-  "A conta vinculada à meta não aceita transferências manuais.": "The goal's linked account does not support manual transfers."
+  "A conta vinculada à meta não aceita transferências manuais.": "The goal's linked account does not support manual transfers.",
+  "Este lançamento foi alterado depois. Não foi possível desfazer.": "This transaction was modified afterwards. Unable to undo."
 };
 
 export function getServerDict(locale: Locale) { return locale === "en" ? en : ptBR; }

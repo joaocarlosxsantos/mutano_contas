@@ -423,4 +423,23 @@ describe("TransactionList & SplitDialog", () => {
     expect(html).toContain('data-empty="true"');
     expect(html).toContain("Nada lançado");
   });
+
+  it("aligns Pluggy delete confirmation copy with the undo window in PT-BR and EN (Finding #7)", () => {
+    const pt = getActivityDict("pt-BR");
+    const en = getActivityDict("en");
+    const key =
+      "Você terá alguns segundos para desfazer. Depois disso, o lançamento será removido e ficará bloqueado contra reimportação na próxima sincronização." as const;
+
+    expect(pt[key]).toContain("desfazer");
+    expect(pt[key]).not.toContain("não pode ser desfeita");
+    expect(en[key]).toContain("undo");
+    expect(en[key]).not.toContain("cannot be undone");
+
+    const source = readFileSync(
+      resolve(process.cwd(), "src/app/(app)/lancamentos/transaction-list.tsx"),
+      "utf8",
+    );
+    expect(source).toContain(key);
+    expect(source).not.toContain("Esta ação não pode ser desfeita.");
+  });
 });

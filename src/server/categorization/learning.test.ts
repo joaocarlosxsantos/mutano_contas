@@ -1,6 +1,13 @@
 import { describe, expect, it, vi } from "vitest";
 import { normalizeDescription } from "./normalize";
-import { matchLearnedRule, matchLearnedRuleWithSimilarity, buildRulesLookupMap, learnCategoryRule, learnCategoryRulesBatch } from "./learning";
+import {
+  matchLearnedRule,
+  matchLearnedRuleWithSimilarity,
+  buildRulesLookupMap,
+  learnCategoryRule,
+  learnCategoryRulesBatch,
+  revertLearnedCategoryRule,
+} from "./learning";
 
 describe("Categorization learning logic", () => {
   it("normalizes descriptions consistently for rule learning", () => {
@@ -138,5 +145,44 @@ describe("Categorization learning logic", () => {
     expect(batch).toHaveLength(2);
     expect(batch.find((r) => r.categoryId === "cat_food")?.matchCount).toBe(2);
     expect(batch.find((r) => r.categoryId === "cat_transport")?.matchCount).toBe(1);
+  });
+
+  it("revertLearnedCategoryRule remove regra recem-criada (matchCount=1), decrementa quando > 1 e ignora divergente", async () => {
+    const deleteWhere = vi.fn(async () => []);
+    const updateSet = vi.fn(() => ({ where: vi.fn(async () => []) }));
+    const queue: Array<Array<{ id: string; categoryId: string; source: string; matchCount: number }>> = [
+      [{ id: "rule-1", categoryId: "cat_food", source: "USER", matchCount: 1 }],
+      [{ id: "rule-2", categoryId: "cat_food", source: "USER", matchCount: 3 }],
+      [{ id: "rule-3", categoryId: "cat_other", source: "USER", matchCount: 1 }],
+      [{ id: "rule-4", categoryId: "cat_food", source: "AI", matchCount: 1 }],
+    ];
+    const db = {
+      select: () => ({
+        from: () => ({
+          where: () => ({
+            limit: async () => queue.shift() ?? [],
+          }),
+        }),
+      }),
+      delete: () => ({ where: deleteWhere }),
+      update: () => ({ set: updateSet }),
+    } as never;
+
+    const r1 = await revertLearnedCategoryRule(db, { userId: "user-1", description: "PIX PADARIA", expectedCategoryId: "cat_food" });
+    expect(r1.reverted).toBe(true);
+    expect(deleteWhere).toHaveBeenCalledTimes(1);
+    expect(updateSet).not.toHaveBeenCalled();
+
+    const r2 = await revertLearnedCategoryRule(db, { userId: "user-1", description: "PIX PADARIA", expectedCategoryId: "cat_food" });
+    expect(r2.reverted).toBe(true);
+    expect(updateSet).toHaveBeenCalledTimes(1);
+
+    const r3 = await revertLearnedCategoryRule(db, { userId: "user-1", description: "PIX PADARIA", expectedCategoryId: "cat_food" });
+    expect(r3.reverted).toBe(false);
+
+    const r4 = await revertLearnedCategoryRule(db, { userId: "user-1", description: "PIX PADARIA", expectedCategoryId: "cat_food" });
+    expect(r4.reverted).toBe(false);
+    expect(deleteWhere).toHaveBeenCalledTimes(1);
+    expect(updateSet).toHaveBeenCalledTimes(1);
   });
 });

@@ -8,6 +8,7 @@ import { db } from "@/db";
 import { openFinanceConnections, users } from "@/db/schema";
 import { canUseCapability } from "@/lib/usage-profile";
 import { OpenFinanceSyncBanner } from "@/components/open-finance-sync-banner";
+import { DeferredActionBridge } from "@/components/deferred-action-bridge";
 import { NotificationBell } from "@/components/notification-center";
 import { PrivacyToggle, PrivacyValuesProvider } from "@/components/privacy-values";
 import { CommandPalette, CommandPaletteTrigger } from "@/components/command-palette";
@@ -79,6 +80,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           <main id="conteudo" className="mx-auto min-w-0 max-w-[1280px] px-4 py-6 pb-[calc(6rem+env(safe-area-inset-bottom))] md:px-6 lg:py-10 xl:px-8">
             <SectionTour userId={userId} />
             {canIntegrate ? <OpenFinanceSyncBanner initialLastSyncedAt={initialLastSyncedAt} /> : null}
+            <DeferredActionBridge />
             {children}
             <div aria-hidden="true" className="h-16" />
           </main>

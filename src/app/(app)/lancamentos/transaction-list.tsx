@@ -31,6 +31,11 @@ import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { SplitDialog } from "./split-dialog";
 import { TransferDialog } from "./transfer-dialog";
 import {
+  reportDeferredActionCommitted,
+  reportDeferredActionError,
+  trackInFlightDeletePromise,
+} from "@/components/deferred-action-bridge";
+import {
   canUndoRecategorization,
   collectDeletedTransactionIds,
   createUndoController,
@@ -93,9 +98,11 @@ export function TransactionList({
     active: null,
     hiddenIds: new Set<string>(),
     undoing: false,
+    hasPendingDelete: false,
   }));
   const controllerRef = useRef<ReturnType<typeof createUndoController> | null>(null);
   const actionSeqRef = useRef(0);
+  const mountedRef = useRef(true);
 
   const getController = useCallback(() => {
     if (!controllerRef.current) {
@@ -107,12 +114,24 @@ export function TransactionList({
   }, []);
 
   useEffect(() => {
-    const presentIds = new Set(transactions.map((t) => t.id));
-    controllerRef.current?.syncPresentIds(presentIds);
+    controllerRef.current?.syncTransactions(transactions);
   }, [transactions]);
 
   useEffect(() => {
+    if (!undoState.hasPendingDelete) return;
+    function handleBeforeUnload(event: BeforeUnloadEvent) {
+      if (!controllerRef.current?.hasPendingDelete()) return;
+      event.preventDefault();
+      event.returnValue = "";
+    }
+    window.addEventListener("beforeunload", handleBeforeUnload);
+    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
+  }, [undoState.hasPendingDelete]);
+
+  useEffect(() => {
+    mountedRef.current = true;
     return () => {
+      mountedRef.current = false;
       controllerRef.current?.dispose();
       controllerRef.current = null;
     };
@@ -134,11 +153,24 @@ export function TransactionList({
         description: tx.description,
         isPairedTransfer,
         isPluggy,
-        commit: isPluggy
-          ? () => deletePluggyTransaction({ transactionId: tx.id, confirmation: "EXCLUIR LANCAMENTO PLUGGY" })
-          : () => deleteTransaction(tx.id),
-        onCommitError: (message) => setUndoError(message),
-        onCommitted: () => router.refresh(),
+        commit: () =>
+          trackInFlightDeletePromise(
+            isPluggy
+              ? deletePluggyTransaction({ transactionId: tx.id, confirmation: "EXCLUIR LANCAMENTO PLUGGY" })
+              : deleteTransaction(tx.id),
+          ),
+        onCommitError: (message) => {
+          if (mountedRef.current) {
+            setUndoError(message);
+          } else if (!reportDeferredActionError(message)) {
+            router.refresh();
+          }
+        },
+        onCommitted: () => {
+          if (mountedRef.current || !reportDeferredActionCommitted()) {
+            router.refresh();
+          }
+        },
         fallbackError: dict["Não foi possível excluir o lançamento. Tente novamente."],
       });
     },
@@ -146,9 +178,15 @@ export function TransactionList({
   );
 
   const handleScheduleRecategorize = useCallback(
-    (tx: PlainTransaction, previousCategoryId: string | null, nextCategoryName: string | null) => {
+    (
+      tx: PlainTransaction,
+      previousCategoryId: string | null,
+      nextCategoryId: string | null,
+      nextCategoryName: string | null,
+    ) => {
       setUndoError(null);
       const actionId = `recat-${++actionSeqRef.current}`;
+      const expectedIsTransfer = nextCategoryId ? false : tx.isTransfer;
 
       getController().scheduleRecategorize({
         id: actionId,
@@ -156,18 +194,40 @@ export function TransactionList({
         transactionId: tx.id,
         description: tx.description,
         previousCategoryId,
+        expectedCategoryId: nextCategoryId,
+        previousIsTransfer: tx.isTransfer,
+        expectedIsTransfer,
+        previousNature: tx.nature,
         nextCategoryName,
-        undo: () => setTransactionCategory(tx.id, previousCategoryId),
+        undo: () =>
+          setTransactionCategory(tx.id, previousCategoryId, {
+            expectedCategoryId: nextCategoryId,
+            expectedIsTransfer,
+            restoreNature: tx.nature,
+            skipLearning: true,
+          }),
         onUndoError: (message) => {
-          setUndoError(message);
-          router.refresh();
+          if (mountedRef.current) {
+            setUndoError(message);
+            router.refresh();
+          } else if (!reportDeferredActionError(message)) {
+            router.refresh();
+          }
         },
-        onUndone: () => router.refresh(),
+        onUndone: () => {
+          if (mountedRef.current || !reportDeferredActionCommitted()) {
+            router.refresh();
+          }
+        },
         fallbackError: dict["Não foi possível desfazer a alteração de categoria. Tente novamente."],
       });
     },
     [dict, getController, router],
   );
+
+  const handleCancelRecategorize = useCallback((transactionId?: string) => {
+    controllerRef.current?.cancelRecategorize(transactionId);
+  }, []);
 
   const handleUndo = useCallback(() => {
     setUndoError(null);
@@ -177,6 +237,14 @@ export function TransactionList({
   const handleDismissUndo = useCallback(() => {
     getController().dismissActive();
   }, [getController]);
+
+  const handlePauseUndo = useCallback(() => {
+    controllerRef.current?.pauseActive();
+  }, []);
+
+  const handleResumeUndo = useCallback(() => {
+    controllerRef.current?.resumeActive();
+  }, []);
 
   const visibleTransactions = undoState.hiddenIds.size > 0
     ? transactions.filter((t) => !undoState.hiddenIds.has(t.id))
@@ -205,6 +273,7 @@ export function TransactionList({
       ) : null}
       {activeUndo && undoMessage && !showInlineUndoInSheet ? (
         <UndoToast
+          actionKey={activeUndo.id}
           message={undoMessage}
           undoLabel={dict["Desfazer"]}
           undoingLabel={dict["Desfazendo…"]}
@@ -212,6 +281,10 @@ export function TransactionList({
           undoing={undoState.undoing}
           onUndo={handleUndo}
           onDismiss={handleDismissUndo}
+          onPause={handlePauseUndo}
+          onResume={handleResumeUndo}
+          allowEscapeDismiss={activeUndo.kind !== "delete"}
+          autoFocusUndo={activeUndo.kind === "delete"}
           variant="floating"
         />
       ) : null}
@@ -242,6 +315,7 @@ export function TransactionList({
               disabled={recategorizing}
               onClick={() =>
                 startRecategorizing(async () => {
+                  handleCancelRecategorize();
                   try {
                     const result = await recategorizeUncategorizedTransactions();
                     if (!result || !result.ok) {
@@ -345,14 +419,18 @@ export function TransactionList({
                       isFilteredByAccount={isFilteredByAccount}
                       onScheduleDelete={handleScheduleDelete}
                       onScheduleRecategorize={handleScheduleRecategorize}
+                      onCancelRecategorize={handleCancelRecategorize}
                       onSheetOpenChange={(open) => setOpenSheetTxId(open ? t.id : (prev) => (prev === t.id ? null : prev))}
                       inlineUndo={
                         showInlineUndoInSheet && activeUndo?.transactionId === t.id && undoMessage
                           ? {
+                              actionKey: activeUndo.id,
                               message: undoMessage,
                               undoing: undoState.undoing,
                               onUndo: handleUndo,
                               onDismiss: handleDismissUndo,
+                              onPause: handlePauseUndo,
+                              onResume: handleResumeUndo,
                             }
                           : null
                       }
@@ -382,6 +460,7 @@ function Row({
   isFilteredByAccount,
   onScheduleDelete,
   onScheduleRecategorize,
+  onCancelRecategorize,
   onSheetOpenChange,
   inlineUndo,
 }: {
@@ -392,14 +471,19 @@ function Row({
   onScheduleRecategorize: (
     tx: PlainTransaction,
     previousCategoryId: string | null,
+    nextCategoryId: string | null,
     nextCategoryName: string | null,
   ) => void;
+  onCancelRecategorize: (transactionId?: string) => void;
   onSheetOpenChange: (open: boolean) => void;
   inlineUndo: {
+    actionKey: string;
     message: string;
     undoing: boolean;
     onUndo: () => void;
     onDismiss: () => void;
+    onPause: () => void;
+    onResume: () => void;
   } | null;
 }) {
   const locale = useLocale();
@@ -447,6 +531,7 @@ function Row({
 
   function runRowAction(action: () => Promise<unknown>, fallbackMessage: string) {
     setActionError(null);
+    onCancelRecategorize(tx.id);
     start(async () => {
       try {
         const result = (await action()) as { error?: string } | void;
@@ -479,7 +564,7 @@ function Row({
           return;
         }
         if (canUndoRecategorization(tx)) {
-          onScheduleRecategorize(tx, previousCategoryId, nextCategoryName);
+          onScheduleRecategorize(tx, previousCategoryId, nextCategoryId, nextCategoryName);
         }
         router.refresh();
       } catch {
@@ -576,7 +661,7 @@ function Row({
           setCategoryOpen(false);
           const ok = await confirm({
             title: `${dict["Excluir lançamento importado \""]}${tx.description}${dict["\"?"]}`,
-            description: dict["Este lançamento será removido e ficará bloqueado contra reimportação na próxima sincronização. Esta ação não pode ser desfeita."],
+            description: dict["Você terá alguns segundos para desfazer. Depois disso, o lançamento será removido e ficará bloqueado contra reimportação na próxima sincronização."],
             confirmLabel: dict["Excluir lançamento"],
             tone: "danger",
           });
@@ -753,6 +838,7 @@ function Row({
           <EditTransactionForm
             transaction={tx}
             onSaved={() => {
+              onCancelRecategorize(tx.id);
               setCategoryOpen(false);
               router.refresh();
             }}
@@ -765,6 +851,7 @@ function Row({
         </Field> : <p className="text-sm text-[var(--text-muted)]">{dict["Transferência entre contas."]}</p>}
         {inlineUndo ? (
           <UndoToast
+            actionKey={inlineUndo.actionKey}
             message={inlineUndo.message}
             undoLabel={dict["Desfazer"]}
             undoingLabel={dict["Desfazendo…"]}
@@ -772,6 +859,8 @@ function Row({
             undoing={inlineUndo.undoing}
             onUndo={inlineUndo.onUndo}
             onDismiss={inlineUndo.onDismiss}
+            onPause={inlineUndo.onPause}
+            onResume={inlineUndo.onResume}
             variant="inline"
           />
         ) : null}

@@ -4,7 +4,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { and, eq, inArray } from "drizzle-orm";
+import { and, eq, inArray, isNull } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, categories, transactions } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
@@ -15,7 +15,7 @@ import { createId } from "@/lib/id";
 import { transferLegs } from "@/lib/transfers";
 import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { insertInstallments } from "@/server/installments";
-import { learnCategoryRule, loadUserRulesMap } from "@/server/categorization/learning";
+import { learnCategoryRule, loadUserRulesMap, revertLearnedCategoryRule } from "@/server/categorization/learning";
 import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
 import {
   safeDescriptionSchema,
@@ -649,16 +649,43 @@ export async function updateTransfer(
   return { ok: true };
 }
 
-export async function setTransactionCategory(id: string, categoryId: string | null): Promise<ActionState> {
+export type SetTransactionCategoryOptions = {
+  expectedCategoryId?: string | null;
+  expectedIsTransfer?: boolean;
+  restoreNature?: "FIXED" | "VARIABLE";
+  skipLearning?: boolean;
+};
+
+const setTransactionCategoryOptionsSchema = z
+  .object({
+    expectedCategoryId: z.string().min(1).nullable().optional(),
+    expectedIsTransfer: z.boolean().optional(),
+    restoreNature: z.enum(["FIXED", "VARIABLE"]).optional(),
+    skipLearning: z.boolean().optional(),
+  })
+  .strict();
+
+export async function setTransactionCategory(
+  id: string,
+  categoryId: string | null,
+  options?: SetTransactionCategoryOptions,
+): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
+
+  let parsedOptions: SetTransactionCategoryOptions | undefined;
+  if (options !== undefined) {
+    const parsed = setTransactionCategoryOptionsSchema.safeParse(options);
+    if (!parsed.success) return { error: translateServer(locale, "Dados inválidos.") };
+    parsedOptions = parsed.data;
+  }
 
   try {
     const [ownedTransaction] = await db.select({ description: transactions.description })
       .from(transactions).where(and(eq(transactions.id, id), eq(transactions.userId, userId))).limit(1);
     if (!ownedTransaction) return { error: translateServer(locale, "Não encontrado.") };
 
-    let nature: "FIXED" | "VARIABLE" | undefined;
+    let nature: "FIXED" | "VARIABLE" | undefined = parsedOptions?.restoreNature;
     if (categoryId) {
       const [cat] = await db
         .select({ id: categories.id, nature: categories.nature })
@@ -666,7 +693,25 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
         .where(and(eq(categories.id, categoryId), eq(categories.userId, userId)))
         .limit(1);
       if (!cat) return { error: translateServer(locale, "Categoria não encontrada.") };
-      nature = cat.nature;
+      if (!nature) nature = cat.nature;
+    }
+
+    const whereConditions = [eq(transactions.id, id), eq(transactions.userId, userId)];
+    const hasExpectedCategoryGuard = Boolean(
+      parsedOptions &&
+        Object.prototype.hasOwnProperty.call(parsedOptions, "expectedCategoryId") &&
+        parsedOptions.expectedCategoryId !== undefined,
+    );
+    if (hasExpectedCategoryGuard) {
+      whereConditions.push(
+        parsedOptions!.expectedCategoryId === null
+          ? isNull(transactions.categoryId)
+          : eq(transactions.categoryId, parsedOptions!.expectedCategoryId!),
+      );
+    }
+    const hasExpectedTransferGuard = parsedOptions?.expectedIsTransfer !== undefined;
+    if (hasExpectedTransferGuard) {
+      whereConditions.push(eq(transactions.isTransfer, parsedOptions!.expectedIsTransfer!));
     }
 
     const result = await db
@@ -677,11 +722,30 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
         ...(nature ? { nature } : {}),
         updatedAt: new Date(),
       })
-      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .where(and(...whereConditions))
       .returning({ id: transactions.id });
 
-    if (result.length === 0) return { error: translateServer(locale, "Não encontrado.") };
-    if (categoryId) {
+    if (result.length === 0) {
+      if (hasExpectedCategoryGuard || hasExpectedTransferGuard) {
+        return { error: translateServer(locale, "Este lançamento foi alterado depois. Não foi possível desfazer.") };
+      }
+      return { error: translateServer(locale, "Não encontrado.") };
+    }
+
+    if (parsedOptions?.skipLearning) {
+      if (
+        typeof parsedOptions.expectedCategoryId === "string" &&
+        parsedOptions.expectedCategoryId &&
+        parsedOptions.expectedCategoryId !== categoryId
+      ) {
+        await revertLearnedCategoryRule(db, {
+          userId,
+          description: ownedTransaction.description,
+          expectedCategoryId: parsedOptions.expectedCategoryId,
+        });
+        revalidatePath("/configuracoes");
+      }
+    } else if (categoryId) {
       await learnCategoryRule(db, { userId, description: ownedTransaction.description, categoryId, source: "USER" });
       revalidatePath("/configuracoes");
     }
