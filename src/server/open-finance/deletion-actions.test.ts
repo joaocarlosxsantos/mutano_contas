@@ -376,11 +376,12 @@ describe("Open Finance deletion actions", () => {
 
       const result = await syncOpenFinance(VALID_CONN_ID);
 
-      expect(result).toMatchObject({ ok: true, imported: 4, status: "UPDATED" });
-      expect(mocks.upsertedTransactions.map((row) => row.externalId)).toEqual(["bank-tx", "bank-tx-2", "card-purchase", "card-charge"]);
+      expect(result).toMatchObject({ ok: true, imported: 5, status: "UPDATED" });
+      expect(mocks.upsertedTransactions.map((row) => row.externalId)).toEqual(["bank-tx", "bank-tx-2", "card-purchase", "card-charge", "card-payment"]);
       expect(mocks.upsertedTransactions[2]).toMatchObject({ installmentNumber: 1, installmentTotal: 3, date: new Date("2026-09-10T12:00:00.000Z"), invoiceRef: "2026-10" });
       expect(mocks.upsertedTransactions[3]).toMatchObject({ installmentNumber: 2, installmentTotal: 3, date: new Date("2026-10-10T12:00:00.000Z"), invoiceRef: "2026-11" });
-      expect(mocks.transactionBatchSizes).toEqual([2, 2]);
+      expect(mocks.upsertedTransactions[4]).toMatchObject({ externalId: "card-payment", kind: "INCOME", isCardPayment: true, categoryId: null });
+      expect(mocks.transactionBatchSizes).toEqual([2, 3]);
       expect(mocks.transactionConflictTargets).toEqual([
         [transactions.userId, transactions.accountId, transactions.externalId],
         [transactions.userId, transactions.accountId, transactions.externalId],
@@ -389,16 +390,16 @@ describe("Open Finance deletion actions", () => {
       expect(mocks.updatedAccounts).toContainEqual({ values: expect.objectContaining({ creditLimitCents: 100000, availableCreditCents: 80000 }) });
       expect(result.accounts).toEqual(expect.arrayContaining([
         expect.objectContaining({ accountName: "Conta corrente", inserted: 2, status: "OK" }),
-        expect.objectContaining({ accountName: "Cartão Itaú", inserted: 2, ignoredByType: 1, status: "OK" }),
+        expect.objectContaining({ accountName: "Cartão Itaú", inserted: 3, ignoredByType: 0, status: "OK" }),
       ]));
 
       mocks.state.transactions = mocks.upsertedTransactions.map((row) => ({ userId: "user-a", accountId: String(row.accountId), externalId: String(row.externalId), origin: "PLUGGY" }));
       mocks.state.connections[0]!.lastAttemptAt = new Date(Date.now() - 61_000);
       const secondSync = await syncOpenFinance(VALID_CONN_ID);
-      expect(secondSync).toMatchObject({ ok: true, imported: 4, status: "UPDATED" });
+      expect(secondSync).toMatchObject({ ok: true, imported: 5, status: "UPDATED" });
       expect(secondSync.accounts).toEqual(expect.arrayContaining([
         expect.objectContaining({ accountName: "Conta corrente", inserted: 0, updated: 2 }),
-        expect.objectContaining({ accountType: "CREDIT_CARD", inserted: 0, updated: 2 }),
+        expect.objectContaining({ accountType: "CREDIT_CARD", inserted: 0, updated: 3 }),
       ]));
     });
   });

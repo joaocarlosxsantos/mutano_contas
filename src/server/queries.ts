@@ -34,7 +34,7 @@ import { getCivilToday, invoiceCycle } from "@/lib/invoices";
 import { endOfCutoffDay, isAtypicalCategorySpending } from "@/lib/insight-metrics";
 import { todayRef } from "@/lib/dates";
 import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
-import { loadCardInvoicePaymentCandidates, notCardInvoicePaymentSql } from "./card-payments";
+import { isCardPaymentCreditOnCardSql, loadCardInvoicePaymentCandidates, notCardInvoicePaymentSql } from "./card-payments";
 import { effectiveAmountCents, splitShareJoin, withSplitShare } from "./split-share";
 
 /**
@@ -668,7 +668,16 @@ export async function getTransactions(userId: string, filters: TransactionFilter
     const dateFilter = and(gte(txTable.date, start), lt(txTable.date, end))!;
     conditions.push(byInvoice ? transactionsInInvoice(monthRefToParam(filters.ref), dateFilter) : dateFilter);
   }
-  if (filters.uncategorized) conditions.push(and(isNull(txTable.categoryId), eq(txTable.isTransfer, false))!);
+  if (filters.uncategorized) {
+    conditions.push(
+      and(
+        isNull(txTable.categoryId),
+        eq(txTable.isTransfer, false),
+        eq(txTable.isCardPayment, false),
+        notCardInvoicePaymentSql(txTable, accountsTable),
+      )!,
+    );
+  }
   else if (filters.categoryId) conditions.push(eq(txTable.categoryId, filters.categoryId));
   if (filters.accountId) conditions.push(eq(txTable.accountId, filters.accountId));
   if (filters.accountKind === "CARD") conditions.push(eq(accountsTable.type, "CREDIT_CARD"));
@@ -1718,13 +1727,12 @@ export async function getCreditCardsOverview(
     }
   }
 
-  const cardsNeedingTxSum = cardCycles.filter(
-    ({ card, currentCycleRef }) => !currentCycleRef || !invoiceMap.has(`${card.id}:${currentCycleRef}`),
-  );
-
+  // Soma o bruto líquido de compras/estornos do ciclo para todos os cartões em 1 única query:
+  // serve tanto como fallback para cartões sem fatura Open Finance quanto como guarda conservadora
+  // contra abatimento duplo caso totalAmountCents da Pluggy já venha líquido de pagamentos antecipados.
   const txSumMap = new Map<string, number>();
-  if (cardsNeedingTxSum.length > 0) {
-    const perCardConditions = cardsNeedingTxSum.map(({ card, currentCycleRef, periodStart, closesOn }) => {
+  if (cardCycles.length > 0) {
+    const perCardConditions = cardCycles.map(({ card, currentCycleRef, periodStart, closesOn }) => {
       const parts = [eq(txTable.accountId, card.id)];
       if (currentCycleRef && periodStart && closesOn) {
         parts.push(
@@ -1745,16 +1753,16 @@ export async function getCreditCardsOverview(
     const txSumRows = await connection
       .select({
         accountId: txTable.accountId,
-        total: sql<number>`coalesce(sum(${txTable.amountCents}), 0)::int`,
+        total: sql<number>`coalesce(sum(case when ${txTable.kind} = 'EXPENSE' then ${txTable.amountCents} else -${txTable.amountCents} end), 0)::int`,
       })
       .from(txTable)
       .where(
         and(
           eq(txTable.userId, userId),
-          inArray(txTable.accountId, cardsNeedingTxSum.map((c) => c.card.id)),
-          eq(txTable.kind, "EXPENSE"),
+          inArray(txTable.accountId, cardIds),
           eq(txTable.isTransfer, false),
           eq(txTable.isCardPayment, false),
+          sql`not ${isCardPaymentCreditOnCardSql(txTable)}`,
           or(
             isNull(txTable.externalStatus),
             eq(txTable.externalStatus, "POSTED"),
@@ -1766,7 +1774,7 @@ export async function getCreditCardsOverview(
       .groupBy(txTable.accountId);
 
     for (const row of txSumRows) {
-      txSumMap.set(row.accountId, Number(row.total ?? 0));
+      txSumMap.set(row.accountId, Math.max(0, Number(row.total ?? 0)));
     }
   }
 
@@ -1778,7 +1786,7 @@ export async function getCreditCardsOverview(
     .filter((d) => Number.isFinite(d.getTime()));
   const minDueMs = dueDates.length ? Math.min(...dueDates.map((d) => d.getTime())) : civilToday.getTime();
   const maxDueMs = dueDates.length ? Math.max(...dueDates.map((d) => d.getTime())) : civilToday.getTime();
-  const paymentWindowStart = new Date(minDueMs - 30 * 86_400_000);
+  const paymentWindowStart = new Date(minDueMs - 35 * 86_400_000);
   const paymentWindowEnd = new Date(maxDueMs + 10 * 86_400_000);
 
   const paymentCandidates = await loadCardInvoicePaymentCandidates(
@@ -1789,9 +1797,10 @@ export async function getCreditCardsOverview(
   );
   const allCards = cardAccounts.map((c) => ({ cardId: c.id, cardName: c.name, institution: c.institution }));
 
-  return cardCycles.map(({ card, currentCycleRef, dueOn }) => {
+  return cardCycles.map(({ card, currentCycleRef, periodStart, closesOn, dueOn }) => {
     const ofInvoice = currentCycleRef ? invoiceMap.get(`${card.id}:${currentCycleRef}`) : undefined;
-    const rawInvoiceCents = ofInvoice?.totalAmountCents ?? txSumMap.get(card.id) ?? 0;
+    const grossCycleCents = txSumMap.get(card.id) ?? 0;
+    const rawInvoiceCents = ofInvoice?.totalAmountCents ?? grossCycleCents;
     const dueDate = ofInvoice?.dueDate ?? (dueOn ? dueOn.toISOString().slice(0, 10) : null);
     const paidCents = currentCycleRef
       ? computeCardInvoicePaidCents(
@@ -1801,12 +1810,18 @@ export async function getCreditCardsOverview(
             institution: card.institution,
             invoiceRef: currentCycleRef,
             dueDate,
+            periodStart: periodStart ? periodStart.toISOString().slice(0, 10) : null,
+            closesOn: closesOn ? closesOn.toISOString().slice(0, 10) : null,
           },
           paymentCandidates,
           { cardCount: cardAccounts.length, allCards },
         )
       : 0;
-    const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents);
+    const invoiceCents = effectiveRemainingInvoiceCents(
+      rawInvoiceCents,
+      paidCents,
+      ofInvoice ? grossCycleCents : null,
+    );
 
     const usedLimitCents =
       card.creditLimitCents !== null && card.creditLimitCents !== undefined

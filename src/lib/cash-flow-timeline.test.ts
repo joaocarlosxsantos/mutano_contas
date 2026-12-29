@@ -237,4 +237,43 @@ describe("buildCashFlowTimeline", () => {
     expect(dueDay?.outflowsCents).toBe(300_000);
     expect(result.summary30.endingBalanceCents).toBe(200_000);
   });
+
+  it("Achado #2: não abate pagamento do Cartão B no Cartão A nem abate pagamento da fatura do mês anterior", () => {
+    const result = buildCashFlowTimeline({
+      today: "2027-01-03",
+      startingBalanceCents: 1_000_000,
+      scheduledTransactions: [
+        // Pagamento do Cartão B (Itaú) em 02/01 não pode zerar o Cartão A (Nubank) nem descartar sobra
+        {
+          date: "2027-01-02",
+          description: "Pagamento Fatura Itaú",
+          amountCents: 500_000,
+          kind: "EXPENSE",
+          isCardPayment: true,
+        },
+        // Pagamento da fatura de dezembro em 15/12 não pode abater fatura de janeiro (05/01)
+        {
+          date: "2026-12-15",
+          description: "Pagamento Fatura C6",
+          amountCents: 400_000,
+          kind: "EXPENSE",
+          isCardPayment: true,
+        },
+      ],
+      recurringRules: [],
+      bills: [],
+      cardInvoices: [
+        { cardName: "Nubank", dueDate: "2027-01-10", remainingCents: 300_000 },
+        { cardName: "Itaú", dueDate: "2027-01-15", remainingCents: 500_000 },
+        { cardName: "C6", dueDate: "2027-01-05", remainingCents: 400_000 },
+      ],
+    });
+
+    // Cartão A (Nubank) preservado integral em R$ 3.000
+    expect(result.points.find((p) => p.date === "2027-01-10")?.outflowsCents).toBe(300_000);
+    // Cartão B (Itaú) abatido integralmente para R$ 0
+    expect(result.points.find((p) => p.date === "2027-01-15")?.outflowsCents).toBe(0);
+    // Fatura C6 de 05/01 não sofre abatimento do pagamento de 15/12 -> continua R$ 4.000
+    expect(result.points.find((p) => p.date === "2027-01-05")?.outflowsCents).toBe(400_000);
+  });
 });

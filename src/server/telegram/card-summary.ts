@@ -3,7 +3,7 @@ import { db } from "@/db";
 import { accounts, openFinanceInvoices, transactions } from "@/db/schema";
 import { getCivilToday, invoiceCycle } from "@/lib/invoices";
 import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
-import { loadCardInvoicePaymentCandidates } from "@/server/card-payments";
+import { isCardPaymentCreditOnCardSql, loadCardInvoicePaymentCandidates } from "@/server/card-payments";
 import { cardPurchasesThrough, transactionDateOrder, transactionsInInvoice } from "../transaction-dates";
 
 export interface CardPurchase {
@@ -190,14 +190,13 @@ export async function loadCardSummariesData(
         }
       }
 
-      // 2. Se não houver fatura do Open Finance, calcula a soma das despesas na fatura
-      if (rawInvoiceCents === null) {
+      const loadGrossCycleCents = async (): Promise<number> => {
         const invoiceConditions = [
           eq(transactions.userId, userId),
           eq(transactions.accountId, card.id),
-          eq(transactions.kind, "EXPENSE"),
           eq(transactions.isTransfer, false),
           eq(transactions.isCardPayment, false),
+          sql`not ${isCardPaymentCreditOnCardSql(transactions)}`,
           or(
             isNull(transactions.externalStatus),
             eq(transactions.externalStatus, "POSTED"),
@@ -219,13 +218,13 @@ export async function loadCardSummariesData(
 
         const [txSum] = await connection
           .select({
-            total: sql<number>`coalesce(sum(${transactions.amountCents}), 0)::int`,
+            total: sql<number>`coalesce(sum(case when ${transactions.kind} = 'EXPENSE' then ${transactions.amountCents} else -${transactions.amountCents} end), 0)::int`,
           })
           .from(transactions)
           .where(and(...invoiceConditions));
 
-        rawInvoiceCents = Number(txSum?.total ?? 0);
-      }
+        return Math.max(0, Number(txSum?.total ?? 0));
+      };
 
       const dueDate = ofDueDate ?? (cycleDueOn ? cycleDueOn.toISOString().slice(0, 10) : null);
       const paidCents = currentCycleRef
@@ -236,12 +235,25 @@ export async function loadCardSummariesData(
               institution: card.institution,
               invoiceRef: currentCycleRef,
               dueDate,
+              periodStart: periodStart ? periodStart.toISOString().slice(0, 10) : null,
+              closesOn: closesOn ? closesOn.toISOString().slice(0, 10) : null,
             },
             paymentCandidates,
             { cardCount: cardAccounts.length, allCards },
           )
         : 0;
-      const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents);
+
+      // 2. Se não houver fatura do Open Finance, calcula a soma líquida das compras do ciclo.
+      // Se houver fatura Open Finance E pagamento no ciclo, carrega o bruto do ciclo para
+      // a guarda conservadora contra abatimento duplo (caso a Pluggy já devolva total líquido).
+      let grossCycleCents: number | null = null;
+      if (rawInvoiceCents === null) {
+        rawInvoiceCents = await loadGrossCycleCents();
+      } else if (paidCents > 0) {
+        grossCycleCents = await loadGrossCycleCents();
+      }
+
+      const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents, grossCycleCents);
 
       // 3. Limite disponível:
       // Se availableCreditCents estiver preenchido, usa diretamente;

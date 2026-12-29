@@ -1,6 +1,6 @@
 import { and, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
-import { categories, categoryRules, transactions, type CategoryKind, type ExpenseNature } from "@/db/schema";
+import { accounts, categories, categoryRules, transactions, type CategoryKind, type ExpenseNature } from "@/db/schema";
 import { isInvoicePaymentLine } from "@/lib/import-filters";
 import { normalizeDescription } from "./normalize";
 
@@ -303,14 +303,25 @@ export async function learnCategoryRulesBatch(
 }
 
 export async function bootstrapUserRulesFromHistory(dbClient: DbOrTx, userId: string): Promise<number> {
-  const rows = await dbClient.select({ description: transactions.description, categoryId: transactions.categoryId, kind: categories.kind, nature: categories.nature, date: transactions.date, origin: transactions.origin })
-    .from(transactions).innerJoin(categories, eq(categories.id, transactions.categoryId))
+  const rows = await dbClient
+    .select({
+      description: transactions.description,
+      categoryId: transactions.categoryId,
+      kind: categories.kind,
+      nature: categories.nature,
+      date: transactions.date,
+      origin: transactions.origin,
+      accountType: accounts.type,
+    })
+    .from(transactions)
+    .innerJoin(categories, eq(categories.id, transactions.categoryId))
+    .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
     .where(and(eq(transactions.userId, userId), eq(transactions.isTransfer, false), eq(transactions.isCardPayment, false), isNotNull(transactions.categoryId), eq(categories.userId, userId), eq(categories.archived, false)));
   const now = Date.now();
   const aggregates = new Map<string, { categoryId: string; kind: CategoryKind; count: number; weight: number; nature: ExpenseNature }[]>();
   for (const row of rows) {
     if (!row.categoryId) continue;
-    if (row.kind === "INCOME" && isInvoicePaymentLine(row.description)) continue;
+    if (row.accountType === "CREDIT_CARD" && row.kind === "INCOME" && isInvoicePaymentLine(row.description)) continue;
     const pattern = normalizeDescription(row.description).merchantKey;
     if (!pattern) continue;
     const key = `${pattern}\u0000${row.kind}`;

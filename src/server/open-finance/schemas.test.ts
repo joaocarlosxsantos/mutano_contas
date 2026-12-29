@@ -44,8 +44,9 @@ describe("Open Finance", () => {
     expect(isCardPayment("CREDIT", { type: "CREDIT", description: "CASHBACK ITAU" })).toBe(false);
     expect(isCardPayment("BANK", { type: "DEBIT", operationType: "PAGAMENTO_FATURA" })).toBe(false);
     expect(isCardPayment("BANK", { type: "CREDIT", description: "PAGAMENTO COM SALDO" })).toBe(false);
-    expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", operationType: "PAGAMENTO_FATURA" })).toBe(false);
-    expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", description: "PAGAMENTO COM SALDO" })).toBe(false);
+    // Opção C abandonada: créditos de pagamento no cartão são importados (marcados isCardPayment=true)
+    expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", operationType: "PAGAMENTO_FATURA" })).toBe(true);
+    expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", description: "PAGAMENTO COM SALDO" })).toBe(true);
     expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", description: "ESTORNO UBER" })).toBe(true);
     expect(shouldImportPluggyTransaction("CREDIT", { type: "CREDIT", description: "CASHBACK ITAU" })).toBe(true);
     expect(shouldImportPluggyTransaction("BANK", { type: "DEBIT" })).toBe(true);

@@ -2,7 +2,7 @@ import type { Locale } from "@/lib/i18n/config";
 import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { formatCents } from "./money";
 import { formatDate } from "./dates";
-import { isCardInvoicePaymentTransaction } from "./import-filters";
+import { effectiveRemainingInvoiceCents, isCardInvoicePaymentTransaction } from "./import-filters";
 import { resolveTransactionInvoiceRef } from "./invoices";
 import type { MonthForecastResult } from "./forecast";
 import type { DailyBudgetResult } from "./daily-budget";
@@ -42,6 +42,7 @@ export type CreditCardCycle = {
   invoiceRef?: string | null;
   invoiceDueDate?: string | null;
   paidCents?: number;
+  grossCycleCents?: number | null;
 };
 
 export type ForecastBill = {
@@ -229,12 +230,24 @@ export function spendingForecast(input: {
     if (dueStamp >= windowEnd) continue;
 
     if (cycle.invoiceTotalCents !== null && cycle.invoiceTotalCents !== undefined) {
-      const remainingInvoice = Math.max(0, cycle.invoiceTotalCents - (cycle.paidCents ?? 0));
+      const remainingInvoice = effectiveRemainingInvoiceCents(
+        cycle.invoiceTotalCents,
+        cycle.paidCents ?? 0,
+        cycle.grossCycleCents,
+      );
       pendingCardInvoicesCents += remainingInvoice;
-      if (remainingInvoice > 0) {
+      if (cycle.invoiceTotalCents > 0) {
+        // Previsão de gasto mensal usa o valor bruto do ciclo (as compras individuais
+        // cobertas pela fatura foram excluídas de nonCoveredExpense e o débito bancário
+        // isCardPayment foi excluído de isConsumption); apenas o fluxo de caixa / pendente
+        // (pendingCardInvoicesCents) usa o saldo restante em aberto.
+        const grossForForecast =
+          cycle.grossCycleCents != null && cycle.grossCycleCents > 0
+            ? Math.max(cycle.invoiceTotalCents, cycle.grossCycleCents)
+            : cycle.invoiceTotalCents;
         openInvoiceExtraCommitments.push({
           date: dueDate,
-          amountCents: remainingInvoice,
+          amountCents: grossForForecast,
           kind: "EXPENSE",
           name: "Fatura cartão",
         });

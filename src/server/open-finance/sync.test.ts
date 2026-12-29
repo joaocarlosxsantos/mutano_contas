@@ -540,7 +540,7 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
     expect(query.params).toContain("owner");
   });
 
-  it("pagamento parcial nos dois lados: ignora PAGAMENTO COM SALDO no cartão e marca isCardPayment no débito bancário sem virar Salário", async () => {
+  it("pagamento parcial nos dois lados: grava PAGAMENTO COM SALDO no cartão com isCardPayment=true e categoryId=null e marca o débito bancário 1-para-1", async () => {
     const inserted: Array<Record<string, unknown>> = [];
     mocks.select.mockImplementation(() => {
       let table: unknown, predicate: SQL;
@@ -571,6 +571,10 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
         return {
           transactions: [
             { id: "bank-partial", accountId: "remote-bank", date: "2026-11-28T12:00:00Z", amount: 4000, type: "DEBIT", status: "POSTED", description: "Pagamento de fatura Fatura Paga Latam Pass I", currencyCode: "BRL" },
+            // Achado #9: segundo débito de mesmo valor não pode reusar o mesmo crédito já consumido
+            { id: "bank-partial-dup", accountId: "remote-bank", date: "2026-11-28T12:00:00Z", amount: 4000, type: "DEBIT", status: "POSTED", description: "Pagamento de fatura Cartão B", currencyCode: "BRL" },
+            // Achado #1: despesa comum PAGAMENTO PIX ALUGUEL nunca vira isCardPayment
+            { id: "bank-pix-rent", accountId: "remote-bank", date: "2026-11-28T12:00:00Z", amount: 4000, type: "DEBIT", status: "POSTED", description: "PAGAMENTO PIX ALUGUEL", currencyCode: "BRL" },
           ],
           invalid: 0,
         };
@@ -597,10 +601,20 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
 
     const result = await syncOpenFinanceForUser("owner", id, "manual");
     expect(result).toMatchObject({ ok: true, status: "UPDATED" });
-    // PAGAMENTO COM SALDO foi ignorado na inserção (Opção C)
-    expect(inserted.find((r) => r.externalId === "card-partial")).toBeUndefined();
-    // Débito bancário parcial pareado com o crédito no cartão foi marcado como isCardPayment = true
+    // Achado #3: PAGAMENTO COM SALDO é gravado no cartão com isCardPayment=true e sem categoria Salário
+    expect(inserted.find((r) => r.externalId === "card-partial")).toMatchObject({
+      accountId: "acc-card",
+      kind: "INCOME",
+      isCardPayment: true,
+      categoryId: null,
+      amountCents: 400_000,
+    });
+    // Débito bancário pareado 1-para-1 foi marcado isCardPayment = true
     expect(inserted.find((r) => r.externalId === "bank-partial")).toMatchObject({ isCardPayment: true, amountCents: 400_000 });
+    // Achado #9: segundo débito do mesmo valor não consome o crédito novamente
+    expect(inserted.find((r) => r.externalId === "bank-partial-dup")).toMatchObject({ isCardPayment: false, amountCents: 400_000 });
+    // Achado #1: PAGAMENTO PIX ALUGUEL não é sequestrado como pagamento de fatura
+    expect(inserted.find((r) => r.externalId === "bank-pix-rent")).toMatchObject({ isCardPayment: false, amountCents: 400_000 });
     // Estorno e cashback continuam importados normalmente como INCOME sem isCardPayment
     expect(inserted.find((r) => r.externalId === "card-refund")).toMatchObject({ kind: "INCOME", isCardPayment: false, amountCents: 12_000 });
     expect(inserted.find((r) => r.externalId === "card-cashback")).toMatchObject({ kind: "INCOME", isCardPayment: false, amountCents: 5_000 });

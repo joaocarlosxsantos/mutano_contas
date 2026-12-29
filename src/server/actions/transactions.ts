@@ -17,7 +17,7 @@ import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { insertInstallments } from "@/server/installments";
 import { learnCategoryRule, loadUserRulesMap } from "@/server/categorization/learning";
 import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
-import { isInvoicePaymentLine } from "@/lib/import-filters";
+import { isCardInvoicePaymentTransaction } from "@/lib/import-filters";
 import {
   safeDescriptionSchema,
   safeNotesSchema,
@@ -237,20 +237,31 @@ export async function updateTransaction(id: string, formData: FormData): Promise
   const [existing] = await db
     .select({
       accountId: transactions.accountId,
+      accountType: accounts.type,
       date: transactions.date,
       description: transactions.description,
+      kind: transactions.kind,
+      isCardPayment: transactions.isCardPayment,
       installmentGroupId: transactions.installmentGroupId,
       importBatchId: transactions.importBatchId,
       transferGroupId: transactions.transferGroupId,
       origin: transactions.origin,
     })
     .from(transactions)
+    .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
     .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
     .limit(1);
   if (!existing) return { error: translateServer(locale, "Não encontrado.") };
   if (existing.origin === "PLUGGY") {
     await db.update(transactions).set({ categoryId: d.categoryId || null, notes: d.notes || null, updatedAt: new Date() }).where(and(eq(transactions.id, id), eq(transactions.userId, userId)));
-    if (d.categoryId) {
+    const skipLearning = Boolean(existing.isCardPayment)
+      || isCardInvoicePaymentTransaction({
+        accountType: existing.accountType,
+        kind: existing.kind,
+        description: existing.description,
+        isCardPayment: existing.isCardPayment,
+      });
+    if (d.categoryId && !skipLearning) {
       await learnCategoryRule(db, { userId, description: existing.description, categoryId: d.categoryId, source: "USER" });
     }
     refresh();
@@ -656,12 +667,17 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
   const userId = await requireUserId();
 
   try {
-    const [ownedTransaction] = await db.select({
-      description: transactions.description,
-      kind: transactions.kind,
-      isCardPayment: transactions.isCardPayment,
-    })
-      .from(transactions).where(and(eq(transactions.id, id), eq(transactions.userId, userId))).limit(1);
+    const [ownedTransaction] = await db
+      .select({
+        description: transactions.description,
+        kind: transactions.kind,
+        isCardPayment: transactions.isCardPayment,
+        accountType: accounts.type,
+      })
+      .from(transactions)
+      .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
+      .where(and(eq(transactions.id, id), eq(transactions.userId, userId)))
+      .limit(1);
     if (!ownedTransaction) return { error: translateServer(locale, "Não encontrado.") };
 
     let nature: "FIXED" | "VARIABLE" | undefined;
@@ -688,7 +704,12 @@ export async function setTransactionCategory(id: string, categoryId: string | nu
 
     if (result.length === 0) return { error: translateServer(locale, "Não encontrado.") };
     const skipLearning = Boolean(ownedTransaction.isCardPayment)
-      || (ownedTransaction.kind === "INCOME" && isInvoicePaymentLine(ownedTransaction.description));
+      || isCardInvoicePaymentTransaction({
+        accountType: ownedTransaction.accountType,
+        kind: ownedTransaction.kind,
+        description: ownedTransaction.description,
+        isCardPayment: ownedTransaction.isCardPayment,
+      });
     if (categoryId && !skipLearning) {
       await learnCategoryRule(db, { userId, description: ownedTransaction.description, categoryId, source: "USER" });
       revalidatePath("/configuracoes");

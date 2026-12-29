@@ -18,6 +18,10 @@ vi.mock("next/cache", () => ({
   revalidatePath: (path: string) => mocks.revalidatePath(path),
 }));
 
+vi.mock("@/server/usage-profile", () => ({
+  getProfileRestriction: vi.fn().mockResolvedValue(null),
+}));
+
 vi.mock("@/server/categorization/learning", () => ({
   learnCategoryRule: (...args: unknown[]) => mocks.learnCategoryRule(...args),
   loadUserRulesMap: vi.fn(),
@@ -25,13 +29,16 @@ vi.mock("@/server/categorization/learning", () => ({
 
 vi.mock("@/db", () => ({
   db: {
-    select: () => ({
-      from: () => ({
+    select: () => {
+      const chain = {
+        from: () => chain,
+        innerJoin: () => chain,
         where: () => ({
           limit: async () => mocks.selectQueue.shift() ?? [],
         }),
-      }),
-    }),
+      };
+      return chain;
+    },
     update: () => ({
       set: (values: Record<string, unknown>) => {
         mocks.updateSetCalls.push(values);
@@ -50,7 +57,7 @@ vi.mock("@/db", () => ({
   },
 }));
 
-import { setTransactionCategory } from "./transactions";
+import { setTransactionCategory, updateTransaction } from "./transactions";
 
 describe("setTransactionCategory", () => {
   beforeEach(() => {
@@ -117,13 +124,69 @@ describe("setTransactionCategory", () => {
 
   it("preserva escolha manual de categoria mas não aprende regra global para pagamento de fatura", async () => {
     mocks.selectQueue = [
-      [{ description: "Pagamento de fatura Latam Pass", kind: "EXPENSE", isCardPayment: true }],
+      [{ description: "Pagamento de fatura Latam Pass", kind: "EXPENSE", isCardPayment: true, accountType: "CHECKING" }],
       [{ id: "cat-fatura", nature: "VARIABLE" }],
     ];
 
     const result = await setTransactionCategory("tx-bill", "cat-fatura");
     expect(result).toEqual({ ok: true });
     expect(mocks.updateSetCalls[0]).toMatchObject({ categoryId: "cat-fatura" });
+    expect(mocks.learnCategoryRule).not.toHaveBeenCalled();
+  });
+
+  it("Achado #7: aprende regra para receita real em CHECKING (PAGAMENTO RECEBIDO) mas pula crédito de fatura no cartão", async () => {
+    mocks.selectQueue = [
+      [{ description: "PAGAMENTO RECEBIDO EMPRESA XYZ", kind: "INCOME", isCardPayment: false, accountType: "CHECKING" }],
+      [{ id: "cat-salary", nature: "FIXED" }],
+    ];
+
+    const checkingResult = await setTransactionCategory("tx-salary", "cat-salary");
+    expect(checkingResult).toEqual({ ok: true });
+    expect(mocks.learnCategoryRule).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ description: "PAGAMENTO RECEBIDO EMPRESA XYZ", categoryId: "cat-salary" }),
+    );
+
+    mocks.learnCategoryRule.mockClear();
+    mocks.selectQueue = [
+      [{ description: "PAGAMENTO COM SALDO", kind: "INCOME", isCardPayment: false, accountType: "CREDIT_CARD" }],
+      [{ id: "cat-salary", nature: "FIXED" }],
+    ];
+
+    const cardResult = await setTransactionCategory("tx-card-pay", "cat-salary");
+    expect(cardResult).toEqual({ ok: true });
+    expect(mocks.learnCategoryRule).not.toHaveBeenCalled();
+  });
+
+  it("Achado #7: updateTransaction não aprende regra global para Pluggy isCardPayment=true", async () => {
+    mocks.selectQueue = [
+      [{ id: "acc-1", type: "CHECKING", financeMode: "manual", closingDay: null, dueDay: null }],
+      [{ id: "cat-fatura" }],
+      [{
+        accountId: "acc-1",
+        accountType: "CHECKING",
+        date: new Date("2026-12-28T12:00:00Z"),
+        description: "Pagamento de fatura Latam Pass",
+        kind: "EXPENSE",
+        isCardPayment: true,
+        installmentGroupId: null,
+        importBatchId: null,
+        transferGroupId: null,
+        origin: "PLUGGY",
+      }],
+    ];
+
+    const formData = new FormData();
+    formData.set("date", "2026-12-28");
+    formData.set("description", "Pagamento de fatura Latam Pass");
+    formData.set("amount", "4000,00");
+    formData.set("kind", "EXPENSE");
+    formData.set("nature", "VARIABLE");
+    formData.set("accountId", "acc-1");
+    formData.set("categoryId", "cat-fatura");
+
+    const result = await updateTransaction("tx-pluggy-bill", formData);
+    expect(result).toEqual({ ok: true });
     expect(mocks.learnCategoryRule).not.toHaveBeenCalled();
   });
 });

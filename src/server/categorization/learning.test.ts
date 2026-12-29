@@ -140,25 +140,26 @@ describe("Categorization learning logic", () => {
     expect(batch.find((r) => r.categoryId === "cat_transport")?.matchCount).toBe(1);
   });
 
-  it("bootstrapUserRulesFromHistory ignora PAGAMENTO COM SALDO (INCOME) para não poluir regras aprendidas", async () => {
+  it("bootstrapUserRulesFromHistory ignora PAGAMENTO COM SALDO no cartão mas aprende receitas reais em CHECKING (Achado #7)", async () => {
     const insertedBatches: unknown[] = [];
+    const rows = [
+      { description: "PAGAMENTO COM SALDO", categoryId: "cat_salary", kind: "INCOME", nature: "FIXED", date: new Date(), origin: "PLUGGY", accountType: "CREDIT_CARD" },
+      { description: "PAGAMENTO RECEBIDO EMPRESA XYZ", categoryId: "cat_salary", kind: "INCOME", nature: "FIXED", date: new Date(), origin: "PLUGGY", accountType: "CHECKING" },
+      { description: "SALARIO EMPRESA", categoryId: "cat_salary", kind: "INCOME", nature: "FIXED", date: new Date(), origin: "PLUGGY", accountType: "CHECKING" },
+    ];
+    const queryChain = {
+      from: () => queryChain,
+      innerJoin: () => queryChain,
+      where: async () => rows,
+    };
     const db = {
-      select: () => ({
-        from: () => ({
-          innerJoin: () => ({
-            where: async () => [
-              { description: "PAGAMENTO COM SALDO", categoryId: "cat_salary", kind: "INCOME", nature: "FIXED", date: new Date(), origin: "PLUGGY" },
-              { description: "SALARIO EMPRESA", categoryId: "cat_salary", kind: "INCOME", nature: "FIXED", date: new Date(), origin: "PLUGGY" },
-            ],
-          }),
-        }),
-      }),
+      select: () => queryChain,
       insert: () => ({
-        values: (rows: unknown) => {
-          insertedBatches.push(rows);
+        values: (batchRows: unknown) => {
+          insertedBatches.push(batchRows);
           return {
             onConflictDoNothing: () => ({
-              returning: async () => [{ id: "rule-1" }],
+              returning: async () => [{ id: "rule-1" }, { id: "rule-2" }],
             }),
           };
         },
@@ -166,9 +167,12 @@ describe("Categorization learning logic", () => {
     } as never;
 
     const count = await bootstrapUserRulesFromHistory(db, "user-1");
-    expect(count).toBe(1);
+    expect(count).toBe(2);
     expect(insertedBatches).toHaveLength(1);
     const batch = insertedBatches[0] as Array<{ normalizedPattern: string }>;
-    expect(batch.map((r) => r.normalizedPattern)).toEqual(["SALARIO EMPRESA"]);
+    expect(batch.map((r) => r.normalizedPattern)).toEqual([
+      normalizeDescription("PAGAMENTO RECEBIDO EMPRESA XYZ").merchantKey,
+      "SALARIO EMPRESA",
+    ]);
   });
 });

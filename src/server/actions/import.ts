@@ -12,7 +12,7 @@ import { fingerprint } from "@/lib/categorize";
 import { loadUserRulesMap, learnCategoryRulesBatch } from "@/server/categorization/learning";
 import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
 import { resolveImportDate } from "@/lib/import-dates";
-import { isInvoicePaymentLine } from "@/lib/import-filters";
+import { isCardStatementPaymentConfirmationRow } from "@/lib/import-filters";
 import { formatDate, monthLabel, monthRange, monthRefFromParam, monthRefToParam, type MonthRef } from "@/lib/dates";
 import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { commitImportInputSchema, MAX_IMPORT_ROWS, previewImportInputSchema } from "@/server/import/validation";
@@ -131,7 +131,12 @@ export async function previewImport(rawInput: unknown): Promise<PreviewResult> {
   // sem dívida/fatura própria no sistema não tem pra onde essa linha ir.
   // Tirada automaticamente, só em conta de cartão (numa conta corrente pode
   // ser um boleto de verdade, aí quem decide é o usuário).
-  const parsedRows = isCard ? parsed.rows.filter((r) => !isInvoicePaymentLine(r.description)) : parsed.rows;
+  // Só remove linhas de ENTRADA (amountCents >= 0, créditos na fatura) que confirmam
+  // pagamento da fatura; compras como "Pagamento via Pix - ..." têm amountCents < 0 (EXPENSE)
+  // e continuam sendo importadas normalmente.
+  const parsedRows = isCard
+    ? parsed.rows.filter((r) => !isCardStatementPaymentConfirmationRow(r))
+    : parsed.rows;
   const paymentLinesSkipped = parsed.rows.length - parsedRows.length;
   if (!parsedRows.length) {
     return {

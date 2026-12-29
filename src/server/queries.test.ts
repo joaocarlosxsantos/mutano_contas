@@ -136,6 +136,55 @@ describe("queries optimizations and safety", () => {
     expect(result[2]?.invoiceCents).toBe(35000);
   });
 
+  it("Achado #4: getCreditCardsOverview não abate novamente quando totalAmountCents da Pluggy já veio líquido", async () => {
+    let callIdx = 0;
+    const cards = [
+      { id: "card-1", name: "Cartão Itaú", institution: "Itaú", closingDay: 10, dueDay: 17, creditLimitCents: 1_000_000, availableCreditCents: 700_000 },
+    ];
+
+    const fakeConnection = {
+      select: () => {
+        const idx = ++callIdx;
+        const chain = {
+          from: () => chain,
+          innerJoin: () => chain,
+          where: () => {
+            if (idx === 2) {
+              // Pluggy já devolveu líquido R$ 3.000 (R$ 7.000 compras - R$ 4.000 pagamento antecipado)
+              return Promise.resolve([
+                { accountId: "card-1", invoiceRef: "2026-12", dueDate: new Date("2026-12-17T00:00:00Z"), totalAmountCents: 300_000 },
+              ]);
+            }
+            if (idx === 4) {
+              return Promise.resolve([
+                {
+                  accountId: "card-1",
+                  accountType: "CREDIT_CARD",
+                  kind: "INCOME",
+                  amountCents: 400_000,
+                  date: new Date("2026-12-10T12:00:00Z"),
+                  description: "PAGAMENTO COM SALDO",
+                  isCardPayment: true,
+                  isTransfer: false,
+                  invoiceRef: "2026-12",
+                  externalStatus: "POSTED",
+                },
+              ]);
+            }
+            return chain;
+          },
+          orderBy: async () => cards,
+          groupBy: async () => [{ accountId: "card-1", total: 700_000 }],
+        };
+        return chain;
+      },
+    };
+
+    const result = await getCreditCardsOverview("user-1", new Date("2026-12-01T12:00:00Z"), fakeConnection as never);
+    // Guarda conservadora preserva R$ 3.000 em aberto em vez de zerar
+    expect(result[0]?.invoiceCents).toBe(300_000);
+  });
+
   it("getTransactions com uncategorized=true filtra categoryId IS NULL e isTransfer = false", async () => {
     whereCalls.length = 0;
 

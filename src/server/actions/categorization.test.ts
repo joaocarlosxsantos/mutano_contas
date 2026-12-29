@@ -187,4 +187,22 @@ describe("applyCategoryRuleToExisting", () => {
     // owner + isTransfer(false) + isCardPayment(false) + kind + 500 ids
     expect(sqlOf(state.updates[0].where).params).toHaveLength(504);
   });
+
+  it("Achado #7: aplica regra de receita em conta corrente (PAGAMENTO RECEBIDO) mas pula pagamento de fatura no cartão", async () => {
+    const incomePattern = normalizeDescription("PAGAMENTO RECEBIDO EMPRESA XYZ").merchantKey;
+    const incomeRule = { normalizedPattern: incomePattern, categoryId: "cat-salary", kind: "INCOME", nature: "FIXED", archived: false };
+    state.selects = [
+      [incomeRule],
+      [
+        { id: "t-checking", description: "PAGAMENTO RECEBIDO EMPRESA XYZ", accountType: "CHECKING" },
+        { id: "t-card", description: "PAGAMENTO RECEBIDO EMPRESA XYZ", accountType: "CREDIT_CARD" },
+      ],
+    ];
+    state.updateReturning = [[{ id: "t-checking" }]];
+
+    await expect(applyCategoryRuleToExisting("rule-inc")).resolves.toEqual({ ok: true, updated: 1 });
+    const query = sqlOf(state.updates[0].where);
+    expect(query.params).toContain("t-checking");
+    expect(query.params).not.toContain("t-card");
+  });
 });

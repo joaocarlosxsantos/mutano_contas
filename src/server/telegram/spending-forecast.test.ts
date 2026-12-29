@@ -85,4 +85,31 @@ describe("Fontes da previsão Telegram", () => {
     expect(result.daily.availableForRestOfMonthCents).toBe(55000);
     expect(result.daily.daysRemainingWithToday).toBe(6);
   });
+
+  it("Achado #6: após o vencimento da fatura do mês, usa o ciclo aberto (invoiceCycle) em vez de abater pagamento antecipado na fatura vencida", async () => {
+    const dec10 = new Date("2026-12-10T12:00:00Z");
+    const { db } = connection([
+      [
+        tx({ date: new Date("2026-12-08T12:00:00Z"), accountId: "card-1", accountType: "CREDIT_CARD", description: "Compra dez", amountCents: 700_000, invoiceRef: "2027-01", recurringRuleId: null }),
+        tx({ date: new Date("2026-12-10T12:00:00Z"), accountId: "card-1", accountType: "CREDIT_CARD", kind: "INCOME", description: "PAGAMENTO COM SALDO", amountCents: 400_000, isCardPayment: true, invoiceRef: "2027-01", recurringRuleId: null }),
+      ],
+      [],
+      [],
+      [{ monthlyIncomeCents: 1_000_000 }],
+      [],
+      [
+        { id: "chk-1", name: "Itaú", institution: "Itaú", type: "CHECKING", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: 600_000, closingDay: null, dueDay: null },
+        { id: "card-1", name: "Cartão Itaú", institution: "Itaú", type: "CREDIT_CARD", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: null, closingDay: 25, dueDay: 5 },
+      ],
+      [
+        { accountId: "card-1", invoiceRef: "2026-12", dueDate: new Date("2026-12-05T12:00:00Z"), totalAmountCents: 500_000 },
+        { accountId: "card-1", invoiceRef: "2027-01", dueDate: new Date("2027-01-05T12:00:00Z"), totalAmountCents: 700_000 },
+      ],
+    ]);
+
+    const result = await loadSpendingForecast("owner-test", db, dec10);
+    // A fatura selecionada é a aberta (2027-01, vence 05/01 fora de dezembro), não a vencida 2026-12
+    expect(result.reservedCommitmentsCents).toBe(0);
+    expect(result.daily.availableForRestOfMonthCents).toBe(600_000);
+  });
 });

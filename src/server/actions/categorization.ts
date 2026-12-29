@@ -4,7 +4,7 @@ import { revalidatePath } from "next/cache";
 import { and, asc, eq, gt, inArray, isNull } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
-import { categories, categoryRules, transactions } from "@/db/schema";
+import { accounts, categories, categoryRules, transactions } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { recategorizeUserTransactions } from "@/server/categorization/recategorize";
 import { normalizeDescription } from "@/server/categorization/normalize";
@@ -51,8 +51,9 @@ async function findRetroactiveMatchIds(
   let lastId = "";
   for (;;) {
     const batch = await db
-      .select({ id: transactions.id, description: transactions.description })
+      .select({ id: transactions.id, description: transactions.description, accountType: accounts.type })
       .from(transactions)
+      .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
       .where(
         and(
           eq(transactions.userId, userId),
@@ -67,7 +68,7 @@ async function findRetroactiveMatchIds(
       .limit(RETRO_BATCH_SIZE);
 
     for (const row of batch) {
-      if (kind === "INCOME" && isInvoicePaymentLine(row.description)) continue;
+      if (row.accountType === "CREDIT_CARD" && kind === "INCOME" && isInvoicePaymentLine(row.description)) continue;
       if (normalizeDescription(row.description).merchantKey !== pattern) continue;
       matched.push(row.id);
       if (matched.length >= RETRO_MAX_UPDATES) return matched;

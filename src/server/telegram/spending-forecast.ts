@@ -1,8 +1,13 @@
-import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, bills, budgets, categories, openFinanceInvoices, recurringRules, transactions, users } from "@/db/schema";
 import { todayRef } from "@/lib/dates";
-import { computeCardInvoicePaidCents } from "@/lib/import-filters";
+import {
+  computeCardInvoicePaidCents,
+  invoiceCycleBoundsFromDueDate,
+  isCardInvoicePaymentTransaction,
+} from "@/lib/import-filters";
+import { invoiceCycle, resolveTransactionInvoiceRef } from "@/lib/invoices";
 import {
   spendingForecast,
   type Commitment,
@@ -22,6 +27,11 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
   const monthStart = new Date(Date.UTC(year, month - 1, 1));
   const historyStart = new Date(Math.min(date.getTime() - 56 * 86_400_000, Date.UTC(year, month - 2, 1)));
   const end = new Date(Date.UTC(year, month, 1));
+  const formatYm = (offset: number) => {
+    const d = new Date(Date.UTC(year, month - 1 + offset, 1));
+    return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
+  };
+  const candidateInvoiceRefs = [monthRef, formatYm(1), formatYm(2)];
 
   const [rows, rules, monthBills, [user], limits, accountRows, invoiceRows] = await Promise.all([
     connection.select({
@@ -77,7 +87,7 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
       dueDate: openFinanceInvoices.dueDate,
       totalAmountCents: openFinanceInvoices.totalAmountCents,
     }).from(openFinanceInvoices)
-      .where(and(eq(openFinanceInvoices.userId, userId), eq(openFinanceInvoices.invoiceRef, monthRef))),
+      .where(and(eq(openFinanceInvoices.userId, userId), inArray(openFinanceInvoices.invoiceRef, candidateInvoiceRefs))),
   ]);
 
   const entries: SpendingEntry[] = rows.map((r) => ({
@@ -177,10 +187,43 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
     externalStatus: r.externalStatus,
   }));
 
+  const civilToday = new Date(`${today}T12:00:00Z`);
   const creditCardCycles: CreditCardCycle[] = cardAccounts.map((card) => {
-    const invoice = invoiceRows.find((inv) => inv.accountId === card.id);
-    const invoiceRef = invoice?.invoiceRef ?? monthRef;
-    const invoiceDueDate = invoice ? invoice.dueDate.toISOString().slice(0, 10) : null;
+    let openCycle: ReturnType<typeof invoiceCycle> | null = null;
+    if (card.closingDay && card.dueDay) {
+      try {
+        openCycle = invoiceCycle(civilToday, card.closingDay, card.dueDay);
+      } catch {
+        openCycle = null;
+      }
+    }
+
+    const cardInvoices = invoiceRows.filter((inv) => inv.accountId === card.id);
+    const monthInvoice = cardInvoices.find((inv) => inv.invoiceRef === monthRef);
+    const monthInvoiceDue = monthInvoice ? monthInvoice.dueDate.toISOString().slice(0, 10) : null;
+    // Se a fatura do mês corrente ainda vai vencer (>= hoje), prioriza-a no fluxo de caixa;
+    // caso já tenha vencido, usa a fatura do ciclo aberto (invoiceCycle) para não casar
+    // pagamentos antecipados da próxima fatura na fatura vencida do mês anterior.
+    const invoice =
+      (monthInvoice && monthInvoiceDue && monthInvoiceDue >= today ? monthInvoice : undefined)
+      ?? (openCycle ? cardInvoices.find((inv) => inv.invoiceRef === openCycle.ref) : undefined)
+      ?? monthInvoice;
+
+    const invoiceRef = invoice?.invoiceRef ?? openCycle?.ref ?? monthRef;
+    const invoiceDueDate = invoice
+      ? invoice.dueDate.toISOString().slice(0, 10)
+      : openCycle
+        ? openCycle.dueOn.toISOString().slice(0, 10)
+        : null;
+    const bounds = invoiceDueDate
+      ? invoiceCycleBoundsFromDueDate(invoiceDueDate, card.closingDay, card.dueDay)
+      : openCycle
+        ? {
+            periodStart: openCycle.periodStart.toISOString().slice(0, 10),
+            closesOn: openCycle.closesOn.toISOString().slice(0, 10),
+          }
+        : null;
+
     const paidCents = computeCardInvoicePaidCents(
       {
         cardId: card.id,
@@ -188,10 +231,36 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
         institution: card.institution,
         invoiceRef,
         dueDate: invoiceDueDate,
+        periodStart: bounds?.periodStart ?? null,
+        closesOn: bounds?.closesOn ?? null,
       },
       paymentCandidates,
       { cardCount: cardAccounts.length, allCards },
     );
+
+    let grossCycleCents = 0;
+    for (const r of entries) {
+      if (r.accountId !== card.id || r.accountType !== "CREDIT_CARD") continue;
+      if (r.isTransfer || r.isCardPayment || isCardInvoicePaymentTransaction(r)) continue;
+      if (r.externalStatus !== null && r.externalStatus !== "POSTED" && r.externalStatus !== "PENDING") continue;
+      const entryRef =
+        r.invoiceRef
+        ?? (card.closingDay && card.dueDay
+          ? resolveTransactionInvoiceRef({
+              accountType: "CREDIT_CARD",
+              closingDay: card.closingDay,
+              dueDay: card.dueDay,
+              date: new Date(`${r.date}T12:00:00Z`),
+            })
+          : null);
+      const inCycle = entryRef
+        ? entryRef === invoiceRef
+        : bounds
+          ? r.date >= bounds.periodStart && r.date <= bounds.closesOn
+          : r.date.startsWith(invoiceRef);
+      if (!inCycle) continue;
+      grossCycleCents += r.kind === "EXPENSE" ? r.amountCents : -r.amountCents;
+    }
 
     return {
       accountId: card.id,
@@ -201,6 +270,7 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
       invoiceRef,
       invoiceDueDate,
       paidCents,
+      grossCycleCents: Math.max(0, grossCycleCents),
     };
   });
 

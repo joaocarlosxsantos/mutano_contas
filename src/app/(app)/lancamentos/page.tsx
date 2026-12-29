@@ -198,11 +198,16 @@ export default async function TransactionsPage({
       amountCents: tx.amountCents,
     }));
 
+  const matchedCardSignalIndexes = new Set<number>();
   for (const transaction of plain) {
     const bankAccount = transaction.accountType === "CHECKING" || transaction.accountType === "SAVINGS";
     const sameConditions = bankAccount && !transaction.isCard && transaction.kind === "EXPENSE";
     const matchedCardCredit = sameConditions && !transaction.isCardPayment && transaction.origin !== "MANUAL"
-      && matchBankDebitToCardPaymentCredit({ date: transaction.date, amountCents: transaction.amountCents, description: transaction.description }, cardPaymentSignals) !== null;
+      && matchBankDebitToCardPaymentCredit(
+        { date: transaction.date, amountCents: transaction.amountCents, description: transaction.description },
+        cardPaymentSignals,
+        matchedCardSignalIndexes,
+      ) !== null;
     transaction.possibleCardPayment = sameConditions && (
       hasPossibleCardPaymentMatch({ date: transaction.date, amountCents: transaction.amountCents, origin: transaction.origin ?? "", isCardPayment: Boolean(transaction.isCardPayment) }, cardInvoices)
       || (!transaction.isCardPayment && transaction.origin !== "MANUAL" && (

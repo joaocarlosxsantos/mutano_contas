@@ -170,4 +170,39 @@ describe("pure categorization pipeline", () => {
       ).categoryId,
     ).not.toBe("salary");
   });
+
+  it("Achado #1 e #7: não sequestra despesas comuns, Pix no Crédito no cartão nem receitas em conta corrente", () => {
+    const userRules = new Map([[normalizeDescription("PAGAMENTO VIA PIX DENTISTA").merchantKey, "health"]]);
+
+    // Despesas bancárias comuns com prefixos genéricos continuam categorizadas normalmente
+    expect(
+      categorizeDeterministic({ description: "PAGAMENTO PIX UBER", kind: "EXPENSE", accountType: "CHECKING" }, categories),
+    ).toMatchObject({ categoryId: "transport", suggestIsCardPayment: false });
+    expect(
+      categorizeDeterministic({ description: "PAGAMENTO EFETUADO ENEL", kind: "EXPENSE", accountType: "CHECKING" }, categories),
+    ).toMatchObject({ categoryId: "home", suggestIsCardPayment: false });
+    expect(
+      categorizeDeterministic({ description: "PAGAMENTO ONLINE NETFLIX", kind: "EXPENSE", accountType: "CHECKING" }, categories),
+    ).toMatchObject({ categoryId: "subscriptions", suggestIsCardPayment: false });
+
+    // Pix no Crédito (EXPENSE em CREDIT_CARD) continua sendo compra e respeita regra aprendida do dono
+    expect(
+      categorizeDeterministic(
+        { description: "PAGAMENTO VIA PIX DENTISTA", kind: "EXPENSE", accountType: "CREDIT_CARD" },
+        categories,
+        userRules,
+      ),
+    ).toMatchObject({ categoryId: "health", suggestIsCardPayment: false, layer: "user" });
+
+    // Receitas em conta corrente (ou sem accountType) não viram pagamento de fatura
+    expect(
+      categorizeDeterministic({ description: "PAGAMENTO RECEBIDO EMPRESA XYZ", kind: "INCOME", accountType: "CHECKING" }, categories),
+    ).toMatchObject({ suggestIsCardPayment: false });
+    expect(
+      categorizeDeterministic({ description: "PAGAMENTO RECEBIDO EMPRESA XYZ", kind: "INCOME" }, categories),
+    ).toMatchObject({ suggestIsCardPayment: false });
+    expect(
+      categorizeDeterministic({ description: "PAGAMENTO PIX CLIENTE", kind: "INCOME", accountType: "CHECKING" }, categories),
+    ).toMatchObject({ suggestIsCardPayment: false });
+  });
 });

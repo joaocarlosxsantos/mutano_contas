@@ -50,7 +50,7 @@ function categoryByKeyword(
     const escaped = keyword.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\s+/g, "\\s+");
     return new RegExp(`(?:^|\\b)${escaped}(?:$|\\b)`).test(description);
   };
-  const invoiceLine = isInvoicePaymentLine(description);
+  const invoiceLine = accountType === "CREDIT_CARD" && kind === "INCOME" && isInvoicePaymentLine(description);
   const match = categories
     .filter((category) => category.kind === kind && !isForbiddenCategoryForAccount(category, accountType))
     .flatMap((category) => category.keywords.map((keyword) => ({ category, keyword: fold(keyword) })))
@@ -99,11 +99,14 @@ function cardPaymentMatches(input: CategorizationInput): boolean {
   })) {
     return true;
   }
-  if (input.kind === "EXPENSE" && isBankInvoicePaymentDescription(input.description, input.operationType)) {
+  if (
+    input.kind === "EXPENSE"
+    && input.accountType !== "CREDIT_CARD"
+    && isBankInvoicePaymentDescription(input.description, input.operationType)
+  ) {
     return true;
   }
   if (!input.accountType && input.operationType === "PAGAMENTO_FATURA") return true;
-  if (!input.accountType && input.kind === "INCOME" && isInvoicePaymentLine(input.description)) return true;
   return false;
 }
 

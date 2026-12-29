@@ -48,9 +48,8 @@ describe("getCashFlowTimeline", () => {
       // Toda query SQL deve filtrar pelo userId
       expect(params).toContain("user-42");
 
-      if (statement.includes('from "transactions"')) {
+      if (statement.includes('from "transactions"') && statement.includes('"accounts"."type" in')) {
         expect(statement).toContain('"transactions"."is_transfer" =');
-        expect(statement).toContain('"accounts"."type" in');
         expect(params).toContain("CHECKING");
         expect(params).toContain("SAVINGS");
         expect(params).toContain("CASH");
@@ -60,6 +59,11 @@ describe("getCashFlowTimeline", () => {
             ["2026-04-15T12:00:00.000Z", "Freela", 40_000, "INCOME", false, null],
           ],
         };
+      }
+
+      if (statement.includes('from "transactions"')) {
+        // Query de candidatos a pagamento de fatura (loadCardInvoicePaymentCandidates)
+        return { rows: [] };
       }
 
       if (statement.includes('from "recurring_rules"')) {
@@ -84,7 +88,7 @@ describe("getCashFlowTimeline", () => {
       if (statement.includes('from "open_finance_invoices"')) {
         return {
           rows: [
-            ["Nubank", "2026-04-25T12:00:00.000Z", 35_000],
+            ["card-nu", "2026-04", "Nubank", "Nubank", 15, 25, "2026-04-25T12:00:00.000Z", 35_000],
           ],
         };
       }
@@ -100,5 +104,46 @@ describe("getCashFlowTimeline", () => {
     expect(result?.summary30.totalInflowsCents).toBe(40_000);
     expect(result?.summary30.totalOutflowsCents).toBe(150_000);
     expect(result?.summary30.endingBalanceCents).toBe(40_000);
+  });
+
+  it("Achado #2: em 02/01 enxerga pagamento parcial de 28/12 no cartão correto sem afetar outro cartão", async () => {
+    mockGetBalances.mockResolvedValue({
+      accounts: [{ id: "chk-1", name: "Itaú", type: "CHECKING", balanceCents: 1_000_000 }],
+      availableCents: 1_000_000,
+    });
+
+    query.mockImplementation(async (statement: string) => {
+      if (statement.includes('from "open_finance_invoices"')) {
+        return {
+          rows: [
+            ["card-nu", "2027-01", "Nubank", "Nubank", 1, 10, "2027-01-10T12:00:00.000Z", 300_000],
+            ["card-itau", "2027-01", "Cartão Itaú", "Itaú", 25, 5, "2027-01-05T12:00:00.000Z", 700_000],
+          ],
+        };
+      }
+      if (statement.includes('from "transactions"') && statement.includes('"accounts"."type" in')) {
+        return { rows: [] };
+      }
+      if (statement.includes('from "transactions"') && statement.includes("group by")) {
+        // Bruto de compras do ciclo (R$ 7.000 no Itaú -> confirma que totalAmountCents é bruto)
+        return { rows: [["card-itau", "2027-01", 700_000]] };
+      }
+      if (statement.includes('from "transactions"')) {
+        // Crédito de pagamento parcial feito em 28/12 (fim do mês anterior!) no Cartão Itaú
+        return {
+          rows: [
+            ["card-itau", "CREDIT_CARD", "INCOME", 400_000, "2026-12-28T12:00:00.000Z", "PAGAMENTO COM SALDO", true, false, "2027-01", "POSTED"],
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+
+    const result = await getCashFlowTimeline("user-42", new Date("2027-01-02T12:00:00Z"));
+    expect(result).not.toBeNull();
+    // Fatura Itaú (05/01): R$ 7.000 - R$ 4.000 = R$ 3.000
+    expect(result?.points.find((p) => p.date === "2027-01-05")?.outflowsCents).toBe(300_000);
+    // Fatura Nubank (10/01): preservada integral em R$ 3.000
+    expect(result?.points.find((p) => p.date === "2027-01-10")?.outflowsCents).toBe(300_000);
   });
 });

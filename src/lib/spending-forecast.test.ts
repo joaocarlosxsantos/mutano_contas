@@ -170,6 +170,61 @@ describe("Previsão robusta do Telegram", () => {
     expect(fullyPaid.daily.availableForRestOfMonthCents).toBe(100000);
   });
 
+  it("Achado #6: mantém gasto bruto da fatura na previsão mensal e usa restante apenas no fluxo de caixa/pendente", () => {
+    const entries = [
+      entry("2026-11-04", 700_000, { accountId: "card-1", accountType: "CREDIT_CARD", invoiceRef: "2026-11" }),
+      entry("2026-11-12", 400_000, { accountId: "chk-1", accountType: "CHECKING", isCardPayment: true }),
+    ];
+
+    const partial = spendingForecast({
+      today: "2026-11-14",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 1_000_000,
+      availableBalanceCents: 600_000,
+      creditCardCycles: [{
+        accountId: "card-1",
+        closingDay: 10,
+        dueDay: 20,
+        invoiceTotalCents: 700_000,
+        invoiceRef: "2026-11",
+        invoiceDueDate: "2026-11-20",
+        paidCents: 400_000,
+        grossCycleCents: 700_000,
+      }],
+    });
+
+    // Previsão de gasto mensal usa o valor BRUTO (R$ 7.000), não apaga os R$ 4.000 já pagos
+    expect(partial.forecast.projectedExpenseCents).toBe(700_000);
+    expect(partial.forecast.projectedBalanceCents).toBe(300_000);
+    expect(partial.forecast.savingsRatePct).toBe(30);
+    // Fluxo de caixa (pendente) reserva apenas o restante em aberto (R$ 3.000)
+    expect(partial.reservedCommitmentsCents).toBe(300_000);
+    expect(partial.daily.availableForRestOfMonthCents).toBe(300_000);
+
+    // Mesmo se a Pluggy já devolver total líquido (R$ 3.000) com bruto local R$ 7.000 (Achado #4 + #6)
+    const alreadyNet = spendingForecast({
+      today: "2026-11-14",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 1_000_000,
+      availableBalanceCents: 600_000,
+      creditCardCycles: [{
+        accountId: "card-1",
+        closingDay: 10,
+        dueDay: 20,
+        invoiceTotalCents: 300_000,
+        invoiceRef: "2026-11",
+        invoiceDueDate: "2026-11-20",
+        paidCents: 400_000,
+        grossCycleCents: 700_000,
+      }],
+    });
+    expect(alreadyNet.forecast.projectedExpenseCents).toBe(700_000);
+    expect(alreadyNet.reservedCommitmentsCents).toBe(300_000);
+    expect(alreadyNet.daily.availableForRestOfMonthCents).toBe(300_000);
+  });
+
   it("ignora PAGAMENTO COM SALDO (INCOME no cartão) como receita no spendingForecast mesmo se isCardPayment ainda for false", () => {
     const entries = [
       entry("2026-11-10", 400_000, {

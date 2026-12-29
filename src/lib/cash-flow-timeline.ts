@@ -1,3 +1,9 @@
+import {
+  computeCardInvoicePaidCents,
+  effectiveRemainingInvoiceCents,
+  type CardInvoicePaymentCandidate,
+} from "./import-filters";
+
 export type CashFlowEventKind = "INCOME" | "EXPENSE";
 
 export type CashFlowEvent = {
@@ -60,6 +66,13 @@ export type CashFlowCardInvoiceInput = {
   cardName: string;
   dueDate: string;
   remainingCents: number;
+  cardId?: string;
+  institution?: string | null;
+  invoiceRef?: string;
+  periodStart?: string | null;
+  closesOn?: string | null;
+  /** Quando true, `remainingCents` já vem líquido dos pagamentos daquele cartão (calculado no servidor). */
+  paidAlreadyDeducted?: boolean;
 };
 
 export type BuildCashFlowTimelineInput = {
@@ -84,8 +97,6 @@ export type CashFlowTimelineResult = {
 
 const MS_PER_DAY = 86_400_000;
 const MAX_DAILY_EVENTS = 5;
-const CARD_PAYMENT_LOOKBACK_DAYS = 22;
-const CARD_PAYMENT_LOOKAHEAD_DAYS = 5;
 
 function parseYmdUtc(ymd: string): { year: number; month: number; day: number; ms: number } {
   const [y, m, d] = ymd.split("-").map(Number);
@@ -105,10 +116,6 @@ function addDaysYmd(ymd: string, deltaDays: number): string {
   const { ms } = parseYmdUtc(ymd);
   const d = new Date(ms + deltaDays * MS_PER_DAY);
   return formatYmdUtc(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate());
-}
-
-function diffDaysYmd(a: string, b: string): number {
-  return Math.round((parseYmdUtc(a).ms - parseYmdUtc(b).ms) / MS_PER_DAY);
 }
 
 function daysInMonthUtc(year: number, month: number): number {
@@ -195,7 +202,7 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
   };
 
   // 1. Scheduled / existing transactions
-  const cardPaymentTxs: Array<{ date: string; amountCents: number; consumed: boolean }> = [];
+  const bankCardPaymentCandidates: CardInvoicePaymentCandidate[] = [];
   for (const tx of input.scheduledTransactions) {
     const ym = tx.date.slice(0, 7);
     if (tx.recurringRuleId) {
@@ -204,7 +211,16 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
       else generatedRulesByMonth.set(ym, new Set([tx.recurringRuleId]));
     }
     if (tx.isCardPayment && tx.kind === "EXPENSE" && tx.amountCents > 0) {
-      cardPaymentTxs.push({ date: tx.date, amountCents: tx.amountCents, consumed: false });
+      bankCardPaymentCandidates.push({
+        accountId: "bank",
+        accountType: "CHECKING",
+        kind: "EXPENSE",
+        amountCents: tx.amountCents,
+        date: tx.date,
+        description: tx.description,
+        isCardPayment: true,
+        isTransfer: false,
+      });
     }
     if (tx.date >= today && tx.date <= endDate) {
       addEvent(tx.date, {
@@ -260,18 +276,36 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
     markDedup(ym, bill.name, bill.totalCents);
   }
 
-  // 4. Card invoices in [today, endDate], deducting full or partial isCardPayment debits in the cycle window
-  for (const inv of input.cardInvoices) {
+  // 4. Card invoices in [today, endDate]: usa valor já calculado por cartão (servidor)
+  // ou delega ao mesmo motor `computeCardInvoicePaidCents` com janela real do ciclo.
+  const allCards = input.cardInvoices.map((inv, idx) => ({
+    cardId: inv.cardId ?? `card-${idx}`,
+    cardName: inv.cardName,
+    institution: inv.institution ?? null,
+  }));
+  const uniqueCardCount = new Set(allCards.map((c) => c.cardId)).size;
+
+  for (let idx = 0; idx < input.cardInvoices.length; idx++) {
+    const inv = input.cardInvoices[idx]!;
     if (inv.remainingCents <= 0) continue;
     if (inv.dueDate < today || inv.dueDate > endDate) continue;
 
     let remaining = inv.remainingCents;
-    for (const tx of cardPaymentTxs) {
-      if (tx.consumed || remaining <= 0) continue;
-      const delta = diffDaysYmd(tx.date, inv.dueDate);
-      if (delta < -CARD_PAYMENT_LOOKBACK_DAYS || delta > CARD_PAYMENT_LOOKAHEAD_DAYS) continue;
-      tx.consumed = true;
-      remaining = Math.max(0, remaining - tx.amountCents);
+    if (!inv.paidAlreadyDeducted && bankCardPaymentCandidates.length > 0) {
+      const paidCents = computeCardInvoicePaidCents(
+        {
+          cardId: inv.cardId ?? `card-${idx}`,
+          cardName: inv.cardName,
+          institution: inv.institution ?? null,
+          invoiceRef: inv.invoiceRef ?? inv.dueDate.slice(0, 7),
+          dueDate: inv.dueDate,
+          periodStart: inv.periodStart ?? null,
+          closesOn: inv.closesOn ?? null,
+        },
+        bankCardPaymentCandidates,
+        { cardCount: uniqueCardCount, allCards },
+      );
+      remaining = effectiveRemainingInvoiceCents(inv.remainingCents, paidCents);
     }
     if (remaining <= 0) continue;
 

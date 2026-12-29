@@ -5,6 +5,7 @@ import {
   effectiveRemainingInvoiceCents,
   isBankInvoicePaymentDescription,
   isCardInvoicePaymentTransaction,
+  isCardStatementPaymentConfirmationRow,
   isInvoicePaymentLine,
   isRefundOrCashbackDescription,
   matchBankDebitToCardPaymentCredit,
@@ -53,10 +54,19 @@ test("data inválida não casa", () => {
   assert.equal(matchCardPaymentDebit({ date: "2026-13-45", amountCents: 150_000, description: "PAGAMENTO FATURA" }, [INVOICE]), "none");
 });
 
-test("reconhece débito automático de fatura e isInvoicePaymentLine na descrição bancária", () => {
+test("reconhece débito automático de fatura no banco e rejeita prefixos genéricos sem fatura/cartão (Achado #1)", () => {
   assert.equal(isBankInvoicePaymentDescription("DEBITO AUTOMATICO FATURA"), true);
   assert.equal(isBankInvoicePaymentDescription("DEB AUT FATURA"), true);
-  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO ON LINE"), true);
+  assert.equal(isBankInvoicePaymentDescription("Pagamento de fatura Fatura Paga Latam Pass I"), true);
+  assert.equal(isBankInvoicePaymentDescription("QUALQUER COISA", "PAGAMENTO_FATURA"), true);
+  // Prefixos genéricos NÃO valem no lado bancário
+  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO ON LINE"), false);
+  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO PIX ALUGUEL"), false);
+  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO EFETUADO BOLETO"), false);
+  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO ONLINE NETFLIX"), false);
+  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO DEBITO AUT ENEL"), false);
+  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO RECEBIDO EMPRESA XYZ"), false);
+  assert.equal(isBankInvoicePaymentDescription("PAGAMENTO VIA PIX DENTISTA"), false);
   assert.equal(isBankInvoicePaymentDescription("PIX JOAO"), false);
   assert.equal(isBankInvoicePaymentDescription("TED MARIA"), false);
   assert.equal(isBankInvoicePaymentDescription("BOLETO CONDOMINIO"), false);
@@ -140,4 +150,136 @@ test("pareia débito bancário parcial com crédito correspondente no cartão e 
   );
   assert.equal(fullPaid, 700_000);
   assert.equal(effectiveRemainingInvoiceCents(700_000, fullPaid), 0);
+});
+
+test("Achado #1 cenário 3 e #3: fonte primária é o crédito no cartão (sem abatimento duplo e funciona com 2+ cartões / co-branded)", () => {
+  const itau = { cardId: "card-itau", cardName: "Cartão Itaú", institution: "Itaú", invoiceRef: "2027-01", dueDate: "2027-01-05" };
+  const nubank = { cardId: "card-nu", cardName: "Nubank", institution: "Nubank", invoiceRef: "2027-01", dueDate: "2027-01-10" };
+  const allCards = [itau, nubank];
+
+  // Fatura R$ 7.000, pagamento parcial R$ 1.000 (crédito no cartão + débito real) + débito comum "PAGAMENTO PIX ALUGUEL" R$ 1.000
+  const candidates = [
+    { accountId: "chk-itau", accountType: "CHECKING", kind: "EXPENSE", amountCents: 100_000, date: "2026-12-28", description: "PAGAMENTO PIX ALUGUEL", isCardPayment: false, isTransfer: false },
+    { accountId: "chk-itau", accountType: "CHECKING", kind: "EXPENSE", amountCents: 100_000, date: "2026-12-28", description: "Pagamento de fatura Fatura Paga Latam Pass I", isCardPayment: true, isTransfer: false },
+    { accountId: "card-itau", accountType: "CREDIT_CARD", kind: "INCOME", amountCents: 100_000, date: "2026-12-28", description: "PAGAMENTO COM SALDO", isCardPayment: true, isTransfer: false, invoiceRef: "2027-01" },
+  ];
+
+  // Nunca soma os dois lados nem o Pix de aluguel -> exatamente R$ 1.000 no Itaú e R$ 0 no Nubank
+  assert.equal(computeCardInvoicePaidCents(itau, candidates, { cardCount: 2, allCards }), 100_000);
+  assert.equal(computeCardInvoicePaidCents(nubank, candidates, { cardCount: 2, allCards }), 0);
+
+  // Dois cartões do mesmo banco (Itaú): vínculo exato por accountId do crédito no cartão
+  const itau2 = { cardId: "card-itau-2", cardName: "Cartão Itaú Personalité", institution: "Itaú", invoiceRef: "2027-01", dueDate: "2027-01-05" };
+  assert.equal(computeCardInvoicePaidCents(itau, candidates, { cardCount: 2, allCards: [itau, itau2] }), 100_000);
+  assert.equal(computeCardInvoicePaidCents(itau2, candidates, { cardCount: 2, allCards: [itau, itau2] }), 0);
+
+  // Fallback bancário quando não há crédito no cartão suporta bancos de 2 letras (C6, XP, BB) por palavra inteira
+  const c6 = { cardId: "card-c6", cardName: "Cartão C6", institution: "C6", invoiceRef: "2027-01", dueDate: "2027-01-05" };
+  const xp = { cardId: "card-xp", cardName: "Cartão XP", institution: "XP", invoiceRef: "2027-01", dueDate: "2027-01-05" };
+  const bankOnly = [
+    { accountId: "chk", accountType: "CHECKING", kind: "EXPENSE", amountCents: 250_000, date: "2027-01-03", description: "Pagamento fatura C6", isCardPayment: true, isTransfer: false },
+  ];
+  assert.equal(computeCardInvoicePaidCents(c6, bankOnly, { cardCount: 2, allCards: [c6, xp] }), 250_000);
+  assert.equal(computeCardInvoicePaidCents(xp, bankOnly, { cardCount: 2, allCards: [c6, xp] }), 0);
+});
+
+test("Achado #4: guarda conservadora nunca abate duas vezes de total já líquido da Pluggy", () => {
+  // Pluggy retornou líquido R$ 3.000 após pagamento antecipado de R$ 4.000 sobre R$ 7.000 em compras
+  assert.equal(effectiveRemainingInvoiceCents(300_000, 400_000, 700_000), 300_000);
+  // Pluggy retornou bruto R$ 7.000 com R$ 7.000 em compras e R$ 4.000 pagos -> R$ 3.000
+  assert.equal(effectiveRemainingInvoiceCents(700_000, 400_000, 700_000), 300_000);
+  // Pluggy já refletiu 1º pagamento de R$ 4.000 (total R$ 3.000), mas 2º pagamento de R$ 1.000 ainda não refletiu
+  assert.equal(effectiveRemainingInvoiceCents(300_000, 500_000, 700_000), 200_000);
+  // Sem histórico local de compras do ciclo (grossCycleCents = 0 / null): aplica abatimento padrão
+  assert.equal(effectiveRemainingInvoiceCents(700_000, 400_000, 0), 300_000);
+  assert.equal(effectiveRemainingInvoiceCents(700_000, 400_000, null), 300_000);
+});
+
+test("Achado #5: janela do ciclo real não abate pagamento atrasado da fatura anterior na fatura seguinte", () => {
+  // Cartão closingDay=25, dueDay=5. Fatura de fevereiro (2027-02-05) paga em atraso em 2027-02-11 (6 dias depois).
+  const marchTarget = {
+    cardId: "card-1",
+    cardName: "Cartão Itaú",
+    institution: "Itaú",
+    invoiceRef: "2027-03",
+    dueDate: "2027-03-05",
+    periodStart: "2027-01-26",
+    closesOn: "2027-02-25",
+  };
+  const febLatePayment = [
+    { accountId: "chk-1", accountType: "CHECKING", kind: "EXPENSE", amountCents: 500_000, date: "2027-02-11", description: "Pagamento fatura Itau", isCardPayment: true, isTransfer: false },
+  ];
+  assert.equal(computeCardInvoicePaidCents(marchTarget, febLatePayment, { cardCount: 1 }), 0);
+
+  // Mês de 31 dias: fatura de março (2027-03-05) paga 9 dias atrasada em 2027-03-14 não abate de abril (2027-04-05)
+  const aprilTarget = {
+    cardId: "card-1",
+    invoiceRef: "2027-04",
+    dueDate: "2027-04-05",
+    periodStart: "2027-02-26",
+    closesOn: "2027-03-25",
+  };
+  const marLatePayment = [
+    { accountId: "chk-1", accountType: "CHECKING", kind: "EXPENSE", amountCents: 500_000, date: "2027-03-14", description: "Pagamento fatura Itau", isCardPayment: true, isTransfer: false },
+  ];
+  assert.equal(computeCardInvoicePaidCents(aprilTarget, marLatePayment, { cardCount: 1 }), 0);
+
+  // Crédito no cartão com invoiceRef explícito da fatura anterior ("2027-02") nunca abate de "2027-03"
+  const cardCreditPrevRef = [
+    { accountId: "card-1", accountType: "CREDIT_CARD", kind: "INCOME", amountCents: 500_000, date: "2027-02-20", description: "PAGAMENTO COM SALDO", isCardPayment: true, isTransfer: false, invoiceRef: "2027-02" },
+  ];
+  assert.equal(computeCardInvoicePaidCents(marchTarget, cardCreditPrevRef, { cardCount: 1 }), 0);
+
+  // Sem dueDate e sem periodStart/closesOn: não cai em date.startsWith("2027-03") pegando pagamento do dia 03
+  assert.equal(
+    computeCardInvoicePaidCents(
+      { cardId: "card-1", invoiceRef: "2027-03", dueDate: null },
+      [{ accountId: "chk-1", accountType: "CHECKING", kind: "EXPENSE", amountCents: 500_000, date: "2027-03-03", description: "Pagamento fatura", isCardPayment: true, isTransfer: false }],
+      { cardCount: 1 },
+    ),
+    0,
+  );
+});
+
+test("Achado #9: matchBankDebitToCardPaymentCredit consome crédito 1-para-1 quando usedIndexes é passado", () => {
+  const credits = [{ accountId: "card-itau", date: "2026-12-28", amountCents: 50_000, invoiceRef: "2027-01" }];
+  const used = new Set<number>();
+
+  const first = matchBankDebitToCardPaymentCredit(
+    { date: "2026-12-28", amountCents: 50_000, description: "Pagamento de fatura Itau" },
+    credits,
+    used,
+  );
+  const second = matchBankDebitToCardPaymentCredit(
+    { date: "2026-12-28", amountCents: 50_000, description: "Pagamento de fatura Itau" },
+    credits,
+    used,
+  );
+
+  assert.notEqual(first, null);
+  assert.equal(second, null);
+});
+
+test("Achado #1 (import CSV/OFX de cartão): descarta confirmação de pagamento (INCOME >= 0) mas preserva compra Pix no Crédito (EXPENSE < 0)", () => {
+  assert.equal(
+    isCardStatementPaymentConfirmationRow({ amountCents: -25_000, description: "Pagamento via Pix - Dentista" }),
+    false,
+  );
+  assert.equal(
+    isCardStatementPaymentConfirmationRow({ amountCents: 400_000, description: "PAGAMENTO COM SALDO" }),
+    true,
+  );
+  assert.equal(
+    isCardStatementPaymentConfirmationRow({ amountCents: 15_000, description: "ESTORNO UBER" }),
+    false,
+  );
+});
+
+test("Achado #10: não trata crédito promocional/isenção genérico ('CREDITO DE FATURA') como pagamento", () => {
+  assert.equal(isInvoicePaymentLine("CREDITO DE FATURA - ANUIDADE"), false);
+  assert.equal(isInvoicePaymentLine("CREDITO FATURA CAMPANHA"), false);
+  assert.equal(isInvoicePaymentLine("CREDITO DE PAGAMENTO"), true);
+  assert.equal(isInvoicePaymentLine("RECEBIMENTO DE PAGAMENTO"), true);
+  assert.equal(isInvoicePaymentLine("BAIXA DE FATURA"), true);
+  assert.equal(isInvoicePaymentLine("QUITACAO FATURA"), true);
 });

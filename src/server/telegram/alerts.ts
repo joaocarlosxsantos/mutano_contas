@@ -5,7 +5,7 @@ import { accounts, openFinanceInvoices, telegramDeliveries, transactions } from 
 import { type InsightData, type InsightWindow } from "./insights";
 import { getCivilToday, invoiceCycle, toCivilUtcDate } from "@/lib/invoices";
 import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
-import { loadCardInvoicePaymentCandidates } from "@/server/card-payments";
+import { isCardPaymentCreditOnCardSql, loadCardInvoicePaymentCandidates } from "@/server/card-payments";
 import { sanitizeCardName } from "./card-summary";
 import { loadSpendingForecast } from "./spending-forecast";
 import { loadProactiveContext } from "./proactive-context";
@@ -120,25 +120,6 @@ export async function loadCardInvoicesAlerts(
         const ofEntry = ofInvoiceMap.get(`${card.id}:${cycle.ref}`);
         let rawInvoiceCents: number | null = ofEntry?.totalAmountCents ?? null;
 
-        if (rawInvoiceCents === null) {
-          const [txRow] = await connection
-            .select({ total: sql<number>`coalesce(sum(${transactions.amountCents}), 0)::int` })
-            .from(transactions)
-            .where(
-              and(
-                eq(transactions.userId, userId),
-                eq(transactions.accountId, card.id),
-                eq(transactions.kind, "EXPENSE"),
-                eq(transactions.isTransfer, false),
-                eq(transactions.isCardPayment, false),
-                or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")),
-                gte(transactions.date, cycle.periodStart),
-                lt(transactions.date, cycle.closesOn),
-              ),
-            );
-          rawInvoiceCents = Number(txRow?.total ?? 0);
-        }
-
         const paidCents = computeCardInvoicePaidCents(
           {
             cardId: card.id,
@@ -146,11 +127,42 @@ export async function loadCardInvoicesAlerts(
             institution: card.institution,
             invoiceRef: cycle.ref,
             dueDate: ofEntry?.dueDate ?? cycle.dueOn.toISOString().slice(0, 10),
+            periodStart: cycle.periodStart.toISOString().slice(0, 10),
+            closesOn: cycle.closesOn.toISOString().slice(0, 10),
           },
           paymentCandidates,
           { cardCount: cardAccounts.length, allCards },
         );
-        const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents);
+
+        const loadGrossCycleCents = async (): Promise<number> => {
+          const [txRow] = await connection
+            .select({
+              total: sql<number>`coalesce(sum(case when ${transactions.kind} = 'EXPENSE' then ${transactions.amountCents} else -${transactions.amountCents} end), 0)::int`,
+            })
+            .from(transactions)
+            .where(
+              and(
+                eq(transactions.userId, userId),
+                eq(transactions.accountId, card.id),
+                eq(transactions.isTransfer, false),
+                eq(transactions.isCardPayment, false),
+                sql`not ${isCardPaymentCreditOnCardSql(transactions)}`,
+                or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED"), eq(transactions.externalStatus, "PENDING")),
+                gte(transactions.date, cycle.periodStart),
+                lt(transactions.date, cycle.closesOn),
+              ),
+            );
+          return Math.max(0, Number(txRow?.total ?? 0));
+        };
+
+        let grossCycleCents: number | null = null;
+        if (rawInvoiceCents === null) {
+          rawInvoiceCents = await loadGrossCycleCents();
+        } else if (paidCents > 0) {
+          grossCycleCents = await loadGrossCycleCents();
+        }
+
+        const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents, grossCycleCents);
 
         if (invoiceCents > 0) {
           const dueCivil = toCivilUtcDate(cycle.dueOn);

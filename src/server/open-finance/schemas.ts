@@ -105,11 +105,19 @@ export function isCardPayment(
   return Boolean(transaction.description && isInvoicePaymentLine(transaction.description));
 }
 
+/**
+ * Todos os lançamentos válidos da Pluggy são importados — inclusive créditos de
+ * pagamento de fatura no cartão (`isCardPayment === true`), que são gravados com
+ * `isCardPayment: true` e `categoryId: null` para manter o vínculo exato por
+ * conta no cálculo de fatura paga, ficando fora de receitas e relatórios.
+ */
 export function shouldImportPluggyTransaction(
   accountType: "BANK" | "CREDIT",
   transaction: { type: "DEBIT" | "CREDIT"; operationType?: string | null; description?: string | null },
 ): boolean {
-  return !isCardPayment(accountType, transaction);
+  void accountType;
+  void transaction;
+  return true;
 }
 
 export function hasPossibleCardPaymentMatch(
