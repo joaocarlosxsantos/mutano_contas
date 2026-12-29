@@ -80,9 +80,15 @@ describe("dividas sync and async error guards", () => {
     expect(editableIdx).toBeGreaterThan(-1);
     const editableBody = source.slice(editableIdx);
     expect(editableBody).toContain("saveEditableFieldValue(");
-    expect(editableBody).toContain("setCurrent(result.nextValue)");
-    // Erro ao salvar não deve sobrescrever o texto digitado em onBlur
-    expect(editableBody).not.toMatch(/onBlur[\s\S]*setCurrent\(value\)/);
+    // Qualquer setCurrent após onBlur deve aplicar apenas result.nextValue
+    const onBlurIdx = editableBody.indexOf("onBlur");
+    expect(onBlurIdx).toBeGreaterThan(-1);
+    const afterOnBlur = editableBody.slice(onBlurIdx);
+    const setCurrentArgs = Array.from(
+      afterOnBlur.matchAll(/setCurrent\(([^)]*)\)/g),
+      (match) => match[1].trim(),
+    );
+    expect(setCurrentArgs).toEqual(["result.nextValue"]);
   });
 
   it("ImportPluggyLoans catches rejected promises in loadLoans and handleImport", () => {
