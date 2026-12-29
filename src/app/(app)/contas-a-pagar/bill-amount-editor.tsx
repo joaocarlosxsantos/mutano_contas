@@ -7,6 +7,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { updateBillAmount, type ActionState } from "@/server/actions/bills";
 import { Field, Input } from "@/components/ui/field";
 import { Button, SubmitButton } from "@/components/ui/button";
+import { useHideValues } from "@/components/privacy-values";
 import { formatCents, formatCentsPlain, parseMoneyToCents } from "@/lib/money";
 import { checkManualSplit } from "@/lib/bills";
 
@@ -114,6 +115,25 @@ export function syncBillEditorState(
   };
 }
 
+export function applyHiddenBillEditorValues(
+  formData: FormData,
+  hidden: boolean,
+  total: string,
+  participants: EditorParticipant[],
+  amounts: Record<string, string>,
+): FormData {
+  if (!hidden) return formData;
+  formData.set("total", total);
+  for (const p of participants) {
+    formData.set(`amount_${p.id}`, amounts[p.id] ?? "");
+  }
+  return formData;
+}
+
+export function maskBillEditorServerError(error: string, locale: Locale): string {
+  return error.replace(/(?:R\$|US\$|\$|€|£)\s*\d(?:[\d.,]*\d)?/g, translatePlanning(locale, "Valor oculto"));
+}
+
 /**
  * Define o valor total da conta do mês e, para conta em grupo, a divisão
  * entre as pessoas — igualmente (recalcula sozinho) ou manualmente (cada
@@ -135,7 +155,7 @@ export function BillAmountEditor({
   onDone: () => void;
 }) {
   const locale = useLocale();
-  const [state, formAction] = useActionState(updateBillAmount, initial);
+  const { hidden } = useHideValues();
   const [mode, setMode] = useState<"EQUAL" | "MANUAL">("EQUAL");
   const [draft, setDraft] = useState<BillEditorSyncState>(() =>
     createBillEditorSyncState({ billId, totalCents, dueDay, participants, locale }),
@@ -147,6 +167,14 @@ export function BillAmountEditor({
   }
 
   const { total, dueDayVal, amounts } = syncedDraft;
+
+  const [state, formAction] = useActionState(
+    (prev: ActionState, formData: FormData) => {
+      applyHiddenBillEditorValues(formData, hidden, total, participants, amounts);
+      return updateBillAmount(prev, formData);
+    },
+    initial,
+  );
 
   useEffect(() => {
     if (state.ok) onDone();
@@ -160,6 +188,12 @@ export function BillAmountEditor({
     return checkManualSplit(totalCentsPreview, values);
   }, [mode, participants, amounts, totalCentsPreview]);
 
+  const visibleError = state.error
+    ? hidden
+      ? maskBillEditorServerError(state.error, locale)
+      : state.error
+    : null;
+
   return (
     <form action={formAction} className="space-y-3 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface-2)] p-3">
       <input type="hidden" name="billId" value={billId} />
@@ -167,13 +201,18 @@ export function BillAmountEditor({
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label={translatePlanning(locale, "Valor total")}>
-          <Input className="min-h-12 min-w-0 max-w-full text-base!"
-            name="total"
-            inputMode="decimal"
-            placeholder={translatePlanning(locale, "0,00")}
-            required
-            value={total}
-            onChange={(e) => setDraft((d) => ({ ...d, total: e.target.value }))}
+          <Input
+            className="min-h-12 min-w-0 max-w-full text-base!"
+            name={hidden ? undefined : "total"}
+            type="text"
+            inputMode={hidden ? undefined : "decimal"}
+            placeholder={hidden ? undefined : translatePlanning(locale, "0,00")}
+            required={!hidden}
+            readOnly={hidden}
+            data-sensitive-value="true"
+            data-masked={hidden ? "true" : undefined}
+            value={hidden ? (total ? "••••" : "") : total}
+            onChange={hidden ? undefined : (e) => setDraft((d) => ({ ...d, total: e.target.value }))}
           />
         </Field>
 
@@ -217,20 +256,33 @@ export function BillAmountEditor({
                 <div key={p.id} className="flex items-center gap-2">
                   <span className="min-w-0 flex-1 truncate text-[0.8125rem]">{p.name}</span>
                   <Input
-                    name={`amount_${p.id}`}
-                    aria-label={translatePlanning(locale, "Valor de {0}", p.name)}
-                    inputMode="decimal"
-                    placeholder={translatePlanning(locale, "0,00")}
+                    name={hidden ? undefined : `amount_${p.id}`}
+                    type="text"
+                    aria-label={
+                      hidden
+                        ? `${translatePlanning(locale, "Valor de {0}", p.name)}: ${translatePlanning(locale, "Valor oculto")}`
+                        : translatePlanning(locale, "Valor de {0}", p.name)
+                    }
+                    inputMode={hidden ? undefined : "decimal"}
+                    placeholder={hidden ? undefined : translatePlanning(locale, "0,00")}
+                    readOnly={hidden}
+                    data-sensitive-value="true"
+                    data-masked={hidden ? "true" : undefined}
                     className="min-h-12 min-w-0 max-w-full text-base! w-28"
-                    value={amounts[p.id] ?? ""}
-                    onChange={(e) =>
-                      setDraft((d) => ({ ...d, amounts: { ...d.amounts, [p.id]: e.target.value } }))
+                    value={hidden ? (amounts[p.id] ? "••••" : "") : (amounts[p.id] ?? "")}
+                    onChange={
+                      hidden
+                        ? undefined
+                        : (e) =>
+                            setDraft((d) => ({ ...d, amounts: { ...d.amounts, [p.id]: e.target.value } }))
                     }
                   />
                 </div>
               ))}
               {manualCheck ? (
                 <p
+                  data-sensitive-value={!manualCheck.ok ? "true" : undefined}
+                  data-masked={!manualCheck.ok && hidden ? "true" : undefined}
                   className={`text-[0.8125rem] font-medium ${
                     manualCheck.ok
                       ? "text-[var(--text-in)]"
@@ -240,8 +292,20 @@ export function BillAmountEditor({
                   {manualCheck.ok
                     ? translatePlanning(locale, "A divisão bate certinho com o total.")
                     : manualCheck.remainingCents > 0
-                      ? translatePlanning(locale, "Falta dividir {0}.", formatCents(manualCheck.remainingCents, locale))
-                      : translatePlanning(locale, "Passou do total em {0}.", formatCents(-manualCheck.remainingCents, locale))}
+                      ? translatePlanning(
+                          locale,
+                          "Falta dividir {0}.",
+                          hidden
+                            ? translatePlanning(locale, "Valor oculto")
+                            : formatCents(manualCheck.remainingCents, locale),
+                        )
+                      : translatePlanning(
+                          locale,
+                          "Passou do total em {0}.",
+                          hidden
+                            ? translatePlanning(locale, "Valor oculto")
+                            : formatCents(-manualCheck.remainingCents, locale),
+                        )}
                 </p>
               ) : null}
             </div>
@@ -249,7 +313,15 @@ export function BillAmountEditor({
         </>
       ) : null}
 
-      {state.error ? <p className="text-[0.8125rem] text-[var(--text-out)]">{state.error}</p> : null}
+      {visibleError ? (
+        <p
+          data-sensitive-value="true"
+          data-masked={hidden ? "true" : undefined}
+          className="text-[0.8125rem] text-[var(--text-out)]"
+        >
+          {visibleError}
+        </p>
+      ) : null}
 
       <div className="flex gap-2">
         <SubmitButton className="min-h-11 min-w-11" size="sm" pendingLabel={translatePlanning(locale, "Salvando...")}>

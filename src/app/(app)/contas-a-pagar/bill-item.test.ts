@@ -6,10 +6,20 @@ import type { Locale } from "@/lib/i18n/config";
 
 const mocks = vi.hoisted(() => ({
   locale: "pt-BR" as Locale,
+  hidden: false,
 }));
 
 vi.mock("@/lib/i18n/context", () => ({
   useLocale: () => mocks.locale,
+}));
+
+vi.mock("@/components/privacy-values", () => ({
+  useHideValues: () => ({
+    hidden: mocks.hidden,
+    hydrated: true,
+    toggle: vi.fn(),
+    setHidden: vi.fn(),
+  }),
 }));
 
 vi.mock("@/components/ui/confirm-dialog", () => ({
@@ -60,6 +70,7 @@ function renderItem(bill: PlainBillRow) {
 
 beforeEach(() => {
   mocks.locale = "pt-BR";
+  mocks.hidden = false;
 });
 
 describe("BillItem badge de estimativa", () => {
@@ -89,5 +100,49 @@ describe("BillItem badge de estimativa", () => {
   it("não renderiza badge quando note é null ou nota manual", () => {
     expect(renderItem(makeBill({ note: null }))).not.toContain("Estimado");
     expect(renderItem(makeBill({ note: "Nota manual" }))).not.toContain("Estimado");
+  });
+});
+
+describe("BillItem ocultar valores", () => {
+  it("oculta o valor principal quando hidden=true", () => {
+    const visibleHtml = renderItem(makeBill({ totalCents: 18500 }));
+    expect(visibleHtml).toContain("185,00");
+
+    mocks.hidden = true;
+    const hiddenHtml = renderItem(makeBill({ totalCents: 18500 }));
+    expect(hiddenHtml).toContain('data-sensitive-value="true"');
+    expect(hiddenHtml).toContain('data-masked="true"');
+    expect(hiddenHtml).toContain("Valor oculto");
+    expect(hiddenHtml).toContain("••••");
+    expect(hiddenHtml).not.toContain("185,00");
+  });
+
+  it("oculta parte do participante e total da conta quando hidden=true", () => {
+    mocks.hidden = true;
+    const bill = makeBill({ totalCents: 30000, type: "GROUP" });
+    const html = renderToStaticMarkup(
+      createElement(BillItem, {
+        bill,
+        monthLabel: "dezembro de 2026",
+        allBills: [bill],
+        groupings: [],
+        participantShareCents: 12345,
+        participantId: "p-1",
+        participantPaid: false,
+      }),
+    );
+
+    expect(html).toContain('data-masked="true"');
+    expect(html).toContain("••••");
+    expect(html).not.toContain("123,45");
+    expect(html).not.toContain("300,00");
+  });
+
+  it("tradução de Valor oculto funciona em inglês quando hidden=true", () => {
+    mocks.locale = "en";
+    mocks.hidden = true;
+    const html = renderItem(makeBill({ totalCents: 18500 }));
+    expect(html).toContain("Hidden value");
+    expect(html).not.toContain("185.00");
   });
 });
