@@ -213,7 +213,7 @@ export function buildFutureCardCommitments(input: {
       tx.installmentNumber >= 1 &&
       tx.installmentTotal >= 2 &&
       tx.installmentTotal <= MAX_INSTALLMENT_TOTAL &&
-      tx.installmentNumber < tx.installmentTotal
+      tx.installmentNumber <= tx.installmentTotal
     ) {
       const normalizedDesc = normalizeInstallmentDescription(tx.description);
       const amountAbs = Math.abs(tx.amountCents);
@@ -275,37 +275,100 @@ export function buildFutureCardCommitments(input: {
   }
 
   for (const [groupKey, items] of groupedProjected) {
-    let latest = items[0];
-    for (let i = 1; i < items.length; i++) {
-      const candidate = items[i];
-      const latestNum = latest.tx.installmentNumber ?? 0;
-      const candNum = candidate.tx.installmentNumber ?? 0;
+    // Deduplica linhas repetidas da mesma parcela (ex.: Pluggy reenviando 02/06 com formatações diferentes).
+    const dedupedByNumber = new Map<number, { tx: CardInstallmentTxInput; ref: string }>();
+    for (const item of items) {
+      const num = item.tx.installmentNumber!;
+      const existing = dedupedByNumber.get(num);
       if (
-        candNum > latestNum ||
-        (candNum === latestNum && candidate.ref > latest.ref) ||
-        (candNum === latestNum &&
-          candidate.ref === latest.ref &&
-          candidate.tx.date.getTime() > latest.tx.date.getTime())
+        !existing ||
+        item.ref > existing.ref ||
+        (item.ref === existing.ref && item.tx.date.getTime() > existing.tx.date.getTime())
       ) {
-        latest = candidate;
+        dedupedByNumber.set(num, item);
       }
     }
 
-    if (latest.ref < prevMonthRefStr) continue;
+    const deduped = [...dedupedByNumber.values()].sort(
+      (a, b) => a.tx.installmentNumber! - b.tx.installmentNumber!,
+    );
+    const futureItems = deduped.filter((item) => item.ref > startRefStr);
+    const currentOrPast = deduped.filter((item) => item.ref <= startRefStr);
 
-    const latestNumber = latest.tx.installmentNumber!;
-    const totalInstallments = latest.tx.installmentTotal!;
-    const latestMonthRef = parseRef(latest.ref);
-    const amountCents = Math.abs(latest.tx.amountCents);
+    const totalInstallments = deduped[0]!.tx.installmentTotal!;
+    const targetRefsByK = new Map<number, string>();
+    let usedProjection = false;
+    let representative = deduped[0]!;
 
+    if (futureItems.length > 0) {
+      representative = futureItems[0]!;
+      let anchorK = futureItems[0]!.tx.installmentNumber!;
+      let anchorRef = parseRef(futureItems[0]!.ref);
+      let prevEffectiveRef: string | null = null;
+      let lastFutureNum = anchorK;
+      let lastEffectiveRef = futureItems[0]!.ref;
+
+      for (const item of futureItems) {
+        const k = item.tx.installmentNumber!;
+        let effectiveRef: string;
+        if (prevEffectiveRef !== null && item.ref <= prevEffectiveRef) {
+          // Parcelas futuras ainda empilhadas no mesmo invoiceRef (pré-resync): distribui mês a mês.
+          effectiveRef = monthRefToParam(shiftMonth(anchorRef, k - anchorK));
+          usedProjection = true;
+        } else {
+          effectiveRef = item.ref;
+          anchorK = k;
+          anchorRef = parseRef(item.ref);
+        }
+        targetRefsByK.set(k, effectiveRef);
+        prevEffectiveRef = effectiveRef;
+        lastFutureNum = k;
+        lastEffectiveRef = effectiveRef;
+      }
+
+      if (lastFutureNum < totalInstallments) {
+        const lastMonthRef = parseRef(lastEffectiveRef);
+        for (let k = lastFutureNum + 1; k <= totalInstallments; k++) {
+          const targetRef = monthRefToParam(shiftMonth(lastMonthRef, k - lastFutureNum));
+          if (targetRef <= startRefStr) continue;
+          targetRefsByK.set(k, targetRef);
+          usedProjection = true;
+        }
+      }
+    } else {
+      let anchor = currentOrPast[0]!;
+      for (let i = 1; i < currentOrPast.length; i++) {
+        const candidate = currentOrPast[i]!;
+        if (
+          candidate.ref > anchor.ref ||
+          (candidate.ref === anchor.ref &&
+            candidate.tx.installmentNumber! < anchor.tx.installmentNumber!)
+        ) {
+          anchor = candidate;
+        }
+      }
+
+      if (anchor.ref < prevMonthRefStr) continue;
+
+      representative = anchor;
+      const anchorNumber = anchor.tx.installmentNumber!;
+      const anchorMonthRef = parseRef(anchor.ref);
+
+      for (let k = anchorNumber + 1; k <= totalInstallments; k++) {
+        const targetRef = monthRefToParam(shiftMonth(anchorMonthRef, k - anchorNumber));
+        if (targetRef <= startRefStr) continue;
+        targetRefsByK.set(k, targetRef);
+        usedProjection = true;
+      }
+    }
+
+    const amountCents = Math.abs(representative.tx.amountCents);
     let remainingInstallments = 0;
     let remainingTotalCents = 0;
     let lastInvoiceRef: string | null = null;
 
-    for (let k = latestNumber + 1; k <= totalInstallments; k++) {
-      const targetRef = monthRefToParam(shiftMonth(latestMonthRef, k - latestNumber));
+    for (const targetRef of targetRefsByK.values()) {
       if (targetRef <= startRefStr) continue;
-
       remainingInstallments += 1;
       remainingTotalCents += amountCents;
       if (!lastInvoiceRef || targetRef > lastInvoiceRef) {
@@ -323,15 +386,15 @@ export function buildFutureCardCommitments(input: {
 
     allActivePlans.push({
       key: `projected:${groupKey}`,
-      description: latest.tx.description,
-      accountName: latest.tx.accountName,
+      description: representative.tx.description,
+      accountName: representative.tx.accountName,
       currentInstallment: Math.max(1, totalInstallments - remainingInstallments),
       totalInstallments,
       remainingInstallments,
       installmentAmountCents: amountCents,
       remainingTotalCents,
       lastInvoiceRef,
-      projected: true,
+      projected: usedProjection,
     });
   }
 

@@ -1,7 +1,8 @@
-import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lt, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, bills, budgets, categories, transactions } from "@/db/schema";
 import { notCardInvoicePaymentSql } from "@/server/card-payments";
+import { effectiveAmountCents, splitShareJoin, withSplitShare } from "@/server/split-share";
 import { dayDate, type InsightData, type InsightWindow } from "./insights";
 import { getDetectedSubscriptions } from "@/server/queries";
 
@@ -17,23 +18,30 @@ export async function loadInsightData(userId: string, window: InsightWindow, con
   const historyStart = dayDate(window.day, -30);
   const common = and(eq(transactions.userId, userId), eq(transactions.isTransfer, false),
     eq(transactions.isCardPayment, false), or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")));
-  const [totals, spending, limits, upcoming, subscriptions] = await Promise.all([
-    connection.select({ kind: transactions.kind, total: sql<number>`coalesce(sum(${transactions.amountCents}),0)` })
-      .from(transactions)
-      .leftJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
-      .where(and(common, notCardInvoicePaymentSql(transactions, accounts), gte(transactions.date, summaryStart), lt(transactions.date, summaryEnd)))
-      .groupBy(transactions.kind),
-    connection.select({
-      id: transactions.categoryId, name: categories.name,
-      todayCents: sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.date} >= ${todayIso}::timestamptz),0)`,
-      historyCents: sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.date} < ${todayIso}::timestamptz),0)`,
-      historyCount: sql<number>`count(*) filter (where ${transactions.date} < ${todayIso}::timestamptz)`,
-      historyDays: sql<number>`count(distinct (${transactions.date} at time zone 'UTC')::date) filter (where ${transactions.date} < ${todayIso}::timestamptz)`,
-      monthCents: sql<number>`coalesce(sum(${transactions.amountCents}) filter (where ${transactions.date} >= ${monthStartIso}::timestamptz),0)`,
-    }).from(transactions).leftJoin(categories, and(eq(categories.id, transactions.categoryId), eq(categories.userId, userId)))
-      .where(and(common, eq(transactions.kind, "EXPENSE"), gte(transactions.date, historyStart < monthStart ? historyStart : monthStart), lt(transactions.date, tomorrow)))
-      .groupBy(transactions.categoryId, categories.name),
-    connection.select({ categoryId: budgets.categoryId, limitCents: budgets.limitCents }).from(budgets)
+  const [[totals, spending], limits, upcoming, subscriptions] = await Promise.all([
+    withSplitShare(userId, (share) => Promise.all([
+      connection.select({ kind: transactions.kind, total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}),0)` })
+        .from(transactions)
+        .leftJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
+        .leftJoin(share, splitShareJoin(share))
+        .where(and(common, ne(accounts.type, "INVESTMENT"), notCardInvoicePaymentSql(transactions, accounts), gte(transactions.date, summaryStart), lt(transactions.date, summaryEnd)))
+        .groupBy(transactions.kind),
+      connection.select({
+        id: transactions.categoryId, name: categories.name,
+        todayCents: sql<number>`coalesce(sum(${effectiveAmountCents(share)}) filter (where ${transactions.date} >= ${todayIso}::timestamptz),0)`,
+        historyCents: sql<number>`coalesce(sum(${effectiveAmountCents(share)}) filter (where ${transactions.date} < ${todayIso}::timestamptz),0)`,
+        historyCount: sql<number>`count(*) filter (where ${transactions.date} < ${todayIso}::timestamptz)`,
+        historyDays: sql<number>`count(distinct (${transactions.date} at time zone 'UTC')::date) filter (where ${transactions.date} < ${todayIso}::timestamptz)`,
+        monthCents: sql<number>`coalesce(sum(${effectiveAmountCents(share)}) filter (where ${transactions.date} >= ${monthStartIso}::timestamptz),0)`,
+      }).from(transactions)
+        .leftJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
+        .leftJoin(categories, and(eq(categories.id, transactions.categoryId), eq(categories.userId, userId)))
+        .leftJoin(share, splitShareJoin(share))
+        .where(and(common, ne(accounts.type, "INVESTMENT"), eq(transactions.kind, "EXPENSE"), gte(transactions.date, historyStart < monthStart ? historyStart : monthStart), lt(transactions.date, tomorrow)))
+        .groupBy(transactions.categoryId, categories.name),
+    ])),
+    connection.select({ categoryId: budgets.categoryId, categoryName: categories.name, limitCents: budgets.limitCents }).from(budgets)
+      .leftJoin(categories, and(eq(categories.id, budgets.categoryId), eq(categories.userId, userId)))
       .where(and(eq(budgets.userId, userId), eq(budgets.periodYear, today.getUTCFullYear()), eq(budgets.periodMonth, today.getUTCMonth() + 1))),
     connection.select({ name: bills.name, year: bills.year, month: bills.month, dueDay: bills.dueDay, totalCents: bills.totalCents }).from(bills)
       .where(and(eq(bills.userId, userId), eq(bills.paid, false), sql`(${bills.year} * 12 + ${bills.month}) between ${today.getUTCFullYear() * 12 + today.getUTCMonth() + 1} and ${today.getUTCFullYear() * 12 + today.getUTCMonth() + 2}`)),
@@ -50,7 +58,7 @@ export async function loadInsightData(userId: string, window: InsightWindow, con
       hasPriceIncrease: s.hasPriceIncrease, priceIncreasePct: s.priceIncreasePct, isRegistered: s.isRegistered,
       lastChargeId: s.lastChargeId, lastChargedOn: s.lastChargedOn,
     })),
-    budgets: limits.map((b) => ({ name: byCategory.get(b.categoryId)?.name ?? "Categoria sem gastos", limitCents: b.limitCents, spentCents: Number(byCategory.get(b.categoryId)?.monthCents ?? 0) })),
+    budgets: limits.map((b) => ({ name: b.categoryName ?? byCategory.get(b.categoryId)?.name ?? "Sem categoria", limitCents: b.limitCents, spentCents: Number(byCategory.get(b.categoryId)?.monthCents ?? 0) })),
     due: upcoming.flatMap((bill) => {
       if (!bill.dueDay) return [];
       const day = Math.min(bill.dueDay, new Date(Date.UTC(bill.year, bill.month, 0)).getUTCDate());

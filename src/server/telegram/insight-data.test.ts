@@ -52,4 +52,67 @@ describe("consultas de insights", () => {
       }
     }
   });
+
+  it("aplica withSplitShare, exclui contas INVESTMENT e mantém o nome real de categoria orçada sem gasto", async () => {
+    const predicates: SQL[] = [];
+    const joinConditions: SQL[] = [];
+    const rows = [
+      [{ kind: "INCOME", total: "10000" }, { kind: "EXPENSE", total: "2500" }],
+      [{ id: "market", name: "Mercado", todayCents: "2500", historyCents: "15000", historyCount: "3", historyDays: "2", monthCents: "2500" }],
+      [
+        { categoryId: "market", categoryName: "Mercado", limitCents: 4000 },
+        { categoryId: "health", categoryName: "Saúde", limitCents: 30000 },
+      ],
+      [],
+    ];
+    const select = vi.fn(() => {
+      const result = rows.shift();
+      const query = {
+        from: () => query,
+        leftJoin: (_table: unknown, onCond: SQL) => {
+          joinConditions.push(onCond);
+          return query;
+        },
+        where: (predicate: SQL) => { predicates.push(predicate); return query; },
+        groupBy: async () => result,
+        then: (resolve: (r: unknown) => unknown) => Promise.resolve(result).then(resolve),
+      };
+      return query;
+    });
+    const connection = { select } as unknown as NonNullable<Parameters<typeof loadInsightData>[2]>;
+    const result = await loadInsightData("linked-owner", { day: "2026-12-31", key: "2026-12-31:20", hour: 20 }, connection);
+
+    expect(result.budgets).toEqual([
+      { name: "Mercado", limitCents: 4000, spentCents: 2500 },
+      { name: "Saúde", limitCents: 30000, spentCents: 0 },
+    ]);
+
+    const dialect = new PgDialect();
+    const calls = vi.mocked(select).mock.calls;
+    const totalsProjection = (calls[0] as unknown[])[0] as Record<string, SQL>;
+    const spendingProjection = (calls[1] as unknown[])[0] as Record<string, SQL>;
+
+    // effectiveAmountCents (splits) aplicado em totals e spending
+    expect(dialect.sqlToQuery(totalsProjection.total).sql).toContain("GREATEST(0");
+    for (const key of ["todayCents", "historyCents", "monthCents"]) {
+      expect(dialect.sqlToQuery(spendingProjection[key]).sql).toContain("GREATEST(0");
+    }
+
+    // Exclusão de contas INVESTMENT em totals e spending
+    const totalsWhere = dialect.sqlToQuery(predicates[0]!);
+    const spendingWhere = dialect.sqlToQuery(predicates[1]!);
+    expect(totalsWhere.sql).toContain('"accounts"."type" <>');
+    expect(totalsWhere.params).toContain("INVESTMENT");
+    expect(spendingWhere.sql).toContain('"accounts"."type" <>');
+    expect(spendingWhere.params).toContain("INVESTMENT");
+
+    // Todos os joins com accounts/categories escopados por userId
+    const accountOrCategoryJoins = joinConditions
+      .map((cond) => dialect.sqlToQuery(cond))
+      .filter((compiled) => compiled.sql.includes('"accounts".') || compiled.sql.includes('"categories".'));
+    expect(accountOrCategoryJoins.length).toBeGreaterThanOrEqual(4);
+    for (const compiled of accountOrCategoryJoins) {
+      expect(compiled.params).toContain("linked-owner");
+    }
+  });
 });

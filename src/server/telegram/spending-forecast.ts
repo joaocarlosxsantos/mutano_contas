@@ -199,15 +199,14 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
     }
 
     const cardInvoices = invoiceRows.filter((inv) => inv.accountId === card.id);
-    const monthInvoice = cardInvoices.find((inv) => inv.invoiceRef === monthRef);
-    const monthInvoiceDue = monthInvoice ? monthInvoice.dueDate.toISOString().slice(0, 10) : null;
+    const upcomingInvoices = cardInvoices
+      .filter((inv) => inv.dueDate.toISOString().slice(0, 10) >= today)
+      .sort((a, b) => a.dueDate.getTime() - b.dueDate.getTime());
+    const monthInvoice = upcomingInvoices.find((inv) => inv.invoiceRef === monthRef);
     // Se a fatura do mês corrente ainda vai vencer (>= hoje), prioriza-a no fluxo de caixa;
-    // caso já tenha vencido, usa a fatura do ciclo aberto (invoiceCycle) para não casar
-    // pagamentos antecipados da próxima fatura na fatura vencida do mês anterior.
-    const invoice =
-      (monthInvoice && monthInvoiceDue && monthInvoiceDue >= today ? monthInvoice : undefined)
-      ?? (openCycle ? cardInvoices.find((inv) => inv.invoiceRef === openCycle.ref) : undefined)
-      ?? monthInvoice;
+    // caso já tenha vencido, escolhe a próxima fatura futura (>= hoje, ex.: fechada a vencer
+    // ou ciclo aberto) sem nunca cair de volta em fatura já vencida.
+    const invoice = monthInvoice ?? upcomingInvoices[0];
 
     const invoiceRef = invoice?.invoiceRef ?? openCycle?.ref ?? monthRef;
     const invoiceDueDate = invoice

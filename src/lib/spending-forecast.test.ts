@@ -364,4 +364,59 @@ describe("Previsão robusta do Telegram", () => {
     });
     expect(result.daily.availableForRestOfMonthCents).toBe(88000);
   });
+
+  it("Bug #1: ignora fatura já vencida (dueDate < today) em openInvoiceExtraCommitments e preserva compras do mês corrente", () => {
+    const entries = [
+      entry("2026-12-10", 1_242_185, { kind: "INCOME", description: "Salário", accountId: "chk-1" }),
+      entry("2026-12-15", 899_497, { description: "Despesas conta corrente", accountId: "chk-1" }),
+      entry("2026-12-20", 560_372, {
+        accountId: "card-1",
+        accountType: "CREDIT_CARD",
+        invoiceRef: "2027-01",
+        externalStatus: "PENDING",
+        description: "Compras dezembro cartão",
+      }),
+    ];
+
+    const result = spendingForecast({
+      today: "2026-12-31",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 520_000,
+      availableBalanceCents: 300_000,
+      creditCardCycles: [{
+        accountId: "card-1",
+        closingDay: 30,
+        dueDay: 7,
+        invoiceTotalCents: 141_717,
+        invoiceRef: "2026-12",
+        invoiceDueDate: "2026-12-10",
+        paidCents: 141_717,
+        grossCycleCents: 698_955,
+      }],
+    });
+
+    expect(result.forecast.projectedExpenseCents).toBe(1_459_869);
+    expect(result.forecast.projectedBalanceCents).toBe(-217_684);
+    expect(result.reservedCommitmentsCents).toBe(0);
+    expect(result.daily.availableForRestOfMonthCents).toBe(300_000);
+  });
+
+  it("Bug #2 (guardrail): isConsumption mantém faturas de consumo (Vivo/Claro/Enel) quando isCardPayment é false", () => {
+    const entries = [
+      entry("2026-12-05", 12_000, { description: "PAGAMENTO DE FATURA VIVO", isCardPayment: false }),
+      entry("2026-12-06", 15_000, { description: "DEBITO AUTOMATICO FATURA CLARO", isCardPayment: false }),
+      entry("2026-12-07", 21_000, { description: "PGTO FATURA ENEL", isCardPayment: false }),
+    ];
+
+    const result = spendingForecast({
+      today: "2026-12-31",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 100_000,
+    });
+
+    expect(result.forecast.projectedExpenseCents).toBe(48_000);
+    expect(result.forecast.projectedBalanceCents).toBe(52_000);
+  });
 });

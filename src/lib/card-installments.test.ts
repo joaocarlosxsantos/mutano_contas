@@ -347,4 +347,138 @@ describe("buildFutureCardCommitments", () => {
     // totalRemainingInstallmentsCents soma todos os 18 planos: (1+..+18)*1000 = 171000
     expect(clampedHigh.totalRemainingInstallmentsCents).toBe(171000);
   });
+
+  it("Bug #3: contabiliza todas as 12 parcelas futuras Pluggy já persistidas (01/12..12/12 sem installmentGroupId) sem perder parcelas intermediárias nem 12/12", () => {
+    const txs: CardInstallmentTxInput[] = Array.from({ length: 12 }, (_, idx) => {
+      const k = idx + 1;
+      const ref = `2027-${String(k).padStart(2, "0")}`;
+      return makeTx({
+        id: `pluggy-plan-${k}`,
+        origin: "PLUGGY",
+        installmentGroupId: null,
+        description: `Plano Anual ${String(k).padStart(2, "0")}/12`,
+        amountCents: 4000,
+        invoiceRef: ref,
+        date: new Date(`2026-12-02T12:00:00Z`),
+        installmentNumber: k,
+        installmentTotal: 12,
+      });
+    });
+
+    const result = buildFutureCardCommitments({
+      transactions: txs,
+      recurringRules: [],
+      monthlyIncomeCents: 0,
+      startRef: { year: 2026, month: 12 },
+    });
+
+    expect(result.activePlanCount).toBe(1);
+    expect(result.totalRemainingInstallmentsCents).toBe(48000);
+    expect(result.lastInstallmentRef).toBe("2027-12");
+    expect(result.activePlans[0]).toMatchObject({
+      totalInstallments: 12,
+      remainingInstallments: 12,
+      installmentAmountCents: 4000,
+      remainingTotalCents: 48000,
+      lastInvoiceRef: "2027-12",
+      projected: false,
+    });
+    expect(result.months.map((m) => [m.ref, m.installmentsCents, m.installmentCount])).toEqual(
+      Array.from({ length: 12 }, (_, idx) => [`2027-${String(idx + 1).padStart(2, "0")}`, 4000, 1]),
+    );
+  });
+
+  it("Bug #3: combina parcelas futuras Pluggy parcialmente persistidas (2/6..3/6) com projeção da cauda (4/6..6/6)", () => {
+    const txs: CardInstallmentTxInput[] = [
+      makeTx({
+        id: "p-1",
+        origin: "PLUGGY",
+        installmentGroupId: null,
+        description: "Notebook 1/6",
+        amountCents: 30000,
+        invoiceRef: "2026-12",
+        date: new Date("2026-11-15T12:00:00Z"),
+        installmentNumber: 1,
+        installmentTotal: 6,
+      }),
+      makeTx({
+        id: "p-2",
+        origin: "PLUGGY",
+        installmentGroupId: null,
+        description: "Notebook 2/6",
+        amountCents: 30000,
+        invoiceRef: "2027-01",
+        date: new Date("2026-12-15T12:00:00Z"),
+        installmentNumber: 2,
+        installmentTotal: 6,
+      }),
+      makeTx({
+        id: "p-3",
+        origin: "PLUGGY",
+        installmentGroupId: null,
+        description: "Notebook 3/6",
+        amountCents: 30000,
+        invoiceRef: "2027-02",
+        date: new Date("2027-01-15T12:00:00Z"),
+        installmentNumber: 3,
+        installmentTotal: 6,
+      }),
+    ];
+
+    const result = buildFutureCardCommitments({
+      transactions: txs,
+      recurringRules: [],
+      monthlyIncomeCents: 0,
+      startRef: { year: 2026, month: 12 },
+      horizonMonths: 6,
+    });
+
+    expect(result.activePlanCount).toBe(1);
+    expect(result.activePlans[0]).toMatchObject({
+      currentInstallment: 1,
+      totalInstallments: 6,
+      remainingInstallments: 5,
+      remainingTotalCents: 150000,
+      lastInvoiceRef: "2027-05",
+      projected: true,
+    });
+    expect(result.months.map((m) => [m.ref, m.installmentsCents])).toEqual([
+      ["2027-01", 30000],
+      ["2027-02", 30000],
+      ["2027-03", 30000],
+      ["2027-04", 30000],
+      ["2027-05", 30000],
+      ["2027-06", 0],
+    ]);
+  });
+
+  it("Bug #3 (legado pré-resync): distribui parcelas futuras Pluggy empilhadas no mesmo invoiceRef sem subcontar nem acumular no mesmo mês", () => {
+    const txs: CardInstallmentTxInput[] = Array.from({ length: 12 }, (_, idx) => {
+      const k = idx + 1;
+      return makeTx({
+        id: `stacked-${k}`,
+        origin: "PLUGGY",
+        installmentGroupId: null,
+        description: `Plano Empilhado ${String(k).padStart(2, "0")}/12`,
+        amountCents: 4000,
+        invoiceRef: "2027-01",
+        date: new Date("2026-12-02T12:00:00Z"),
+        installmentNumber: k,
+        installmentTotal: 12,
+      });
+    });
+
+    const result = buildFutureCardCommitments({
+      transactions: txs,
+      recurringRules: [],
+      monthlyIncomeCents: 0,
+      startRef: { year: 2026, month: 12 },
+    });
+
+    expect(result.activePlanCount).toBe(1);
+    expect(result.totalRemainingInstallmentsCents).toBe(48000);
+    expect(result.months.map((m) => [m.ref, m.installmentsCents])).toEqual(
+      Array.from({ length: 12 }, (_, idx) => [`2027-${String(idx + 1).padStart(2, "0")}`, 4000]),
+    );
+  });
 });

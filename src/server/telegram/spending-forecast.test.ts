@@ -143,4 +143,60 @@ describe("Fontes da previsão Telegram", () => {
     expect(result.reservedCommitmentsCents).toBe(0);
     expect(result.daily.availableForRestOfMonthCents).toBe(300_000);
   });
+
+  it("Bug #1: em 31/12 sem fatura futura publicada, não cai de volta na fatura vencida 2026-12 (10/12)", async () => {
+    const dec31 = new Date("2026-12-31T12:00:00Z");
+    const { db } = connection([
+      [
+        tx({ date: new Date("2026-11-15T12:00:00Z"), accountId: "card-1", accountType: "CREDIT_CARD", description: "Compras novembro", amountCents: 698_955, invoiceRef: "2026-12", recurringRuleId: null }),
+        tx({ date: new Date("2026-12-10T12:00:00Z"), accountId: "chk-1", accountType: "CHECKING", kind: "INCOME", description: "Salário", amountCents: 1_242_185, recurringRuleId: null }),
+        tx({ date: new Date("2026-12-15T12:00:00Z"), accountId: "chk-1", accountType: "CHECKING", description: "Despesas conta", amountCents: 899_497, recurringRuleId: null }),
+        tx({ date: new Date("2026-12-20T12:00:00Z"), accountId: "card-1", accountType: "CREDIT_CARD", description: "Compras dezembro", amountCents: 560_372, invoiceRef: "2027-01", externalStatus: "PENDING", recurringRuleId: null }),
+      ],
+      [],
+      [],
+      [{ monthlyIncomeCents: 520_000 }],
+      [],
+      [
+        { id: "chk-1", name: "Itaú", institution: "Itaú", type: "CHECKING", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: 300_000, closingDay: null, dueDay: null },
+        { id: "card-1", name: "Cartão Itaú", institution: "Itaú", type: "CREDIT_CARD", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: null, closingDay: 30, dueDay: 7 },
+      ],
+      [
+        { accountId: "card-1", invoiceRef: "2026-12", dueDate: new Date("2026-12-10T12:00:00Z"), totalAmountCents: 141_717 },
+      ],
+    ]);
+
+    const result = await loadSpendingForecast("owner-test", db, dec31);
+    expect(result.forecast.projectedExpenseCents).toBe(1_459_869);
+    expect(result.forecast.projectedBalanceCents).toBe(-217_684);
+    expect(result.reservedCommitmentsCents).toBe(0);
+    expect(result.daily.availableForRestOfMonthCents).toBe(300_000);
+  });
+
+  it("Bug #1: em 31/12 com fatura fechada 2027-01 (venc. 07/01) publicada e salário dia 10, prioriza 2027-01 em vez de openCycle 2027-02 ou 2026-12 vencida", async () => {
+    const dec31 = new Date("2026-12-31T12:00:00Z");
+    const { db } = connection([
+      [
+        tx({ date: new Date("2026-12-10T12:00:00Z"), accountId: "chk-1", accountType: "CHECKING", kind: "INCOME", description: "Salário", amountCents: 1_000_000, recurringRuleId: "salary" }),
+        tx({ date: new Date("2026-12-20T12:00:00Z"), accountId: "card-1", accountType: "CREDIT_CARD", description: "Compras dezembro", amountCents: 560_372, invoiceRef: "2027-01", externalStatus: "POSTED", recurringRuleId: null }),
+      ],
+      [rule("salary", { kind: "INCOME", dayOfMonth: 10, amountCents: 1_000_000, description: "Salário" })],
+      [],
+      [{ monthlyIncomeCents: 1_000_000 }],
+      [],
+      [
+        { id: "chk-1", name: "Itaú", institution: "Itaú", type: "CHECKING", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: 700_000, closingDay: null, dueDay: null },
+        { id: "card-1", name: "Cartão Itaú", institution: "Itaú", type: "CREDIT_CARD", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: null, closingDay: 30, dueDay: 7 },
+      ],
+      [
+        { accountId: "card-1", invoiceRef: "2026-12", dueDate: new Date("2026-12-10T12:00:00Z"), totalAmountCents: 141_717 },
+        { accountId: "card-1", invoiceRef: "2027-01", dueDate: new Date("2027-01-07T12:00:00Z"), totalAmountCents: 560_372 },
+      ],
+    ]);
+
+    const result = await loadSpendingForecast("owner-test", db, dec31);
+    expect(result.reservedCommitmentsCents).toBe(560_372);
+    expect(result.daily.availableForRestOfMonthCents).toBe(700_000 - 560_372);
+    expect(result.forecast.projectedExpenseCents).toBe(560_372);
+  });
 });

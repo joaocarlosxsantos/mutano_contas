@@ -371,10 +371,18 @@ export function isDateInInvoicePaymentWindow(
   target: Pick<CardInvoiceTarget, "invoiceRef" | "dueDate" | "periodStart" | "closesOn" | "previousDueDate">,
   txInvoiceRef?: string | null,
 ): boolean {
-  // Se a transação de cartão carrega invoiceRef explícito, ele é autoritativo:
-  // casa com sua própria fatura e nunca vaza para a fatura seguinte.
+  // Se a transação de cartão carrega invoiceRef explícito, rejeita se for de outra fatura;
+  // quando coincide, ainda valida contra a janela da fatura anterior (<= prevDue) para evitar
+  // que o pagamento da fatura N postado no billId da fatura N+1 infle o paidCents de N+1.
   if (txInvoiceRef) {
-    return txInvoiceRef === target.invoiceRef;
+    if (txInvoiceRef !== target.invoiceRef) return false;
+    if (target.dueDate) {
+      const maxDate = addCivilDays(target.dueDate, INVOICE_PAYMENT_LOOKAHEAD_DAYS);
+      if (maxDate && date > maxDate) return false;
+      const prevDue = target.previousDueDate ?? shiftMonthsClamped(target.dueDate, -1);
+      if (prevDue && date <= prevDue) return false;
+    }
+    return true;
   }
 
   if (target.dueDate) {
