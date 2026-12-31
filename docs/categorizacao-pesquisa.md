@@ -54,8 +54,8 @@ O sistema inicia com 17 categorias padrão:
 | **Outros** | `EXPENSE` | `VARIABLE` | *(sem palavras-chave — categoria fallback)* |
 
 ### 1.3 Como a Categorização Funciona Hoje no App
-1. **Importação Manual (CSV/OFX):** A função `suggestCategoryId()` em [`src/lib/categorize.ts`](file:///C:/Projetos/financeiro_2/src/lib/categorize.ts) compara a descrição normalizada (sem acentos e minúscula) contra o array `keywords` de cada categoria, escolhendo a palavra-chave mais longa que der `includes()`.
-2. **Importação via Open Finance (Pluggy):** Na sincronização de [`src/server/actions/open-finance.ts`](file:///C:/Projetos/financeiro_2/src/server/actions/open-finance.ts), o campo `categoryId` **não é preenchido** (entra como `null`). Todas as transações importadas via API entram desprovidas de categoria.
+1. **Importação Manual (CSV/OFX):** A função `suggestCategoryId()` em [`src/lib/categorize.ts`](../src/lib/categorize.ts) compara a descrição normalizada (sem acentos e minúscula) contra o array `keywords` de cada categoria, escolhendo a palavra-chave mais longa que der `includes()`.
+2. **Importação via Open Finance (Pluggy):** Na sincronização de [`src/server/actions/open-finance.ts`](../src/server/actions/open-finance.ts), o campo `categoryId` **não é preenchido** (entra como `null`). Todas as transações importadas via API entram desprovidas de categoria.
 3. **Edição Manual:** O usuário precisa abrir a tabela de lançamentos e alterar o dropdown manualmente linha a linha. Não há persistência de memória do que foi alterado.
 
 ---

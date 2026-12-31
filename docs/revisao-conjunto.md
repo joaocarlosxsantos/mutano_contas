@@ -131,12 +131,12 @@ Nenhum código de aplicação foi modificado nesta revisão. Os achados foram ca
 Auditoria realizada diretamente nos arquivos corrigidos após a implementação da tarefa T30a:
 
 ### 1. `reauth.ts` sem fallback de segredo
-- **Arquivo:linha:** [`src/lib/reauth.ts:11-20`](file:///C:/Projetos/financeiro_2/src/lib/reauth.ts#L11-L20) (`getSecretKey`) e [`src/lib/reauth.test.ts:51-65`](file:///C:/Projetos/financeiro_2/src/lib/reauth.test.ts#L51-L65)
+- **Arquivo:linha:** [`src/lib/reauth.ts:11-20`](../src/lib/reauth.ts#L11-L20) (`getSecretKey`) e [`src/lib/reauth.test.ts:51-65`](../src/lib/reauth.test.ts#L51-L65)
 - **Verificação:** A chave padrão hardcoded `"financeiro-default-reauth-key-2026"` foi completamente eliminada para ambientes reais. Em caso de ausência de `AUTH_SECRET` e `NEXTAUTH_SECRET`, a função lança `Error("AUTH_SECRET não definida para reautenticação.")`, forçando o sistema a falhar fechado. Em ambiente de teste (`NODE_ENV === "test"`), utiliza stub explícito para viabilizar testes sem segredos reais em arquivos versionados. A função `verifyExportToken` captura o erro e retorna `false`.
 - **Status:** **APROVADO (Sem regressão).**
 
 ### 2. `getClientIp` em `auth.ts` protegido contra spoofing
-- **Arquivo:linha:** [`src/server/actions/auth.ts:34-56`](file:///C:/Projetos/financeiro_2/src/server/actions/auth.ts#L34-L56) (`getClientIp`)
+- **Arquivo:linha:** [`src/server/actions/auth.ts:34-56`](../src/server/actions/auth.ts#L34-L56) (`getClientIp`)
 - **Verificação:** O método foi reestruturado com hierarquia de confiança:
   1. Lê prioritariamente `x-vercel-forwarded-for` (injetado e sobrescrito pela borda da Vercel);
   2. Em seguida, avalia `x-real-ip`;
@@ -144,12 +144,12 @@ Auditoria realizada diretamente nos arquivos corrigidos após a implementação 
 - **Status:** **APROVADO (Sem regressão).**
 
 ### 3. Remoção de senha em query string GET no backup
-- **Arquivo:linha:** [`src/app/api/exportar/backup/route.ts:168`](file:///C:/Projetos/financeiro_2/src/app/api/exportar/backup/route.ts#L168) e [`src/app/api/exportar/backup/backup-route.test.ts:53-59`](file:///C:/Projetos/financeiro_2/src/app/api/exportar/backup/backup-route.test.ts#L53-L59)
+- **Arquivo:linha:** [`src/app/api/exportar/backup/route.ts:168`](../src/app/api/exportar/backup/route.ts#L168) e [`src/app/api/exportar/backup/backup-route.test.ts:53-59`](../src/app/api/exportar/backup/backup-route.test.ts#L53-L59)
 - **Verificação:** A leitura de `sp.get("password")` foi removida do método `GET`. Requisições `GET` aceitam exclusivamente o token assinado (`?token=...`), cabeçalho seguro `x-export-token` ou cookie `export-token`. A senha só é aceita no cabeçalho `x-reauth-password` ou no corpo de requisições `POST` (`application/json` ou `multipart/form-data`). O teste unitário confirma que `GET /api/exportar/backup?password=...` resulta em HTTP 401.
 - **Status:** **APROVADO (Sem regressão).**
 
 ### 4. Componente `BackupButton` com solicitação de senha e download funcional
-- **Arquivo:linha:** [`src/app/(app)/configuracoes/backup-button.tsx:1-147`](file:///C:/Projetos/financeiro_2/src/app/(app)/configuracoes/backup-button.tsx#L1-L147) e [`src/app/(app)/configuracoes/page.tsx:99`](file:///C:/Projetos/financeiro_2/src/app/(app)/configuracoes/page.tsx#L99)
+- **Arquivo:linha:** [`src/app/(app)/configuracoes/backup-button.tsx:1-147`](../src/app/(app)/configuracoes/backup-button.tsx#L1-L147) e [`src/app/(app)/configuracoes/page.tsx:99`](../src/app/(app)/configuracoes/page.tsx#L99)
 - **Verificação:** O link estático vulnerável foi substituído pelo componente cliente `BackupButton`. O componente abre diálogo modal acessível (`role="dialog"`, `aria-modal="true"`), solicita a senha atual do usuário, aciona a Server Action `requestExportToken(password)` (que valida a senha com bcrypt e aplica rate limit de 5 tentativas) e, com o token efêmero de 5 minutos retornado, dispara programaticamente o download nativo do arquivo JSON com a URL segura `/api/exportar/backup?token=${token}`. A senha é apagada do estado local imediatamente após o envio.
 - **Status:** **APROVADO (Sem regressão).**
 
