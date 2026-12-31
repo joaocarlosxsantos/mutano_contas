@@ -14,6 +14,7 @@ type MockPluggyAccount = { id: string; itemId: string; type: "BANK" | "CREDIT"; 
 type MockBill = { id: string; dueDate: string; totalAmount: number; totalAmountCurrencyCode: string; minimumPaymentAmount: number };
 type MockPluggyTransaction = { id: string; accountId: string; description: string; date: string; amount: number; currencyCode: string; type: "DEBIT" | "CREDIT"; status: "POSTED" | "PENDING"; operationType?: string; billId?: string; billForecastDate?: string; creditCardMetadata?: { payeeMCC?: number | null; installmentNumber?: number; totalInstallments?: number; purchaseDate?: string; billPostDate?: string; billId?: string } };
 type MockQuery = {
+  innerJoin: (...args: unknown[]) => MockQuery;
   where: (...args: unknown[]) => MockQuery;
   for: (...args: unknown[]) => MockQuery;
   limit: () => Promise<unknown[]>;
@@ -199,6 +200,7 @@ function setupHandlers() {
     };
     const builder = {} as MockQuery;
     Object.assign(builder, {
+      innerJoin: vi.fn(() => builder),
       where: vi.fn(() => builder),
       for: vi.fn(() => builder),
       limit: vi.fn(async () => {

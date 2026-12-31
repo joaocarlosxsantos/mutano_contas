@@ -169,6 +169,7 @@ export function spendingForecast(input: {
   const isInCurrentCycle = (row: SpendingEntry): boolean => {
     if (row.accountType !== "CREDIT_CARD") return true;
     const cycle = row.accountId ? cycleMap.get(row.accountId) : undefined;
+    if (cycle?.invoiceDueDate && cycle.invoiceDueDate < today) return true;
     const currentRef = cycle?.invoiceRef ?? cycle?.invoiceDueDate?.slice(0, 7) ?? month;
     const entryRef = resolveEntryInvoiceRef(row, cycleMap);
     if (entryRef && entryRef > currentRef) return false;
@@ -218,7 +219,7 @@ export function spendingForecast(input: {
   for (const cycle of input.creditCardCycles ?? []) {
     const dueDate = cycle.invoiceDueDate ?? (cycle.dueDay ? clampDueDate(year, monthIdx, cycle.dueDay) : today);
     const dueStamp = stamp(dueDate);
-    if (dueStamp >= windowEnd) continue;
+    if (dueStamp < time || dueStamp >= windowEnd) continue;
 
     if (cycle.invoiceTotalCents !== null && cycle.invoiceTotalCents !== undefined) {
       const remainingInvoice = effectiveRemainingInvoiceCents(

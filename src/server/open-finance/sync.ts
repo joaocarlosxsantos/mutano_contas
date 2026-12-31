@@ -1,4 +1,4 @@
-import { and, eq, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
+import { and, eq, gte, inArray, isNull, like, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, categories, categoryRules, openFinanceConnections, openFinanceCredentials, openFinanceDeleted, openFinanceInvoices, transactions } from "@/db/schema";
 import { getProfileRestriction } from "@/server/usage-profile";
@@ -7,7 +7,9 @@ import { decryptSecret } from "./crypto";
 import { authenticatePluggy, getPluggyAccounts, getPluggyBills, getPluggyInvestmentSnapshot, investmentRemoteId, getPluggyItemStatus, getPluggyTransactions, PluggyHttpError, pluggyErrorForUser } from "./client";
 import { todayRef } from "@/lib/dates";
 import { createId } from "@/lib/id";
-import { resolveTransactionInvoiceRef } from "@/lib/invoices";
+import { MAX_INSTALLMENT_TOTAL } from "@/lib/card-installments";
+import { addMonthsKeepingDay } from "@/lib/installments";
+import { invoiceRefForInstallment, resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { anchorPluggyCivilDate, isBeforeCutoff } from "./cutoff";
 import { categorizeBatch, getCategorizerProvider, type CategorizationCategory } from "@/server/categorization";
 import { isExternalIdentityTombstoned } from "./deletion-policy";
@@ -192,7 +194,8 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
     stage = "persist";
     await db.transaction(async (tx) => {
       signal?.throwIfAborted();
-      const storedInvoices = await tx.select({ dueDate: openFinanceInvoices.dueDate, totalAmountCents: openFinanceInvoices.totalAmountCents }).from(openFinanceInvoices).where(eq(openFinanceInvoices.userId, userId));
+      const storedInvoices = await tx.select({ externalId: openFinanceInvoices.externalId, dueDate: openFinanceInvoices.dueDate, totalAmountCents: openFinanceInvoices.totalAmountCents }).from(openFinanceInvoices).where(eq(openFinanceInvoices.userId, userId));
+      const storedInvoiceExternalIds = new Set(storedInvoices.map((inv) => inv.externalId).filter((extId): extId is string => Boolean(extId)));
       const cardInvoices: Array<{ dueDate: string; totalAmountCents: number }> = [
         ...storedInvoices
           .filter((invoice): invoice is typeof invoice & { totalAmountCents: number } => invoice.totalAmountCents !== null)
@@ -205,10 +208,11 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           : []),
       ];
       const preparedCreditKeys = new Set<string>();
-      const cardPaymentCredits: CardPaymentCreditSignal[] = prepared.flatMap((entry) => {
-        if (entry.remote.type !== "CREDIT") return [];
+      const preparedCreditIndexByKey = new Map<string, number>();
+      const cardPaymentCredits: CardPaymentCreditSignal[] = [];
+      for (const entry of prepared) {
+        if (entry.remote.type !== "CREDIT") continue;
         const entryBillMonth = new Map(entry.bills.map((bill) => [bill.id, new Date(bill.dueDate).toISOString().slice(0, 7)]));
-        const signals: CardPaymentCreditSignal[] = [];
         for (const row of entry.transactions.transactions) {
           if (row.accountId !== entry.remote.id || row.currencyCode !== "BRL") continue;
           if (isBeforeCutoff(row.date, cutoff)) continue;
@@ -219,11 +223,12 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           const date = anchorPluggyCivilDate(row.date);
           const billId = row.billId ?? row.creditCardMetadata?.billId;
           const invoiceRef = (billId ? entryBillMonth.get(billId) : row.billForecastDate?.slice(0, 7)) ?? null;
-          preparedCreditKeys.add(`${entry.local.id}:${row.id}`);
-          signals.push({ accountId: entry.local.id, date: date.toISOString().slice(0, 10), amountCents: Math.abs(value), invoiceRef });
+          const creditKey = `${entry.local.id}:${row.id}`;
+          preparedCreditKeys.add(creditKey);
+          preparedCreditIndexByKey.set(creditKey, cardPaymentCredits.length);
+          cardPaymentCredits.push({ accountId: entry.local.id, date: date.toISOString().slice(0, 10), amountCents: Math.abs(value), invoiceRef });
         }
-        return signals;
-      });
+      }
       // Complementa com créditos de pagamento no cartão já gravados no banco (outra conexão Pluggy
       // ou sincronização assíncrona), escopado por userId e janela compatível com os débitos do batch.
       const bankDebitCandidateMs: number[] = [];
@@ -259,6 +264,9 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
         }
       }
       const matchedCardCreditIndexes = new Set<number>();
+      const newCardCreditIndexes = new Set<number>();
+      const newlyMatchedBankKeys = new Set<string>();
+      const newlyInsertedCardInvoices: Array<{ dueDate: string; totalAmountCents: number }> = [];
       for (const batch of prepared) {
         signal?.throwIfAborted();
         const [current] = await tx.select({ id: accounts.id }).from(accounts).where(and(eq(accounts.id, batch.local.id), eq(accounts.userId, userId), eq(accounts.externalConnectionId, connection.id), eq(accounts.financeMode, "integracao"), eq(accounts.archived, false))).for("update").limit(1);
@@ -325,19 +333,49 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
           const installmentNumber = metadata?.installmentNumber ?? null;
           const total = metadata?.totalInstallments ?? null;
           const installmentTotal = installmentNumber !== null && total !== null && total >= installmentNumber ? total : null;
-          const cardDate = installmentNumber === 1 ? metadata?.purchaseDate
-            : installmentNumber !== null ? metadata?.billPostDate : null;
-          const date = anchorPluggyCivilDate(cardDate?.slice(0, 10) ?? row.date);
           const billId = row.billId ?? metadata?.billId;
-          // Crédito de pagamento de fatura no cartão não deve herdar invoiceRef calculado
-          // pela regra de compras (pagamento após fechamento pertence à fatura que está
-          // vencendo, não à próxima); só usa billId/billForecastDate explícitos da Pluggy.
-          const invoiceRef = isCardBillCredit
-            ? ((billId ? billMonth.get(billId) : row.billForecastDate?.slice(0, 7)) ?? null)
-            : isCard
-              ? (billId ? billMonth.get(billId) : row.billForecastDate?.slice(0, 7))
-                ?? resolveTransactionInvoiceRef({ accountType: batch.local.type, closingDay: batch.local.closingDay, dueDay: batch.local.dueDay, date })
-              : null;
+          const explicitBillPostDate = metadata?.billPostDate ?? row.billPostDate ?? null;
+          const purchaseDateRaw = metadata?.purchaseDate ?? null;
+          // Parcelas futuras (k > 1) enviadas pela Pluggy sem billId/billPostDate/billForecastDate
+          // frequentemente repetem a data da compra (empilhando 01/N..N/N no mesmo mês/fatura).
+          // Ancoramos em metadata.purchaseDate e avançamos (k - 1) meses — idempotente mesmo se o
+          // banco já deslocar row.date, pois sempre parte de purchaseDate da 1ª parcela.
+          const canAdvanceInstallmentFromPurchase =
+            isCard
+            && !isCardBillCredit
+            && installmentNumber !== null
+            && installmentNumber > 1
+            && installmentNumber <= MAX_INSTALLMENT_TOTAL
+            && !billId
+            && !row.billForecastDate
+            && !explicitBillPostDate
+            && Boolean(purchaseDateRaw);
+          let date: Date;
+          let invoiceRef: string | null;
+          if (canAdvanceInstallmentFromPurchase) {
+            const firstDate = anchorPluggyCivilDate(purchaseDateRaw!.slice(0, 10));
+            date = addMonthsKeepingDay(firstDate, installmentNumber - 1);
+            const ref1 = resolveTransactionInvoiceRef({
+              accountType: batch.local.type,
+              closingDay: batch.local.closingDay,
+              dueDay: batch.local.dueDay,
+              date: firstDate,
+            });
+            invoiceRef = ref1 ? invoiceRefForInstallment(ref1, installmentNumber) : null;
+          } else {
+            const cardDate = installmentNumber === 1 ? metadata?.purchaseDate
+              : installmentNumber !== null ? metadata?.billPostDate : null;
+            date = anchorPluggyCivilDate(cardDate?.slice(0, 10) ?? row.date);
+            // Crédito de pagamento de fatura no cartão não deve herdar invoiceRef calculado
+            // pela regra de compras (pagamento após fechamento pertence à fatura que está
+            // vencendo, não à próxima); só usa billId/billForecastDate explícitos da Pluggy.
+            invoiceRef = isCardBillCredit
+              ? ((billId ? billMonth.get(billId) : row.billForecastDate?.slice(0, 7)) ?? null)
+              : isCard
+                ? (billId ? billMonth.get(billId) : row.billForecastDate?.slice(0, 7))
+                  ?? resolveTransactionInvoiceRef({ accountType: batch.local.type, closingDay: batch.local.closingDay, dueDay: batch.local.dueDay, date })
+                : null;
+          }
           const amountCents = Math.abs(value);
           const matchedIngest = !wasExisting && !isCardBillCredit
             ? findMatchingIngestTransaction(
@@ -415,10 +453,21 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
             } else {
               // isCardPayment só na inserção: o onConflictDoUpdate abaixo não o altera, preservando decisões manuais.
               const debitCandidate = { date: candidate.date.toISOString().slice(0, 10), amountCents: candidate.amountCents, description: candidate.row.description, operationType: candidate.row.operationType };
-              const isCardPaymentFlag = candidate.isCardBillCredit
-                || (!candidate.wasExisting && (batch.local.type === "CHECKING" || batch.local.type === "SAVINGS") && candidate.kind === "EXPENSE" && !category.isTransfer
-                  && (matchCardPaymentDebit(debitCandidate, cardInvoices) === "exact"
-                    || matchBankDebitToCardPaymentCredit(debitCandidate, cardPaymentCredits, matchedCardCreditIndexes) !== null));
+              if (candidate.isCardBillCredit && !candidate.wasExisting) {
+                const creditIdx = preparedCreditIndexByKey.get(`${batch.local.id}:${candidate.row.id}`);
+                if (creditIdx !== undefined) newCardCreditIndexes.add(creditIdx);
+              }
+              const matchedNewBankDebit = !candidate.isCardBillCredit
+                && !candidate.wasExisting
+                && (batch.local.type === "CHECKING" || batch.local.type === "SAVINGS")
+                && candidate.kind === "EXPENSE"
+                && !category.isTransfer
+                && (matchCardPaymentDebit(debitCandidate, cardInvoices) === "exact"
+                  || matchBankDebitToCardPaymentCredit(debitCandidate, cardPaymentCredits, matchedCardCreditIndexes) !== null);
+              if (matchedNewBankDebit) {
+                newlyMatchedBankKeys.add(`${batch.local.id}:${candidate.row.id}`);
+              }
+              const isCardPaymentFlag = candidate.isCardBillCredit || matchedNewBankDebit;
               upsertRows.push({
                 id: createId(),
                 userId,
@@ -492,6 +541,9 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
             const minimum = amountToCents(bill.minimumPaymentAmount);
             const dueDate = new Date(bill.dueDate);
             const invoiceRef = dueDate.toISOString().slice(0, 7);
+            if (cents !== null && cents > 0 && !storedInvoiceExternalIds.has(bill.id)) {
+              newlyInsertedCardInvoices.push({ dueDate: dueDate.toISOString().slice(0, 10), totalAmountCents: cents });
+            }
             invoiceDeduped.set(bill.id, {
               id: createId(),
               userId,
@@ -523,6 +575,88 @@ export async function syncOpenFinanceForUser(userId: string, input: unknown, mod
         }
         signal?.throwIfAborted();
         batch.summary.status = "OK";
+      }
+      // Reconciliação assíncrona controlada: quando um crédito de pagamento ou fatura nova chega
+      // após o débito bancário já ter sido importado, marca isCardPayment = true somente em débitos
+      // PLUGGY ainda não categorizados (categoryId IS NULL) e com pareamento comprovado 1-para-1.
+      const unmatchedNewCredits = [...newCardCreditIndexes]
+        .filter((idx) => !matchedCardCreditIndexes.has(idx))
+        .map((idx) => cardPaymentCredits[idx]!);
+      if (unmatchedNewCredits.length > 0 || newlyInsertedCardInvoices.length > 0) {
+        const signalMs = [
+          ...unmatchedNewCredits.map((credit) => Date.parse(`${credit.date}T12:00:00Z`)),
+          ...newlyInsertedCardInvoices.map((inv) => Date.parse(`${inv.dueDate}T12:00:00Z`)),
+        ].filter((ms) => Number.isFinite(ms));
+        if (signalMs.length > 0) {
+          const windowMarginMs = 6 * 86_400_000;
+          const bankDebits = await tx
+            .select({
+              id: transactions.id,
+              accountId: transactions.accountId,
+              date: transactions.date,
+              amountCents: transactions.amountCents,
+              description: transactions.description,
+              isCardPayment: transactions.isCardPayment,
+              categoryId: transactions.categoryId,
+              externalId: transactions.externalId,
+            })
+            .from(transactions)
+            .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
+            .where(
+              and(
+                eq(transactions.userId, userId),
+                inArray(accounts.type, ["CHECKING", "SAVINGS"]),
+                eq(transactions.origin, "PLUGGY"),
+                eq(transactions.kind, "EXPENSE"),
+                eq(transactions.isTransfer, false),
+                or(
+                  isNull(transactions.externalStatus),
+                  eq(transactions.externalStatus, "POSTED"),
+                  eq(transactions.externalStatus, "PENDING"),
+                ),
+                gte(transactions.date, new Date(Math.min(...signalMs) - windowMarginMs)),
+                lte(transactions.date, new Date(Math.max(...signalMs) + windowMarginMs)),
+              ),
+            );
+          const validBankDebits = bankDebits.flatMap((row) => {
+            if (!row.id || !row.date || typeof row.amountCents !== "number" || typeof row.description !== "string" || typeof row.isCardPayment !== "boolean") {
+              return [];
+            }
+            const dateObj = row.date instanceof Date ? row.date : new Date(row.date);
+            if (Number.isNaN(dateObj.getTime())) return [];
+            return [{ ...row, dateYmd: dateObj.toISOString().slice(0, 10) }];
+          });
+          const usedNewCreditIndexes = new Set<number>();
+          for (const row of validBankDebits) {
+            if (!row.isCardPayment) continue;
+            if (row.externalId && newlyMatchedBankKeys.has(`${row.accountId}:${row.externalId}`)) continue;
+            matchBankDebitToCardPaymentCredit(
+              { date: row.dateYmd, amountCents: row.amountCents, description: row.description },
+              unmatchedNewCredits,
+              usedNewCreditIndexes,
+            );
+          }
+          for (const row of validBankDebits) {
+            if (row.isCardPayment || row.categoryId !== null) continue;
+            const debitCandidate = { date: row.dateYmd, amountCents: row.amountCents, description: row.description };
+            const matched =
+              matchBankDebitToCardPaymentCredit(debitCandidate, unmatchedNewCredits, usedNewCreditIndexes) !== null
+              || matchCardPaymentDebit(debitCandidate, newlyInsertedCardInvoices) === "exact";
+            if (!matched) continue;
+            await tx
+              .update(transactions)
+              .set({ isCardPayment: true, updatedAt: new Date() })
+              .where(
+                and(
+                  eq(transactions.id, row.id),
+                  eq(transactions.userId, userId),
+                  eq(transactions.origin, "PLUGGY"),
+                  eq(transactions.isCardPayment, false),
+                  isNull(transactions.categoryId),
+                ),
+              );
+          }
+        }
       }
       signal?.throwIfAborted();
     });

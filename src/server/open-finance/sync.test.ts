@@ -774,4 +774,316 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
     expect(whereCompiled.params).toContain("CREDIT_CARD");
     expect(whereCompiled.params).toContain("INCOME");
   });
+
+  it("Bug #2: reconcilia débito bancário pendente (isCardPayment=false, categoryId=null) quando crédito novo chega no sync, preservando categorizados, Vivo/Claro/Enel e 1-para-1", async () => {
+    const reconcileJoinPredicates: SQL[] = [];
+    const reconcileWherePredicates: SQL[] = [];
+    const updateCalls: Array<{ table: unknown; values: Record<string, unknown>; where?: SQL }> = [];
+
+    mocks.select.mockImplementation(() => {
+      let table: unknown, predicate: SQL;
+      let joinedAccounts = false;
+      const rows = () => {
+        if (table === openFinanceConnections) {
+          const params = new PgDialect().sqlToQuery(predicate).params;
+          return params.includes("owner") ? [{ ...connection }] : [];
+        }
+        if (table === accounts) {
+          return [
+            { id: "acc-card-itau", name: "Cartão Itaú", type: "CREDIT_CARD", externalAccountId: "remote-card-itau", closingDay: 30, dueDay: 7 },
+          ];
+        }
+        if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+        if (table === transactions && joinedAccounts) {
+          reconcileWherePredicates.push(predicate);
+          return [
+            {
+              id: "tx-bank-pending",
+              accountId: "acc-bank-itau",
+              date: new Date("2026-11-28T12:00:00Z"),
+              amountCents: 400_000,
+              description: "Pagamento de fatura Fatura Paga Latam Pass I",
+              isCardPayment: false,
+              categoryId: null,
+              externalId: "bank-debit-pending",
+            },
+            {
+              id: "tx-bank-categorized",
+              accountId: "acc-bank-itau",
+              date: new Date("2026-11-28T12:00:00Z"),
+              amountCents: 400_000,
+              description: "Pagamento de fatura Cartão B",
+              isCardPayment: false,
+              categoryId: "cat-manual",
+              externalId: "bank-debit-categorized",
+            },
+            {
+              id: "tx-bank-vivo",
+              accountId: "acc-bank-itau",
+              date: new Date("2026-11-28T12:00:00Z"),
+              amountCents: 15_000,
+              description: "PAGAMENTO DE FATURA VIVO",
+              isCardPayment: false,
+              categoryId: null,
+              externalId: "bank-debit-vivo",
+            },
+            {
+              id: "tx-bank-dup",
+              accountId: "acc-bank-itau",
+              date: new Date("2026-11-28T12:00:00Z"),
+              amountCents: 400_000,
+              description: "Pagamento de fatura Cartão C",
+              isCardPayment: false,
+              categoryId: null,
+              externalId: "bank-debit-dup",
+            },
+          ];
+        }
+        return [];
+      };
+      const query = {
+        from: (value: unknown) => { table = value; return query; },
+        innerJoin: (_joined: unknown, onCond: SQL) => {
+          joinedAccounts = true;
+          reconcileJoinPredicates.push(onCond);
+          return query;
+        },
+        where: (value: SQL) => { predicate = value; return query; },
+        for: () => query,
+        limit: async () => rows(),
+        then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve),
+      };
+      return query;
+    });
+
+    mocks.remote.mockResolvedValue([
+      { id: "remote-card-itau", type: "CREDIT", currencyCode: "BRL", balance: 3000 },
+    ]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [
+        { id: "card-credit-new", accountId: "remote-card-itau", date: "2026-11-29T12:00:00Z", amount: 4000, type: "CREDIT", status: "POSTED", description: "PAGAMENTO COM SALDO", currencyCode: "BRL" },
+      ],
+      invalid: 0,
+    });
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      select: mocks.select,
+      update: (table: unknown) => ({
+        set: (values: Record<string, unknown>) => ({
+          where: async (whereSql: SQL) => {
+            updateCalls.push({ table, values, where: whereSql });
+          },
+        }),
+      }),
+      insert: () => ({
+        values: () => ({ onConflictDoUpdate: async () => {} }),
+      }),
+    }));
+
+    const result = await syncOpenFinanceForUser("owner", id, "manual");
+    expect(result).toMatchObject({ ok: true, status: "UPDATED" });
+
+    const dialect = new PgDialect();
+    expect(reconcileJoinPredicates).toHaveLength(1);
+    expect(dialect.sqlToQuery(reconcileJoinPredicates[0]!).params).toContain("owner");
+    expect(reconcileWherePredicates).toHaveLength(1);
+    const whereQuery = dialect.sqlToQuery(reconcileWherePredicates[0]!);
+    expect(whereQuery.params).toContain("owner");
+    expect(whereQuery.params).toContain("PLUGGY");
+
+    const txUpdates = updateCalls.filter((u) => u.table === transactions);
+    expect(txUpdates).toHaveLength(1);
+    expect(txUpdates[0]!.values).toMatchObject({ isCardPayment: true });
+    const updateWhere = dialect.sqlToQuery(txUpdates[0]!.where!);
+    expect(updateWhere.params).toContain("tx-bank-pending");
+    expect(updateWhere.params).toContain("owner");
+    expect(updateWhere.sql).toContain('"transactions"."category_id" is null');
+    expect(updateWhere.sql).toContain('"transactions"."is_card_payment" =');
+  });
+
+  it("Bug #2: crédito já existente em sync posterior não remarca débito bancário revertido manualmente", async () => {
+    const updateCalls: Array<{ table: unknown; values: Record<string, unknown>; where?: SQL }> = [];
+    mocks.select.mockImplementation(() => {
+      let table: unknown, predicate: SQL;
+      let joinedAccounts = false;
+      const rows = () => {
+        if (table === openFinanceConnections) {
+          const params = new PgDialect().sqlToQuery(predicate).params;
+          return params.includes("owner") ? [{ ...connection }] : [];
+        }
+        if (table === accounts) {
+          return [{ id: "acc-card-itau", name: "Cartão Itaú", type: "CREDIT_CARD", externalAccountId: "remote-card-itau", closingDay: 30, dueDay: 7 }];
+        }
+        if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+        if (table === transactions && !joinedAccounts) return [{ externalId: "card-credit-existing" }];
+        if (table === transactions && joinedAccounts) {
+          return [{
+            id: "tx-bank-reverted",
+            accountId: "acc-bank-itau",
+            date: new Date("2026-11-28T12:00:00Z"),
+            amountCents: 400_000,
+            description: "Pagamento de fatura Fatura Paga Latam Pass I",
+            isCardPayment: false,
+            categoryId: null,
+            externalId: "bank-debit-reverted",
+          }];
+        }
+        return [];
+      };
+      const query = {
+        from: (value: unknown) => { table = value; return query; },
+        innerJoin: () => { joinedAccounts = true; return query; },
+        where: (value: SQL) => { predicate = value; return query; },
+        for: () => query,
+        limit: async () => rows(),
+        then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve),
+      };
+      return query;
+    });
+    mocks.remote.mockResolvedValue([{ id: "remote-card-itau", type: "CREDIT", currencyCode: "BRL", balance: 3000 }]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [
+        { id: "card-credit-existing", accountId: "remote-card-itau", date: "2026-11-29T12:00:00Z", amount: 4000, type: "CREDIT", status: "POSTED", description: "PAGAMENTO COM SALDO", currencyCode: "BRL" },
+      ],
+      invalid: 0,
+    });
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      select: mocks.select,
+      update: (table: unknown) => ({
+        set: (values: Record<string, unknown>) => ({
+          where: async (whereSql: SQL) => {
+            updateCalls.push({ table, values, where: whereSql });
+          },
+        }),
+      }),
+      insert: () => ({ values: () => ({ onConflictDoUpdate: async () => {} }) }),
+    }));
+
+    await syncOpenFinanceForUser("owner", id, "manual");
+    const dialect = new PgDialect();
+    const reconciledBankUpdates = updateCalls.filter(
+      (u) => u.table === transactions && u.where && dialect.sqlToQuery(u.where).params.includes("tx-bank-reverted"),
+    );
+    expect(reconciledBankUpdates).toHaveLength(0);
+  });
+
+  it("Bug #3: parcelas futuras k > 1 sem billId/billPostDate/billForecastDate avançam date e invoiceRef a partir de metadata.purchaseDate sem empilhar nem deslocar em dobro", async () => {
+    const inserted: Array<Record<string, unknown>> = [];
+    mocks.select.mockImplementation(() => {
+      let table: unknown, predicate: SQL;
+      const rows = () => {
+        if (table === openFinanceConnections) {
+          const params = new PgDialect().sqlToQuery(predicate).params;
+          return params.includes("owner") ? [{ ...connection }] : [];
+        }
+        if (table === accounts) {
+          return [{ id: "acc-card", name: "Cartão Itaú", type: "CREDIT_CARD", externalAccountId: "remote-card", closingDay: 30, dueDay: 7 }];
+        }
+        if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+        return [];
+      };
+      const query = {
+        from: (value: unknown) => { table = value; return query; },
+        innerJoin: () => query,
+        where: (value: SQL) => { predicate = value; return query; },
+        for: () => query,
+        limit: async () => rows(),
+        then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve),
+      };
+      return query;
+    });
+    mocks.remote.mockResolvedValue([{ id: "remote-card", type: "CREDIT", currencyCode: "BRL", balance: 120 }]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [
+        {
+          id: "inst-1",
+          accountId: "remote-card",
+          date: "2026-12-02T12:00:00Z",
+          amount: 40,
+          type: "DEBIT",
+          status: "PENDING",
+          description: "PLANO ANUAL 01/03",
+          currencyCode: "BRL",
+          creditCardMetadata: { installmentNumber: 1, totalInstallments: 3, purchaseDate: "2026-12-02" },
+        },
+        {
+          // Empilhada na data da compra sem billId/billPostDate/billForecastDate
+          id: "inst-2-stacked",
+          accountId: "remote-card",
+          date: "2026-12-02T12:00:00Z",
+          amount: 40,
+          type: "DEBIT",
+          status: "PENDING",
+          description: "PLANO ANUAL 02/03",
+          currencyCode: "BRL",
+          creditCardMetadata: { installmentNumber: 2, totalInstallments: 3, purchaseDate: "2026-12-02" },
+        },
+        {
+          // Banco já enviou row.date deslocada, mas purchaseDate é 2026-12-02 -> não pode deslocar em dobro
+          id: "inst-3-already-shifted",
+          accountId: "remote-card",
+          date: "2027-02-02T12:00:00Z",
+          amount: 40,
+          type: "DEBIT",
+          status: "PENDING",
+          description: "PLANO ANUAL 03/03",
+          currencyCode: "BRL",
+          creditCardMetadata: { installmentNumber: 3, totalInstallments: 3, purchaseDate: "2026-12-02" },
+        },
+        {
+          // Com billPostDate explícito -> respeita billPostDate
+          id: "inst-2-explicit-post",
+          accountId: "remote-card",
+          date: "2026-12-05T12:00:00Z",
+          amount: 50,
+          type: "DEBIT",
+          status: "POSTED",
+          description: "LOJA EXPLICITA 02/03",
+          currencyCode: "BRL",
+          creditCardMetadata: { installmentNumber: 2, totalInstallments: 3, purchaseDate: "2026-11-05", billPostDate: "2027-01-05" },
+        },
+        {
+          // Sem purchaseDate -> mantém row.date sem deslocamento especulativo
+          id: "inst-2-no-purchase-date",
+          accountId: "remote-card",
+          date: "2026-12-10T12:00:00Z",
+          amount: 60,
+          type: "DEBIT",
+          status: "POSTED",
+          description: "LOJA SEM PURCHASE 02/03",
+          currencyCode: "BRL",
+          creditCardMetadata: { installmentNumber: 2, totalInstallments: 3 },
+        },
+      ],
+      invalid: 0,
+    });
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      select: mocks.select,
+      update: () => ({ set: () => ({ where: async () => {} }) }),
+      insert: () => ({
+        values: (rows: Array<Record<string, unknown>>) => {
+          inserted.push(...rows);
+          return { onConflictDoUpdate: async () => {} };
+        },
+      }),
+    }));
+
+    const result = await syncOpenFinanceForUser("owner", id, "manual");
+    expect(result).toMatchObject({ ok: true, status: "UPDATED" });
+
+    const byExt = new Map(inserted.map((r) => [r.externalId as string, r]));
+    expect((byExt.get("inst-1")?.date as Date).toISOString().slice(0, 10)).toBe("2026-12-02");
+    expect(byExt.get("inst-1")?.invoiceRef).toBe("2027-01");
+
+    expect((byExt.get("inst-2-stacked")?.date as Date).toISOString().slice(0, 10)).toBe("2027-01-02");
+    expect(byExt.get("inst-2-stacked")?.invoiceRef).toBe("2027-02");
+
+    expect((byExt.get("inst-3-already-shifted")?.date as Date).toISOString().slice(0, 10)).toBe("2027-02-02");
+    expect(byExt.get("inst-3-already-shifted")?.invoiceRef).toBe("2027-03");
+
+    expect((byExt.get("inst-2-explicit-post")?.date as Date).toISOString().slice(0, 10)).toBe("2027-01-05");
+    expect(byExt.get("inst-2-explicit-post")?.invoiceRef).toBe("2027-02");
+
+    expect((byExt.get("inst-2-no-purchase-date")?.date as Date).toISOString().slice(0, 10)).toBe("2026-12-10");
+    expect(byExt.get("inst-2-no-purchase-date")?.invoiceRef).toBe("2027-01");
+  });
 });

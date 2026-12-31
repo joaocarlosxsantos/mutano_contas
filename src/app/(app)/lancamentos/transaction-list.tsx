@@ -154,11 +154,11 @@ export function TransactionList({
         isPairedTransfer,
         isPluggy,
         commit: () =>
-          trackInFlightDeletePromise(
-            isPluggy
-              ? deletePluggyTransaction({ transactionId: tx.id, confirmation: "EXCLUIR LANCAMENTO PLUGGY" })
-              : deleteTransaction(tx.id),
-          ),
+          isPluggy
+            ? trackInFlightDeletePromise(
+                deletePluggyTransaction({ transactionId: tx.id, confirmation: "EXCLUIR LANCAMENTO PLUGGY" }),
+              )
+            : trackInFlightDeletePromise(deleteTransaction(tx.id)),
         onCommitError: (message) => {
           if (mountedRef.current) {
             setUndoError(message);

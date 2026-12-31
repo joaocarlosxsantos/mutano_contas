@@ -340,3 +340,33 @@ test("Achado #2 (re-revisão): janelas de pagamento nunca se sobrepõem quando c
   assert.equal(computeCardInvoicePaidCents(jan1010, payOnTime, { cardCount: 1 }), 300_000);
   assert.equal(computeCardInvoicePaidCents(feb1010, payOnTime, { cardCount: 1 }), 0);
 });
+
+test("Bug #2/#3: crédito com invoiceRef da fatura N+1 pago em <= prevDue (fatura anterior) não infla paidCents da fatura N+1", () => {
+  const dec2026 = {
+    cardId: "card-1",
+    cardName: "Cartão Itaú",
+    institution: "Itaú",
+    invoiceRef: "2026-12",
+    dueDate: "2026-12-10",
+    periodStart: "2026-11-01",
+    closesOn: "2026-11-30",
+  };
+
+  // Pagamento da fatura 2026-11 em 04/11 (antes do vencimento 10/11) gravado com invoiceRef 2026-12
+  assert.equal(isDateInInvoicePaymentWindow("2026-11-04", dec2026, "2026-12"), false);
+  assert.equal(isDateInInvoicePaymentWindow("2026-11-10", dec2026, "2026-12"), false);
+  // Pagamentos antecipados / no ciclo da fatura 2026-12 (após 10/11) continuam válidos
+  assert.equal(isDateInInvoicePaymentWindow("2026-11-25", dec2026, "2026-12"), true);
+  assert.equal(isDateInInvoicePaymentWindow("2026-12-03", dec2026, "2026-12"), true);
+
+  const paid = computeCardInvoicePaidCents(
+    dec2026,
+    [
+      { accountId: "card-1", accountType: "CREDIT_CARD", kind: "INCOME", amountCents: 195_825, date: "2026-11-04", description: "PAGAMENTO COM SALDO", isCardPayment: true, isTransfer: false, invoiceRef: "2026-12" },
+      { accountId: "card-1", accountType: "CREDIT_CARD", kind: "INCOME", amountCents: 465_309, date: "2026-11-25", description: "PAGAMENTO COM SALDO", isCardPayment: true, isTransfer: false, invoiceRef: "2026-12" },
+      { accountId: "card-1", accountType: "CREDIT_CARD", kind: "INCOME", amountCents: 141_717, date: "2026-12-03", description: "PAGAMENTO COM SALDO", isCardPayment: true, isTransfer: false, invoiceRef: "2026-12" },
+    ],
+    { cardCount: 1 },
+  );
+  assert.equal(paid, 607_026);
+});
