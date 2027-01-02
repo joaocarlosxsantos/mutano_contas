@@ -3,6 +3,7 @@ import { redactChatSecrets } from "@/lib/chat-secrets";
 import { safeLabel } from "@/server/telegram/ai-policy";
 
 export const SYNC_ERROR_MAX_LENGTH = 160;
+const SYNC_ERROR_INPUT_CAP = 2048;
 export const MAX_SYNC_PROBLEM_CONNECTIONS = 10;
 
 export const syncProblemConnectionSchema = z.object({
@@ -31,11 +32,13 @@ export interface SyncProblemConnectionInput {
 
 export function sanitizeSyncErrorCode(value: string | null | undefined): string | null {
   if (typeof value !== "string") return null;
-  const cleaned = redactChatSecrets(value)
-    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[url removida]")
+  const bounded = value.slice(0, SYNC_ERROR_INPUT_CAP);
+  const cleaned = redactChatSecrets(bounded)
+    .replace(/\b[a-z][a-z0-9+.-]{0,15}:\/\/\S+/gi, "[url removida]")
     .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "[segredo removido]")
+    .replace(/\b(?:Basic|Bearer)[ \t]+[^\s,;}"']+/gi, "[segredo removido]")
     .replace(
-      /(\b(?:access_?token|refresh_?token|id_?token|api_?key|client_?secret|secret|password|passwd|authorization|cookie|token)\b"?\s*[:=]\s*"?)([^\s,;}"']+)/gi,
+      /(\b(?:access[-_]?token|refresh[-_]?token|id[-_]?token|api[-_]?key|client[-_]?secret|secret|password|passwd|authorization|cookie|token)\b"?\s*[:=]\s*"?)(?!\[segredo removido\])([^\s,;}"']+)/gi,
       "$1[segredo removido]",
     )
     .replace(/[\u0000-\u001f\u007f]+/g, " ")

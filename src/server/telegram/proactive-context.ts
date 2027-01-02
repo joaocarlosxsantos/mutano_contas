@@ -1,4 +1,4 @@
-import { and, eq, exists, isNotNull, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, exists, isNotNull, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, openFinanceConnections, users } from "@/db/schema";
 import { invoiceCycle } from "@/lib/invoices";
@@ -24,7 +24,9 @@ export async function loadProactiveContext(userId: string, day: string, connecti
           eq(openFinanceConnections.status, "OUTDATED"), eq(openFinanceConnections.status, "WAITING_USER_INPUT"), isNotNull(openFinanceConnections.lastErrorCode)),
         exists(connection.select({ id: accounts.id }).from(accounts).where(and(
           eq(accounts.userId, userId), eq(accounts.externalConnectionId, openFinanceConnections.id),
-          eq(accounts.archived, false), eq(accounts.financeMode, "integracao")))))).limit(MAX_SYNC_PROBLEM_CONNECTIONS),
+          eq(accounts.archived, false), eq(accounts.financeMode, "integracao"))))))
+      .orderBy(desc(openFinanceConnections.lastAttemptAt), asc(openFinanceConnections.id))
+      .limit(MAX_SYNC_PROBLEM_CONNECTIONS),
   ]);
   // day is an already-resolved São Paulo civil date; noon UTC preserves that day.
   const today = new Date(`${day}T12:00:00.000Z`);

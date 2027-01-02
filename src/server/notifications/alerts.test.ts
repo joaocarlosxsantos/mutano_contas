@@ -171,6 +171,38 @@ describe("deterministic notification alerts", () => {
     expect(conn?.label).not.toContain("\n");
   });
 
+  it("redige Authorization Basic, Bearer curto e headers com hífen como x-api-key", () => {
+    const basic = sanitizeSyncErrorCode("Authorization: Basic dXNlcjpwYXNz");
+    expect(basic).toBe("Authorization: [segredo removido]");
+    expect(basic).not.toContain("dXNlcjpwYXNz");
+
+    const shortBearer = sanitizeSyncErrorCode("Authorization: Bearer tok_short_123");
+    expect(shortBearer).toBe("Authorization: [segredo removido]");
+    expect(shortBearer).not.toContain("tok_short_123");
+
+    const xApiKey = sanitizeSyncErrorCode("x-api-key: my_pluggy_key_999; api-key=pluggy_secret");
+    expect(xApiKey).not.toContain("my_pluggy_key_999");
+    expect(xApiKey).not.toContain("pluggy_secret");
+    expect(xApiKey).toContain("[segredo removido]");
+
+    const hyphenated = sanitizeSyncErrorCode("client-secret=cs_123 access-token=at_456 refresh-token=rt_789 id-token=it_000");
+    expect(hyphenated).not.toContain("cs_123");
+    expect(hyphenated).not.toContain("at_456");
+    expect(hyphenated).not.toContain("rt_789");
+    expect(hyphenated).not.toContain("it_000");
+  });
+
+  it("evita ReDoS em entrada longa de 100KB executando em poucos milissegundos", () => {
+    const payload = "a.".repeat(50_000);
+    const start = performance.now();
+    const sanitized = sanitizeSyncErrorCode(payload);
+    const elapsedMs = performance.now() - start;
+
+    expect(sanitized).not.toBeNull();
+    expect(sanitized!.length).toBeLessThanOrEqual(SYNC_ERROR_MAX_LENGTH);
+    expect(elapsedMs).toBeLessThan(100);
+  });
+
   it("eventSchema rejeita metadata fora do contrato estrito", () => {
     expect(() => eventSchema.parse({
       userId: "owner",
