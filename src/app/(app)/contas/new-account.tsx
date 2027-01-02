@@ -6,6 +6,7 @@ import { createAccount, type ActionState } from "@/server/actions/settings";
 import { Sheet } from "@/components/sheet";
 import { Button, SubmitButton } from "@/components/ui/button";
 import { Field, Input, Select } from "@/components/ui/field";
+import { CardDatesFields } from "@/components/card-dates-guide";
 import { useUsageProfile } from "@/components/usage-profile";
 import { canUseCapability } from "@/lib/usage-profile";
 import { useLocale } from "@/lib/i18n/context";
@@ -48,10 +49,7 @@ function NewAccountSheet({ onClose }: { onClose: () => void }) {
           <option value="INVESTMENT">{dict["Investimento"]}</option>
         </Select></Field>
         <Field label={dict["Instituição (opcional)"]}><Input name="institution" /></Field>
-        {type === "CREDIT_CARD" && <div className="grid grid-cols-2 gap-3">
-          <Field label={dict["Dia do fechamento"]}><Input name="closingDay" type="number" min={1} max={31} /></Field>
-          <Field label={dict["Dia do vencimento"]}><Input name="dueDay" type="number" min={1} max={31} /></Field>
-        </div>}
+        {type === "CREDIT_CARD" && <CardDatesFields />}
       </fieldset>
       {state.error && <p role="alert" className="text-sm text-[var(--text-out)]">{state.error}</p>}
       <SubmitButton pendingLabel={dict["Criando…"]}>{dict["Criar conta"]}</SubmitButton>

@@ -178,6 +178,7 @@ export default async function SettingsPage({
               recurringCount: a.recurringCount,
               closingDay: a.closingDay,
               dueDay: a.dueDay,
+              financeMode: a.financeMode,
             }))}
           />
         </Card>
