@@ -2,7 +2,40 @@ import { z } from "zod";
 import { isInvoicePaymentLine } from "@/lib/import-filters";
 import { MAX_CENTS } from "@/lib/money";
 
-const optionalCardDate = z.union([z.string().date(), z.string().datetime({ offset: true })]).nullish().catch(null);
+const ISO_NAIVE_DATETIME_RE = /^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?)?$/;
+
+function isValidNaiveIsoDateOrDatetime(value: string): boolean {
+  const match = ISO_NAIVE_DATETIME_RE.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (month < 1 || month > 12 || day < 1 || day > 31) return false;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (
+    date.getUTCFullYear() !== year ||
+    date.getUTCMonth() !== month - 1 ||
+    date.getUTCDate() !== day
+  ) {
+    return false;
+  }
+  if (match[4] !== undefined) {
+    const hour = Number(match[4]);
+    const minute = Number(match[5]);
+    const second = Number(match[6]);
+    if (hour > 23 || minute > 59 || second > 59) return false;
+  }
+  return true;
+}
+
+const optionalCardDate = z
+  .union([
+    z.string().date(),
+    z.string().datetime({ offset: true }),
+    z.string().max(40).refine(isValidNaiveIsoDateOrDatetime),
+  ])
+  .nullish()
+  .catch(null);
 const optionalInstallment = z.number().int().min(1).max(2147483647).nullish().catch(null);
 
 export const pluggyTransactionSchema = z.object({
@@ -17,6 +50,7 @@ export const pluggyTransactionSchema = z.object({
     totalInstallments: optionalInstallment,
     purchaseDate: optionalCardDate,
     billPostDate: optionalCardDate,
+    billForecastDate: z.string().min(7).max(40).nullish().catch(null),
     billId: z.string().min(1).max(200).nullish().catch(null),
   }).passthrough().nullable().optional(),
 });
@@ -26,7 +60,12 @@ export const pluggyAccountSchema = z.object({
   name: z.string().max(200).optional(), currencyCode: z.string().length(3),
   updatedAt: z.string().datetime({ offset: true }).optional(),
   balance: z.number().finite().nullable().optional(),
-  creditData: z.object({ creditLimit: z.number().finite().nullable().optional(), availableCreditLimit: z.number().finite().nullable().optional() }).nullable().optional(),
+  creditData: z.object({
+    creditLimit: z.number().finite().nullable().optional(),
+    availableCreditLimit: z.number().finite().nullable().optional(),
+    balanceCloseDate: optionalCardDate,
+    balanceDueDate: optionalCardDate,
+  }).nullable().optional(),
 });
 
 const localIdSchema = z.string().regex(/^[a-z0-9]{26}$/);

@@ -5,6 +5,7 @@ import {
   HIGH_COMMITMENT_INCOME_PCT,
   MAX_HORIZON_MONTHS,
   MAX_INSTALLMENT_TOTAL,
+  normalizeInstallmentDescription,
   type CardInstallmentTxInput,
   type CardRecurringRuleInput,
 } from "./card-installments";
@@ -480,5 +481,115 @@ describe("buildFutureCardCommitments", () => {
     expect(result.months.map((m) => [m.ref, m.installmentsCents])).toEqual(
       Array.from({ length: 12 }, (_, idx) => [`2027-${String(idx + 1).padStart(2, "0")}`, 4000]),
     );
+  });
+
+  it("normalizeInstallmentDescription remove sufixos colados do Itaú (Anual01/12, 11601/02) sem falsos positivos", () => {
+    expect(normalizeInstallmentDescription("LITE   *Vivo Anual01/12", 1, 12)).toBe("lite *vivo anual");
+    expect(normalizeInstallmentDescription("LITE   *Vivo Anual12/12", 12, 12)).toBe("lite *vivo anual");
+    expect(normalizeInstallmentDescription("BELO HORIZONTE 11601/02", 1, 2)).toBe("belo horizonte 116");
+    expect(normalizeInstallmentDescription("BELO HORIZONTE 11602/02", 2, 2)).toBe("belo horizonte 116");
+    expect(normalizeInstallmentDescription("AIRBNB * HMNCJDFSA01/03", 1, 3)).toBe("airbnb * hmncjdfsa");
+    expect(normalizeInstallmentDescription("MERCADOLIVRE*MERCA03/03", 3, 3)).toBe("mercadolivre*merca");
+    expect(normalizeInstallmentDescription("LITE   *Vivo Anual01/12")).toBe("lite *vivo anual");
+    // Sem metadados: não remove data (12/05) nem dígitos colados em número da loja
+    expect(normalizeInstallmentDescription("LOJA 2026/2027")).toBe("loja 2026/2027");
+    expect(normalizeInstallmentDescription("EVENTO12/05")).toBe("evento12/05");
+    expect(normalizeInstallmentDescription("BELO HORIZONTE 11601/02")).toBe("belo horizonte 11601/02");
+  });
+
+  it("consolida Vivo 12x com sufixo colado Itaú (Anual01/12..12/12) em 1 único plano sem inflar comprometimento", () => {
+    const txs: CardInstallmentTxInput[] = Array.from({ length: 12 }, (_, idx) => {
+      const k = idx + 1;
+      return makeTx({
+        id: `vivo-${k}`,
+        origin: "PLUGGY",
+        installmentGroupId: null,
+        description: `LITE   *Vivo Anual${String(k).padStart(2, "0")}/12`,
+        amountCents: 4000,
+        invoiceRef: `2027-${String(k).padStart(2, "0")}`,
+        date: new Date("2026-12-02T12:00:00Z"),
+        installmentNumber: k,
+        installmentTotal: 12,
+      });
+    });
+
+    const result = buildFutureCardCommitments({
+      transactions: txs,
+      recurringRules: [],
+      monthlyIncomeCents: 0,
+      startRef: { year: 2027, month: 1 },
+    });
+
+    expect(result.activePlanCount).toBe(1);
+    expect(result.totalRemainingInstallmentsCents).toBe(44000);
+    expect(result.activePlans[0]).toMatchObject({
+      totalInstallments: 12,
+      remainingInstallments: 11,
+      remainingTotalCents: 44000,
+      lastInvoiceRef: "2027-12",
+      projected: false,
+    });
+  });
+
+  it("agrupa parcelas com diferença de 1–2 centavos por arredondamento e mantém compras distintas separadas", () => {
+    const txs: CardInstallmentTxInput[] = [
+      // Airbnb 3x com 1 centavo a mais na 1ª parcela
+      makeTx({
+        id: "airbnb-1",
+        origin: "PLUGGY",
+        description: "AIRBNB * HMNCJDFSA01/03",
+        amountCents: 22523,
+        invoiceRef: "2026-12",
+        date: new Date("2026-11-04T12:00:00Z"),
+        installmentNumber: 1,
+        installmentTotal: 3,
+      }),
+      makeTx({
+        id: "airbnb-2",
+        origin: "PLUGGY",
+        description: "AIRBNB * HMNCJDFSA02/03",
+        amountCents: 22522,
+        invoiceRef: "2027-01",
+        date: new Date("2026-12-04T12:00:00Z"),
+        installmentNumber: 2,
+        installmentTotal: 3,
+      }),
+      makeTx({
+        id: "airbnb-3",
+        origin: "PLUGGY",
+        description: "AIRBNB * HMNCJDFSA03/03",
+        amountCents: 22522,
+        invoiceRef: "2027-02",
+        date: new Date("2027-01-04T12:00:00Z"),
+        installmentNumber: 3,
+        installmentTotal: 3,
+      }),
+      // Outra compra no mesmo estabelecimento com mesmo total (3x) mas valor distinto -> plano separado
+      makeTx({
+        id: "airbnb-other-1",
+        origin: "PLUGGY",
+        description: "AIRBNB * HMNCJDFSA01/03",
+        amountCents: 5000,
+        invoiceRef: "2027-01",
+        date: new Date("2026-12-10T12:00:00Z"),
+        installmentNumber: 1,
+        installmentTotal: 3,
+      }),
+    ];
+
+    const result = buildFutureCardCommitments({
+      transactions: txs,
+      recurringRules: [],
+      monthlyIncomeCents: 0,
+      startRef: { year: 2027, month: 1 },
+    });
+
+    expect(result.activePlanCount).toBe(2);
+    expect(result.totalRemainingInstallmentsCents).toBe(22522 + 10000);
+    expect(result.months.slice(0, 3).map((m) => [m.ref, m.installmentsCents])).toEqual([
+      ["2027-02", 22522 + 5000],
+      ["2027-03", 5000],
+      ["2027-04", 0],
+    ]);
   });
 });

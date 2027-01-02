@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
-const mocks = vi.hoisted(() => ({ restriction: vi.fn(), select: vi.fn(), update: vi.fn(), transaction: vi.fn(), auth: vi.fn(), item: vi.fn(), itemStatus: vi.fn(), remote: vi.fn(), remoteTx: vi.fn(), dispatch: vi.fn() }));
+const mocks = vi.hoisted(() => ({ restriction: vi.fn(), select: vi.fn(), update: vi.fn(), transaction: vi.fn(), auth: vi.fn(), item: vi.fn(), itemStatus: vi.fn(), remote: vi.fn(), remoteTx: vi.fn(), bills: vi.fn(), dispatch: vi.fn() }));
 vi.mock("@/db", () => ({ db: { select: mocks.select, update: mocks.update, transaction: mocks.transaction } }));
 vi.mock("@/server/usage-profile", () => ({ getProfileRestriction: mocks.restriction }));
 vi.mock("./crypto", () => ({ decryptSecret: () => "test-value" }));
-vi.mock("./client", async importOriginal => ({ ...await importOriginal<typeof import("./client")>(), authenticatePluggy: mocks.auth, getPluggyItem: mocks.item, getPluggyItemStatus: mocks.itemStatus, getPluggyAccounts: mocks.remote, getPluggyTransactions: mocks.remoteTx, getPluggyBills: async () => [] }));
+vi.mock("./client", async importOriginal => ({ ...await importOriginal<typeof import("./client")>(), authenticatePluggy: mocks.auth, getPluggyItem: mocks.item, getPluggyItemStatus: mocks.itemStatus, getPluggyAccounts: mocks.remote, getPluggyTransactions: mocks.remoteTx, getPluggyBills: mocks.bills }));
 vi.mock("@/server/notifications/dispatcher", () => ({ notificationDispatcher: { dispatch: mocks.dispatch } }));
 import { accounts, openFinanceConnections, openFinanceCredentials, openFinanceInvoices, transactions } from "@/db/schema";
 import { SYNC_STALE_LOCK_MS, SYNC_COOLDOWN_MS, syncOpenFinanceForUser } from "./sync";
@@ -27,7 +27,7 @@ beforeEach(() => {
   invoiceRows = []; invoicePredicates = []; localType = "CHECKING";
   mocks.restriction.mockResolvedValue(null); mocks.auth.mockResolvedValue("test-key");
   mocks.item.mockResolvedValue({ status: "UPDATED", executionStatus: "SUCCESS" });
-  mocks.itemStatus.mockResolvedValue({ status: "UPDATED", executionStatus: "SUCCESS" }); mocks.remote.mockResolvedValue([]);
+  mocks.itemStatus.mockResolvedValue({ status: "UPDATED", executionStatus: "SUCCESS" }); mocks.remote.mockResolvedValue([]); mocks.bills.mockResolvedValue([]);
   mocks.transaction.mockImplementation(async callback => callback({}));
   mocks.select.mockImplementation(() => {
     let table: unknown, predicate: SQL;
@@ -1085,5 +1085,269 @@ describe("PMO-06: pagamento de fatura detectado no sync", () => {
 
     expect((byExt.get("inst-2-no-purchase-date")?.date as Date).toISOString().slice(0, 10)).toBe("2026-12-10");
     expect(byExt.get("inst-2-no-purchase-date")?.invoiceRef).toBe("2027-01");
+  });
+
+  it("resolve em grupo 11 parcelas PENDING empilhadas (Vivo 12x sem purchaseDate e com billId/billForecastDate repetidos), com idempotência", async () => {
+    const setupVivoMock = (
+      txOverrides: (k: number) => Record<string, unknown> = () => ({}),
+    ) => {
+      const inserted: Array<Record<string, unknown>> = [];
+      mocks.select.mockImplementation(() => {
+        let table: unknown, predicate: SQL;
+        const rows = () => {
+          if (table === openFinanceConnections) {
+            const params = new PgDialect().sqlToQuery(predicate).params;
+            return params.includes("owner") ? [{ ...connection }] : [];
+          }
+          if (table === accounts) {
+            return [{ id: "acc-card", name: "Cartão Itaú", type: "CREDIT_CARD", externalAccountId: "remote-card", closingDay: 30, dueDay: 7 }];
+          }
+          if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+          return [];
+        };
+        const query = {
+          from: (value: unknown) => { table = value; return query; },
+          innerJoin: () => query,
+          where: (value: SQL) => { predicate = value; return query; },
+          for: () => query,
+          limit: async () => rows(),
+          then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve),
+        };
+        return query;
+      });
+      mocks.remote.mockResolvedValue([{ id: "remote-card", type: "CREDIT", currencyCode: "BRL", balance: 480 }]);
+      mocks.remoteTx.mockResolvedValue({
+        transactions: Array.from({ length: 12 }, (_, idx) => {
+          const k = idx + 1;
+          return {
+            id: `vivo-${k}`,
+            accountId: "remote-card",
+            date: "2026-12-02T12:00:00Z",
+            amount: 40,
+            type: "DEBIT",
+            status: "PENDING",
+            description: `LITE   *Vivo Anual${String(k).padStart(2, "0")}/12`,
+            currencyCode: "BRL",
+            creditCardMetadata: { installmentNumber: k, totalInstallments: 12 },
+            ...txOverrides(k),
+          };
+        }),
+        invalid: 0,
+      });
+      mocks.transaction.mockImplementation(async (callback) => callback({
+        select: mocks.select,
+        update: () => ({ set: () => ({ where: async () => {} }) }),
+        insert: () => ({
+          values: (rows: Array<Record<string, unknown>>) => {
+            inserted.push(...rows);
+            return { onConflictDoUpdate: async () => {} };
+          },
+        }),
+      }));
+      return inserted;
+    };
+
+    const run1 = setupVivoMock();
+    expect(await syncOpenFinanceForUser("owner", id, "manual")).toMatchObject({ ok: true, status: "UPDATED" });
+    const byExt1 = new Map(run1.map((r) => [r.externalId as string, r]));
+    for (let k = 1; k <= 12; k++) {
+      const expectedYear = k === 1 ? 2026 : 2027;
+      const expectedMonth = k === 1 ? 12 : k - 1;
+      const expectedDate = `${expectedYear}-${String(expectedMonth).padStart(2, "0")}-02`;
+      const expectedRef = `2027-${String(k).padStart(2, "0")}`;
+      expect((byExt1.get(`vivo-${k}`)?.date as Date).toISOString().slice(0, 10)).toBe(expectedDate);
+      expect(byExt1.get(`vivo-${k}`)?.invoiceRef).toBe(expectedRef);
+    }
+
+    // Re-execução com billId ausente de batch.bills e billForecastDate repetido: resultado idêntico (zero deslocamento duplo)
+    vi.advanceTimersByTime(SYNC_COOLDOWN_MS + 1000);
+    claimed = false;
+    const run2 = setupVivoMock(() => ({ billId: "bill-unlisted-2027-01", billForecastDate: "2027-01" }));
+    expect(await syncOpenFinanceForUser("owner", id, "manual")).toMatchObject({ ok: true, status: "UPDATED" });
+    const byExt2 = new Map(run2.map((r) => [r.externalId as string, r]));
+    for (let k = 1; k <= 12; k++) {
+      expect((byExt2.get(`vivo-${k}`)?.date as Date).toISOString().slice(0, 10)).toBe(
+        (byExt1.get(`vivo-${k}`)?.date as Date).toISOString().slice(0, 10),
+      );
+      expect(byExt2.get(`vivo-${k}`)?.invoiceRef).toBe(byExt1.get(`vivo-${k}`)?.invoiceRef);
+    }
+  });
+
+  it("preserva parcelas POSTED com fatura oficial da Pluggy e resolve PENDING regressivo (Mercado Livre 3x) e diferença de 1 centavo (Airbnb 3x)", async () => {
+    const inserted: Array<Record<string, unknown>> = [];
+    connection.importFromDate = new Date("2026-10-01");
+    mocks.select.mockImplementation(() => {
+      let table: unknown, predicate: SQL;
+      const rows = () => {
+        if (table === openFinanceConnections) {
+          const params = new PgDialect().sqlToQuery(predicate).params;
+          return params.includes("owner") ? [{ ...connection }] : [];
+        }
+        if (table === accounts) {
+          return [{ id: "acc-card", name: "Cartão Itaú", type: "CREDIT_CARD", externalAccountId: "remote-card", closingDay: 30, dueDay: 7 }];
+        }
+        if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+        return [];
+      };
+      const query = {
+        from: (value: unknown) => { table = value; return query; },
+        innerJoin: () => query,
+        where: (value: SQL) => { predicate = value; return query; },
+        for: () => query,
+        limit: async () => rows(),
+        then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve),
+      };
+      return query;
+    });
+    mocks.remote.mockResolvedValue([{ id: "remote-card", type: "CREDIT", currencyCode: "BRL", balance: 1500 }]);
+    mocks.bills.mockResolvedValue([
+      { id: "bill-2026-11", dueDate: "2026-11-10T00:00:00Z", totalAmount: 1958.25, totalAmountCurrencyCode: "BRL" },
+      { id: "bill-2026-12", dueDate: "2026-12-10T00:00:00Z", totalAmount: 1417.17, totalAmountCurrencyCode: "BRL" },
+    ]);
+    mocks.remoteTx.mockResolvedValue({
+      transactions: [
+        // Mercado Livre 3x: 01 e 02 POSTED, 03 PENDING regressivo para 10-08/2026-11
+        { id: "ml-1", accountId: "remote-card", date: "2026-10-08T12:00:00Z", amount: 613.51, type: "DEBIT", status: "POSTED", billId: "bill-2026-11", description: "MERCADOLIVRE*MERCA01/03", currencyCode: "BRL", creditCardMetadata: { installmentNumber: 1, totalInstallments: 3 } },
+        { id: "ml-2", accountId: "remote-card", date: "2026-11-03T12:00:00Z", amount: 613.51, type: "DEBIT", status: "POSTED", billId: "bill-2026-12", description: "MERCADOLIVRE*MERCA02/03", currencyCode: "BRL", creditCardMetadata: { installmentNumber: 2, totalInstallments: 3 } },
+        { id: "ml-3", accountId: "remote-card", date: "2026-10-08T12:00:00Z", amount: 613.51, type: "DEBIT", status: "PENDING", description: "MERCADOLIVRE*MERCA03/03", currencyCode: "BRL", creditCardMetadata: { installmentNumber: 3, totalInstallments: 3 } },
+        // Airbnb 3x: 01 POSTED 225.23, 02 e 03 PENDING 225.22 empilhadas em 11-04
+        { id: "ab-1", accountId: "remote-card", date: "2026-11-04T12:00:00Z", amount: 225.23, type: "DEBIT", status: "POSTED", billId: "bill-2026-12", description: "AIRBNB * HMNCJDFSA01/03", currencyCode: "BRL", creditCardMetadata: { installmentNumber: 1, totalInstallments: 3 } },
+        { id: "ab-2", accountId: "remote-card", date: "2026-11-04T12:00:00Z", amount: 225.22, type: "DEBIT", status: "PENDING", description: "AIRBNB * HMNCJDFSA02/03", currencyCode: "BRL", creditCardMetadata: { installmentNumber: 2, totalInstallments: 3 } },
+        { id: "ab-3", accountId: "remote-card", date: "2026-11-04T12:00:00Z", amount: 225.22, type: "DEBIT", status: "PENDING", description: "AIRBNB * HMNCJDFSA03/03", currencyCode: "BRL", creditCardMetadata: { installmentNumber: 3, totalInstallments: 3 } },
+      ],
+      invalid: 0,
+    });
+    mocks.transaction.mockImplementation(async (callback) => callback({
+      select: mocks.select,
+      update: () => ({ set: () => ({ where: async () => {} }) }),
+      insert: (table: unknown) => ({
+        values: (rows: Array<Record<string, unknown>>) => {
+          if (table === transactions) inserted.push(...rows);
+          return { onConflictDoUpdate: async () => {} };
+        },
+      }),
+    }));
+
+    expect(await syncOpenFinanceForUser("owner", id, "manual")).toMatchObject({ ok: true, status: "UPDATED" });
+    const byExt = new Map(inserted.map((r) => [r.externalId as string, r]));
+
+    // Mercado Livre: POSTED intactos, PENDING 03/03 vai para 2026-12-08 / 2027-01
+    expect((byExt.get("ml-1")?.date as Date).toISOString().slice(0, 10)).toBe("2026-10-08");
+    expect(byExt.get("ml-1")?.invoiceRef).toBe("2026-11");
+    expect((byExt.get("ml-2")?.date as Date).toISOString().slice(0, 10)).toBe("2026-11-03");
+    expect(byExt.get("ml-2")?.invoiceRef).toBe("2026-12");
+    expect((byExt.get("ml-3")?.date as Date).toISOString().slice(0, 10)).toBe("2026-12-08");
+    expect(byExt.get("ml-3")?.invoiceRef).toBe("2027-01");
+
+    // Airbnb: POSTED intacto, PENDING 02 e 03 avançados mesmo com 1 centavo de diferença
+    expect((byExt.get("ab-1")?.date as Date).toISOString().slice(0, 10)).toBe("2026-11-04");
+    expect(byExt.get("ab-1")?.invoiceRef).toBe("2026-12");
+    expect((byExt.get("ab-2")?.date as Date).toISOString().slice(0, 10)).toBe("2026-12-04");
+    expect(byExt.get("ab-2")?.invoiceRef).toBe("2027-01");
+    expect((byExt.get("ab-3")?.date as Date).toISOString().slice(0, 10)).toBe("2027-01-04");
+    expect(byExt.get("ab-3")?.invoiceRef).toBe("2027-02");
+  });
+
+  it("auto-preenche dueDay via balanceDueDate ou moda de bills.dueDate e closingDay somente quando não nulo, sem zerar nem sobrescrever conta já configurada", async () => {
+    const runSyncWithCard = async (opts: {
+      localClosingDay: number | null;
+      localDueDay: number | null;
+      creditData?: Record<string, unknown>;
+      bills?: Array<{ id: string; dueDate: string; totalAmount: number; totalAmountCurrencyCode: string }>;
+    }) => {
+      const accountUpdates: Array<Record<string, unknown>> = [];
+      mocks.select.mockImplementation(() => {
+        let table: unknown, predicate: SQL;
+        const rows = () => {
+          if (table === openFinanceConnections) {
+            const params = new PgDialect().sqlToQuery(predicate).params;
+            return params.includes("owner") ? [{ ...connection }] : [];
+          }
+          if (table === accounts) {
+            return [{ id: "acc-card", name: "Cartão Itaú", type: "CREDIT_CARD", externalAccountId: "remote-card", closingDay: opts.localClosingDay, dueDay: opts.localDueDay }];
+          }
+          if (table === openFinanceCredentials) return [{ clientIdEnvelope: "test", clientSecretEnvelope: "test" }];
+          return [];
+        };
+        const query = {
+          from: (value: unknown) => { table = value; return query; },
+          innerJoin: () => query,
+          where: (value: SQL) => { predicate = value; return query; },
+          for: () => query,
+          limit: async () => rows(),
+          then: (resolve: (value: unknown[]) => unknown) => Promise.resolve(rows()).then(resolve),
+        };
+        return query;
+      });
+      mocks.remote.mockResolvedValue([{
+        id: "remote-card",
+        type: "CREDIT",
+        currencyCode: "BRL",
+        balance: 500,
+        creditData: opts.creditData ?? null,
+      }]);
+      mocks.bills.mockResolvedValue(opts.bills ?? []);
+      mocks.remoteTx.mockResolvedValue({ transactions: [], invalid: 0 });
+      mocks.transaction.mockImplementation(async (callback) => callback({
+        select: mocks.select,
+        update: (table: unknown) => ({
+          set: (values: Record<string, unknown>) => ({
+            where: async () => {
+              if (table === accounts) accountUpdates.push(values);
+            },
+          }),
+        }),
+        insert: () => ({ values: () => ({ onConflictDoUpdate: async () => {} }) }),
+      }));
+      const res = await syncOpenFinanceForUser("owner", id, "manual");
+      expect(res).toMatchObject({ ok: true, status: "UPDATED" });
+      return accountUpdates[0]!;
+    };
+
+    // 1) closingDay já configurado (1), dueDay vazio (null), balanceCloseDate null e bills [13/10, 10/11, 10/12] -> preenche dueDay=10 e NÃO zera closingDay
+    const upd1 = await runSyncWithCard({
+      localClosingDay: 1,
+      localDueDay: null,
+      creditData: { creditLimit: 10500, availableCreditLimit: 6200, balanceCloseDate: null, balanceDueDate: null },
+      bills: [
+        { id: "b1", dueDate: "2026-10-13T00:00:00Z", totalAmount: 1393.12, totalAmountCurrencyCode: "BRL" },
+        { id: "b2", dueDate: "2026-11-10T00:00:00Z", totalAmount: 1958.25, totalAmountCurrencyCode: "BRL" },
+        { id: "b3", dueDate: "2026-12-10T00:00:00Z", totalAmount: 1417.17, totalAmountCurrencyCode: "BRL" },
+      ],
+    });
+    expect(upd1.dueDay).toBe(10);
+    expect(upd1).not.toHaveProperty("closingDay");
+
+    // 2) Ambos vazios + balanceCloseDate e balanceDueDate presentes -> preenche ambos
+    vi.advanceTimersByTime(SYNC_COOLDOWN_MS + 1000);
+    claimed = false;
+    const upd2 = await runSyncWithCard({
+      localClosingDay: null,
+      localDueDay: null,
+      creditData: {
+        creditLimit: 10500,
+        availableCreditLimit: 6200,
+        balanceCloseDate: "2027-01-01T00:00:00",
+        balanceDueDate: "2027-01-10T00:00:00Z",
+      },
+    });
+    expect(upd2.closingDay).toBe(1);
+    expect(upd2.dueDay).toBe(10);
+
+    // 3) Ambos já configurados manualmente -> não sobrescreve
+    vi.advanceTimersByTime(SYNC_COOLDOWN_MS + 1000);
+    claimed = false;
+    const upd3 = await runSyncWithCard({
+      localClosingDay: 25,
+      localDueDay: 5,
+      creditData: {
+        creditLimit: 10500,
+        availableCreditLimit: 6200,
+        balanceCloseDate: "2027-01-01T00:00:00Z",
+        balanceDueDate: "2027-01-10T00:00:00Z",
+      },
+    });
+    expect(upd3).not.toHaveProperty("closingDay");
+    expect(upd3).not.toHaveProperty("dueDay");
   });
 });

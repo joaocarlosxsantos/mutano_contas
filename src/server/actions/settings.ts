@@ -5,15 +5,21 @@ import { translateServer } from "@/lib/i18n/dictionaries/server";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { z } from "zod";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray, or } from "drizzle-orm";
 import { db } from "@/db";
-import { accounts, categories, users } from "@/db/schema";
+import { accounts, categories, transactions, users } from "@/db/schema";
 import { requireUserId } from "@/lib/auth";
 import { getProfileRestriction } from "@/server/usage-profile";
 import { isUsageProfile } from "@/lib/usage-profile";
 import { onboardingCalibrationSchema } from "@/lib/onboarding";
 import { accountSchema } from "@/lib/account-schema";
 import { parseMoneyToCents, MAX_CENTS } from "@/lib/money";
+import {
+  clusterInstallmentItems,
+  MAX_INSTALLMENT_TOTAL,
+  normalizeInstallmentDescription,
+} from "@/lib/card-installments";
+import { invoiceRefForInstallment, resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { safeNameSchema, safeOptionalTextSchema } from "@/server/validation/sanitization";
 
 export type ActionState = { error?: string; ok?: boolean };
@@ -357,6 +363,140 @@ export async function deleteAccount(id: string): Promise<ActionState> {
   }
 }
 
+type RecalcInvoiceRow = {
+  id: string;
+  date: Date;
+  description: string;
+  amountCents: number;
+  invoiceRef: string | null;
+  installmentGroupId: string | null;
+  installmentNumber: number | null;
+  installmentTotal: number | null;
+};
+
+function computeRecalculatedInvoiceRefs(
+  rows: RecalcInvoiceRow[],
+  closingDay: number | null,
+  dueDay: number | null,
+): Map<string | null, string[]> {
+  const updatesByRef = new Map<string | null, string[]>();
+  const record = (row: RecalcInvoiceRow, nextRef: string | null) => {
+    if (nextRef === row.invoiceRef) return;
+    const list = updatesByRef.get(nextRef);
+    if (list) list.push(row.id);
+    else updatesByRef.set(nextRef, [row.id]);
+  };
+
+  const manualGroups = new Map<string, RecalcInvoiceRow[]>();
+  const ungroupedInstallments: RecalcInvoiceRow[] = [];
+  const standalone: RecalcInvoiceRow[] = [];
+
+  for (const row of rows) {
+    if (row.installmentGroupId) {
+      const list = manualGroups.get(row.installmentGroupId);
+      if (list) list.push(row);
+      else manualGroups.set(row.installmentGroupId, [row]);
+    } else if (
+      row.installmentNumber !== null &&
+      row.installmentTotal !== null &&
+      Number.isInteger(row.installmentNumber) &&
+      Number.isInteger(row.installmentTotal) &&
+      row.installmentNumber >= 1 &&
+      row.installmentTotal >= 2 &&
+      row.installmentTotal <= MAX_INSTALLMENT_TOTAL &&
+      row.installmentNumber <= row.installmentTotal
+    ) {
+      ungroupedInstallments.push(row);
+    } else {
+      standalone.push(row);
+    }
+  }
+
+  for (const row of standalone) {
+    const nextRef = resolveTransactionInvoiceRef({
+      accountType: "CREDIT_CARD",
+      closingDay,
+      dueDay,
+      date: row.date,
+    });
+    record(row, nextRef);
+  }
+
+  const processGroup = (group: RecalcInvoiceRow[]) => {
+    const sorted = [...group].sort((a, b) => {
+      const numDiff = (a.installmentNumber ?? Number.MAX_SAFE_INTEGER) - (b.installmentNumber ?? Number.MAX_SAFE_INTEGER);
+      if (numDiff !== 0) return numDiff;
+      return a.date.getTime() - b.date.getTime();
+    });
+    const anchor = sorted[0]!;
+    const anchorNumber = anchor.installmentNumber;
+    const anchorRef = resolveTransactionInvoiceRef({
+      accountType: "CREDIT_CARD",
+      closingDay,
+      dueDay,
+      date: anchor.date,
+    });
+
+    for (const row of sorted) {
+      let nextRef: string | null;
+      if (
+        anchorRef &&
+        anchorNumber !== null &&
+        row.installmentNumber !== null &&
+        row.installmentNumber >= anchorNumber
+      ) {
+        nextRef = invoiceRefForInstallment(anchorRef, 1 + (row.installmentNumber - anchorNumber));
+      } else {
+        nextRef = resolveTransactionInvoiceRef({
+          accountType: "CREDIT_CARD",
+          closingDay,
+          dueDay,
+          date: row.date,
+        });
+      }
+      record(row, nextRef);
+    }
+  };
+
+  for (const group of manualGroups.values()) {
+    processGroup(group);
+  }
+
+  if (ungroupedInstallments.length > 0) {
+    const clusters = clusterInstallmentItems(ungroupedInstallments, (row) => ({
+      bucketKey: `${normalizeInstallmentDescription(row.description, row.installmentNumber, row.installmentTotal)}|${row.installmentTotal}`,
+      amountAbs: Math.abs(row.amountCents),
+      installmentTotal: row.installmentTotal!,
+    }));
+    for (const cluster of clusters) {
+      const seenNumbers = new Set<number>();
+      let hasDuplicate = false;
+      for (const item of cluster.items) {
+        if (seenNumbers.has(item.installmentNumber!)) {
+          hasDuplicate = true;
+          break;
+        }
+        seenNumbers.add(item.installmentNumber!);
+      }
+      if (!hasDuplicate) {
+        processGroup(cluster.items);
+      } else {
+        for (const row of cluster.items) {
+          const nextRef = resolveTransactionInvoiceRef({
+            accountType: "CREDIT_CARD",
+            closingDay,
+            dueDay,
+            date: row.date,
+          });
+          record(row, nextRef);
+        }
+      }
+    }
+  }
+
+  return updatesByRef;
+}
+
 export async function updateAccount(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const locale = await import("@/lib/i18n/server").then(({ getLocale }) => getLocale()).catch(() => "pt-BR" as const);
   const userId = await requireUserId();
@@ -374,26 +514,88 @@ export async function updateAccount(_prev: ActionState, formData: FormData): Pro
   if (!parsed.success) return { error: translateServer(locale, parsed.error.issues[0]?.message ?? translateServer(locale, "Confira os campos.")) };
 
   const [existing] = await db
-    .select({ id: accounts.id, financeMode: accounts.financeMode })
+    .select({
+      id: accounts.id,
+      type: accounts.type,
+      financeMode: accounts.financeMode,
+      closingDay: accounts.closingDay,
+      dueDay: accounts.dueDay,
+    })
     .from(accounts)
     .where(and(eq(accounts.id, id), eq(accounts.userId, userId)))
     .limit(1);
   if (!existing) return { error: translateServer(locale, "Conta não encontrada.") };
-  if (existing.financeMode === "integracao") return { error: translateServer(locale, "Desvincule a conta em Configurações → Integração antes de alterar o tipo.") };
+  if (existing.financeMode === "integracao" && parsed.data.type !== existing.type) {
+    return { error: translateServer(locale, "Desvincule a conta em Configurações → Integração antes de alterar o tipo.") };
+  }
 
   const isCard = parsed.data.type === "CREDIT_CARD";
+  const nextClosingDay = isCard ? (parsed.data.closingDay ?? null) : null;
+  const nextDueDay = isCard ? (parsed.data.dueDay ?? null) : null;
+  const cycleChanged =
+    isCard && (nextClosingDay !== existing.closingDay || nextDueDay !== existing.dueDay);
 
-  await db
-    .update(accounts)
-    .set({
-      name: parsed.data.name,
-      type: parsed.data.type,
-      institution: parsed.data.institution || null,
-      color: parsed.data.color || "#294f59",
-      closingDay: isCard ? (parsed.data.closingDay ?? null) : null,
-      dueDay: isCard ? (parsed.data.dueDay ?? null) : null,
-    })
-    .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
+  await db.transaction(async (tx) => {
+    await tx
+      .update(accounts)
+      .set({
+        name: parsed.data.name,
+        type: parsed.data.type,
+        institution: parsed.data.institution || null,
+        color: parsed.data.color || "#294f59",
+        closingDay: nextClosingDay,
+        dueDay: nextDueDay,
+      })
+      .where(and(eq(accounts.id, id), eq(accounts.userId, userId)));
+
+    if (cycleChanged) {
+      const candidateRows = await tx
+        .select({
+          id: transactions.id,
+          date: transactions.date,
+          description: transactions.description,
+          amountCents: transactions.amountCents,
+          invoiceRef: transactions.invoiceRef,
+          installmentGroupId: transactions.installmentGroupId,
+          installmentNumber: transactions.installmentNumber,
+          installmentTotal: transactions.installmentTotal,
+        })
+        .from(transactions)
+        .where(
+          and(
+            eq(transactions.userId, userId),
+            eq(transactions.accountId, id),
+            eq(transactions.isCardPayment, false),
+            or(
+              eq(transactions.origin, "MANUAL"),
+              eq(transactions.externalStatus, "PENDING"),
+            ),
+          ),
+        );
+
+      const updatesByRef = computeRecalculatedInvoiceRefs(candidateRows, nextClosingDay, nextDueDay);
+      const updatedAt = new Date();
+      for (const [nextRef, txIds] of updatesByRef) {
+        for (let i = 0; i < txIds.length; i += 250) {
+          await tx
+            .update(transactions)
+            .set({ invoiceRef: nextRef, updatedAt })
+            .where(
+              and(
+                eq(transactions.userId, userId),
+                eq(transactions.accountId, id),
+                eq(transactions.isCardPayment, false),
+                or(
+                  eq(transactions.origin, "MANUAL"),
+                  eq(transactions.externalStatus, "PENDING"),
+                ),
+                inArray(transactions.id, txIds.slice(i, i + 250)),
+              ),
+            );
+        }
+      }
+    }
+  });
 
   revalidatePath("/", "layout");
   for (const path of [
@@ -404,6 +606,9 @@ export async function updateAccount(_prev: ActionState, formData: FormData): Pro
     "/painel",
     "/metas",
     "/recorrentes",
+    "/projecoes",
+    "/insights",
+    "/contas-a-pagar",
   ]) {
     revalidatePath(path);
   }

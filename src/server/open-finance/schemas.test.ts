@@ -1,6 +1,6 @@
 ﻿import { afterEach, describe, expect, it } from "vitest";
 import { decryptSecret, encryptSecret, secretFingerprint } from "./crypto";
-import { amountToCents, hasPossibleCardPaymentMatch, isCardPayment, isCompatiblePluggyAccount, isSettled, linkOpenFinanceAccountSchema, periodExpenseCents, shouldImportPluggyTransaction, transactionKind } from "./schemas";
+import { amountToCents, hasPossibleCardPaymentMatch, isCardPayment, isCompatiblePluggyAccount, isSettled, linkOpenFinanceAccountSchema, periodExpenseCents, pluggyAccountSchema, pluggyTransactionSchema, shouldImportPluggyTransaction, transactionKind } from "./schemas";
 
 const priorKey = process.env.APP_ENCRYPTION_KEY;
 afterEach(() => { if (priorKey === undefined) delete process.env.APP_ENCRYPTION_KEY; else process.env.APP_ENCRYPTION_KEY = priorKey; });
@@ -89,5 +89,78 @@ describe("Open Finance", () => {
     expect(() => decryptSecret(envelope, "user-a", "clientSecret")).toThrow();
     process.env.APP_ENCRYPTION_KEY = "invalida";
     expect(() => encryptSecret("x", "user-a", "clientSecret")).toThrow();
+  });
+
+  it("aceita datas ISO sem offset em optionalCardDate e descarta datas inválidas", () => {
+    const baseTx = {
+      id: "tx-1",
+      accountId: "acc-1",
+      description: "LITE   *Vivo Anual01/12",
+      date: "2026-12-02T12:00:00Z",
+      amount: 40,
+      currencyCode: "BRL",
+      type: "DEBIT" as const,
+      status: "PENDING" as const,
+    };
+
+    const naive = pluggyTransactionSchema.parse({
+      ...baseTx,
+      creditCardMetadata: {
+        installmentNumber: 1,
+        totalInstallments: 12,
+        purchaseDate: "2026-12-02T00:00:00",
+        billPostDate: "2026-12-02 15:30:00",
+        billForecastDate: "2027-01",
+      },
+    });
+    expect(naive.creditCardMetadata?.purchaseDate).toBe("2026-12-02T00:00:00");
+    expect(naive.creditCardMetadata?.billPostDate).toBe("2026-12-02 15:30:00");
+    expect(naive.creditCardMetadata?.billForecastDate).toBe("2027-01");
+
+    const dateOnly = pluggyTransactionSchema.parse({
+      ...baseTx,
+      creditCardMetadata: { purchaseDate: "2026-12-02" },
+    });
+    expect(dateOnly.creditCardMetadata?.purchaseDate).toBe("2026-12-02");
+
+    const invalidDate = pluggyTransactionSchema.parse({
+      ...baseTx,
+      creditCardMetadata: { purchaseDate: "2026-02-31T00:00:00", billPostDate: "invalida" },
+    });
+    expect(invalidDate.creditCardMetadata?.purchaseDate).toBeNull();
+    expect(invalidDate.creditCardMetadata?.billPostDate).toBeNull();
+  });
+
+  it("lê creditData.balanceCloseDate e balanceDueDate no pluggyAccountSchema", () => {
+    const parsed = pluggyAccountSchema.parse({
+      id: "acc-card-1",
+      itemId: "item-1",
+      type: "CREDIT",
+      currencyCode: "BRL",
+      balance: 4297.63,
+      creditData: {
+        creditLimit: 10500,
+        availableCreditLimit: 6202.37,
+        balanceCloseDate: "2027-01-01T00:00:00",
+        balanceDueDate: "2027-01-10T00:00:00Z",
+      },
+    });
+    expect(parsed.creditData?.balanceCloseDate).toBe("2027-01-01T00:00:00");
+    expect(parsed.creditData?.balanceDueDate).toBe("2027-01-10T00:00:00Z");
+
+    const withNullClose = pluggyAccountSchema.parse({
+      id: "acc-card-2",
+      itemId: "item-1",
+      type: "CREDIT",
+      currencyCode: "BRL",
+      creditData: {
+        creditLimit: 5000,
+        availableCreditLimit: 4000,
+        balanceCloseDate: null,
+        balanceDueDate: "2027-01-10",
+      },
+    });
+    expect(withNullClose.creditData?.balanceCloseDate).toBeNull();
+    expect(withNullClose.creditData?.balanceDueDate).toBe("2027-01-10");
   });
 });
