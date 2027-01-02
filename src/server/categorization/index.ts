@@ -134,7 +134,13 @@ export function categorizeDeterministic(
   ownAccountNames: readonly string[] = [],
 ): CategorizationResult {
   const normalized = normalizeDescription(input.description);
-  if (transferMatches(input.description, ownAccountNames) || isInvestmentTransferDescription(input.description, input.operationType)) {
+  if (
+    transferMatches(input.description, ownAccountNames)
+    || isInvestmentTransferDescription(input.description, input.operationType, {
+      accountType: input.accountType,
+      kind: input.kind,
+    })
+  ) {
     return { normalizedKey: normalized.key, categoryId: null, nature: null, isTransfer: true, suggestIsCardPayment: false, layer: "rule" };
   }
   const cardPayment = cardPaymentMatches(input);

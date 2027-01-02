@@ -297,5 +297,74 @@ describe("card-summary (TDD para /cartao)", () => {
       expect(formatted).toContain("Próxima fatura (2027-02)");
       expect(formatted).toContain("603,68");
     });
+
+    it("Ressalva Pacote 1 (#5): sem availableCreditCents do banco, desconta fatura fechada + aberta do limite disponível", async () => {
+      let selectCallCount = 0;
+      const mockConn = {
+        select: vi.fn().mockImplementation(() => {
+          selectCallCount++;
+          const currentCall = selectCallCount;
+          const chain = {
+            from: vi.fn().mockImplementation(() => chain),
+            innerJoin: vi.fn().mockImplementation(() => chain),
+            where: vi.fn().mockImplementation(() => ({
+              limit: vi.fn().mockImplementation(() => {
+                if (currentCall === 1) {
+                  return Promise.resolve([
+                    {
+                      id: "card-itau",
+                      name: "Cartão Itaú",
+                      institution: "Itaú",
+                      closingDay: 1,
+                      dueDay: 10,
+                      creditLimitCents: 1_050_000,
+                      availableCreditCents: null,
+                    },
+                  ]);
+                }
+                return Promise.resolve([]);
+              }),
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([]),
+              }),
+              then: vi.fn().mockImplementation((resolve) => {
+                if (currentCall === 2) {
+                  return Promise.resolve([
+                    {
+                      accountId: "card-itau",
+                      accountType: "CREDIT_CARD",
+                      kind: "INCOME",
+                      amountCents: 400_000,
+                      date: new Date("2026-12-28T12:00:00Z"),
+                      description: "PAGAMENTO COM SALDO",
+                      isCardPayment: true,
+                      isTransfer: false,
+                      invoiceRef: null,
+                      externalStatus: "PENDING",
+                    },
+                  ]).then(resolve);
+                }
+                if (currentCall === 4) return Promise.resolve([{ total: 726_905 }]).then(resolve);
+                if (currentCall === 6) return Promise.resolve([{ total: 60_368 }]).then(resolve);
+                return Promise.resolve([]).then(resolve);
+              }),
+            })),
+          };
+          return chain;
+        }),
+      };
+
+      const cards = await loadCardSummariesData(
+        "user-itau",
+        mockConn as unknown as Parameters<typeof loadCardSummariesData>[1],
+        new Date("2027-01-02T15:00:00Z"),
+      );
+
+      expect(cards[0]).toMatchObject({
+        invoiceCents: 326_905,
+        nextInvoiceCents: 60_368,
+        availableLimitCents: 1_050_000 - (326_905 + 60_368),
+      });
+    });
   });
 });

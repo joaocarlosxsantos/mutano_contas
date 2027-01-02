@@ -38,6 +38,7 @@ import { TransactionList } from "./transaction-list";
 import { ReceivablesSection } from "./receivables-section";
 import { Filters } from "./filters";
 import { LancamentosHeaderActions } from "./lancamentos-header-actions";
+import { computeMultiCardInvoiceTotals } from "./invoice-totals";
 
 async function resolveLocale(): Promise<Locale> {
   try {
@@ -266,6 +267,7 @@ export default async function TransactionsPage({
   const sobrouCents = entrouCents - saiuCents;
 
   let cardPaidCents = 0;
+  let cardRemainingCents = Math.max(0, cartaoCents - cardPaidCents);
   if (isCardInvoiceView) {
     const targetCards = selectedAccount?.type === "CREDIT_CARD" ? [selectedAccount] : cardAccounts;
     if (targetCards.length > 0) {
@@ -286,33 +288,41 @@ export default async function TransactionsPage({
       }));
       const fallbackStart = refStart.toISOString().slice(0, 10);
       const fallbackEnd = new Date(refEnd.getTime() - 1).toISOString().slice(0, 10);
+      const paidByCardId = new Map<string, number>();
 
       for (const targetCard of targetCards) {
         const dueDate = invoiceDueDateForRef(refStr, targetCard.dueDay);
         const bounds = dueDate
           ? invoiceCycleBoundsFromDueDate(dueDate, targetCard.closingDay, targetCard.dueDay)
           : null;
-        cardPaidCents += computeCardInvoicePaidCents(
-          {
-            cardId: targetCard.id,
-            cardName: targetCard.name,
-            institution: targetCard.institution,
-            invoiceRef: refStr,
-            dueDate,
-            periodStart: bounds?.periodStart ?? fallbackStart,
-            closesOn: bounds?.closesOn ?? fallbackEnd,
-          },
-          paymentCandidates,
-          { cardCount: cardAccounts.length, allCards },
+        paidByCardId.set(
+          targetCard.id,
+          computeCardInvoicePaidCents(
+            {
+              cardId: targetCard.id,
+              cardName: targetCard.name,
+              institution: targetCard.institution,
+              invoiceRef: refStr,
+              dueDate,
+              periodStart: bounds?.periodStart ?? fallbackStart,
+              closesOn: bounds?.closesOn ?? fallbackEnd,
+            },
+            paymentCandidates,
+            { cardCount: cardAccounts.length, allCards },
+          ),
         );
       }
+
+      const totals = computeMultiCardInvoiceTotals(targetCards, card, paidByCardId);
+      cardPaidCents = totals.paidCents;
+      cardRemainingCents = totals.remainingCents;
     } else {
       cardPaidCents = plain
         .filter((t) => !t.isTransfer && t.isCard && t.isCardPayment && t.kind === "INCOME")
         .reduce((acc, t) => acc + t.amountCents, 0);
+      cardRemainingCents = Math.max(0, cartaoCents - cardPaidCents);
     }
   }
-  const cardRemainingCents = Math.max(0, cartaoCents - cardPaidCents);
 
   return (
     <>

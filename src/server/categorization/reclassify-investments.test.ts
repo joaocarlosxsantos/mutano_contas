@@ -21,6 +21,10 @@ describe("reclassify-investments", () => {
     expect(isInvestmentTransferDescription("Taxa de administração fundo")).toBe(false);
     expect(isInvestmentTransferDescription("Rendimento CDB", "INVESTMENT")).toBe(false);
     expect(isInvestmentTransferDescription("RENDIMENTO COFRINHOS")).toBe(false);
+    // COFRINHO(S) isolado em compra de cartão de crédito não é transferência de investimento
+    expect(isInvestmentTransferDescription("LOJA DOS COFRINHOS", null, { accountType: "CREDIT_CARD", kind: "EXPENSE" })).toBe(false);
+    expect(isInvestmentTransferDescription("COFRINHO KIDS", null, { accountType: "CREDIT_CARD", kind: "EXPENSE" })).toBe(false);
+    expect(isInvestmentTransferDescription("COFRINHOS", null, { accountType: "CHECKING", kind: "EXPENSE" })).toBe(true);
   });
 
   it("reclassifica em lote apenas registros elegíveis e filtra por userId", async () => {
@@ -29,10 +33,11 @@ describe("reclassify-investments", () => {
     const updatePredicates: SQL[] = [];
 
     const rows = [
-      { id: "tx-1", description: "APLICACAO CDB", accountType: "CHECKING" },
-      { id: "tx-2", description: "IOF RESGATE CDB", accountType: "INVESTMENT" },
-      { id: "tx-3", description: "MOVIMENTACAO", accountType: "INVESTMENT" },
-      { id: "tx-4", description: "SUPERMERCADO", accountType: "CHECKING" },
+      { id: "tx-1", description: "APLICACAO CDB", accountType: "CHECKING", kind: "EXPENSE" },
+      { id: "tx-2", description: "IOF RESGATE CDB", accountType: "INVESTMENT", kind: "EXPENSE" },
+      { id: "tx-3", description: "MOVIMENTACAO", accountType: "INVESTMENT", kind: "EXPENSE" },
+      { id: "tx-4", description: "SUPERMERCADO", accountType: "CHECKING", kind: "EXPENSE" },
+      { id: "tx-5", description: "LOJA DOS COFRINHOS", accountType: "CREDIT_CARD", kind: "EXPENSE" },
     ];
 
     const connection = {
@@ -62,7 +67,7 @@ describe("reclassify-investments", () => {
     const result = await reclassifyInvestmentTransfers("user-123", connection);
 
     expect(result).toEqual({
-      scanned: 4,
+      scanned: 5,
       updated: 2,
       updatedIds: ["tx-1", "tx-3"],
     });

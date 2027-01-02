@@ -193,8 +193,8 @@ export async function getCashFlowTimeline(
 
   const civilToday = getCivilToday(now);
   const horizonEndCivil = new Date(civilToday.getTime() + HORIZON_DAYS * 86_400_000);
-  const ofInvoiceKeys = new Set(invoiceRows.map((row) => `${row.accountId}:${row.invoiceRef}`));
   const activeInvoices = invoiceRows.filter((row) => (row.totalAmountCents ?? 0) > 0);
+  const ofInvoiceKeys = new Set(activeInvoices.map((row) => `${row.accountId}:${row.invoiceRef}`));
 
   type FallbackInvoiceTarget = {
     accountId: string;

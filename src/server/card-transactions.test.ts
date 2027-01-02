@@ -39,6 +39,10 @@ beforeEach(() => {
 
 it("lista a fatura de novembro a partir de 30/10, em ordem de data da parcela", async () => {
   query.mockImplementation(async (statement: string, params: unknown[]) => {
+    // Query auxiliar de pagamentos sem invoiceRef na janela -31d/+6d
+    if (statement.includes('"transactions"."invoice_ref" is null') && !statement.includes('"transactions"."invoice_ref" =')) {
+      return { rows: [] };
+    }
     const rows = statement.includes('"transactions"."invoice_ref" =')
       ? purchases.filter((purchase) => purchase.invoiceRef === params.find((param) => param === "2026-11"))
       : purchases.filter((purchase) => purchase.date.getUTCMonth() === 10);
@@ -70,9 +74,10 @@ it("usa a fatura no filtro mensal de um cartão e mantém datas no período expl
   expect(query.mock.calls[1][0]).toContain('"transactions"."date" asc');
 
   await getTransactions("owner", { ref, accountId: "card", dateFrom: "2026-11-01", dateTo: "2026-11-10" });
-  expect(query).toHaveBeenCalledTimes(3);
-  expect(query.mock.calls[2][0]).not.toContain('"transactions"."invoice_ref" =');
-  expect(query.mock.calls[2][0]).toContain('"transactions"."date" desc');
+  expect(query).toHaveBeenCalledTimes(4);
+  expect(query.mock.calls[2][0]).toContain('"transactions"."invoice_ref" is null');
+  expect(query.mock.calls[3][0]).not.toContain('"transactions"."invoice_ref" =');
+  expect(query.mock.calls[3][0]).toContain('"transactions"."date" desc');
 });
 
   it("o /cartao mostra só compras ocorridas, incluindo a 1ª parcela na data da compra", async () => {

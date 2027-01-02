@@ -1,6 +1,6 @@
 ﻿import { cache } from "react";
 import { redirect } from "next/navigation";
-import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import {
   accounts as accountsTable,
@@ -650,7 +650,9 @@ function escapeLikePattern(value: string): string {
 export async function getTransactions(userId: string, filters: TransactionFilters, take = 300) {
   const safeTake = Number.isFinite(take) ? Math.min(Math.max(1, Math.trunc(take)), 5000) : 300;
   const conditions = [eq(txTable.userId, userId)];
+  const sharedConditions = [eq(txTable.userId, userId)];
   let byInvoice = false;
+  let invoicePaymentWindow: { start: Date; end: Date } | null = null;
 
   if (filters.dateFrom && filters.dateTo) {
     const start = new Date(`${filters.dateFrom}T00:00:00.000Z`);
@@ -669,22 +671,23 @@ export async function getTransactions(userId: string, filters: TransactionFilter
     const dateFilter = and(gte(txTable.date, start), lt(txTable.date, end))!;
     if (byInvoice) {
       const refStr = monthRefToParam(filters.ref);
-      const paymentLookbackStart = new Date(start.getTime() - 31 * 86_400_000);
-      const paymentLookaheadEnd = new Date(end.getTime() + 6 * 86_400_000);
+      invoicePaymentWindow = {
+        start: new Date(start.getTime() - 31 * 86_400_000),
+        end: new Date(end.getTime() + 6 * 86_400_000),
+      };
+      // Query principal traz apenas linhas da fatura (por invoiceRef ou compras/não-pagamentos do mês).
+      // Pagamentos INCOME sem invoiceRef na janela -31d/+6d são buscados em consulta auxiliar separada
+      // para não consumirem o `limit(safeTake)` da fatura nem vazarem linhas EXPENSE fora do mês.
       conditions.push(
         or(
           eq(txTable.invoiceRef, refStr),
           and(
             isNull(txTable.invoiceRef),
-            eq(txTable.isCardPayment, false),
-            notCardInvoicePaymentSql(txTable, accountsTable),
+            or(
+              ne(txTable.kind, "INCOME"),
+              and(eq(txTable.isCardPayment, false), notCardInvoicePaymentSql(txTable, accountsTable)),
+            ),
             dateFilter,
-          ),
-          and(
-            isNull(txTable.invoiceRef),
-            or(eq(txTable.isCardPayment, true), isCardInvoicePaymentSql(txTable, accountsTable)),
-            gte(txTable.date, paymentLookbackStart),
-            lt(txTable.date, paymentLookaheadEnd),
           ),
         )!,
       );
@@ -711,44 +714,64 @@ export async function getTransactions(userId: string, filters: TransactionFilter
       )!,
     );
   }
-  if (filters.accountId) conditions.push(eq(txTable.accountId, filters.accountId));
-  if (filters.accountKind === "CARD") conditions.push(eq(accountsTable.type, "CREDIT_CARD"));
-  else if (filters.accountKind === "OTHER") conditions.push(sql`${accountsTable.type} <> 'CREDIT_CARD'`);
+  if (filters.accountId) {
+    conditions.push(eq(txTable.accountId, filters.accountId));
+    sharedConditions.push(eq(txTable.accountId, filters.accountId));
+  }
+  if (filters.accountKind === "CARD") {
+    conditions.push(eq(accountsTable.type, "CREDIT_CARD"));
+    sharedConditions.push(eq(accountsTable.type, "CREDIT_CARD"));
+  } else if (filters.accountKind === "OTHER") {
+    conditions.push(sql`${accountsTable.type} <> 'CREDIT_CARD'`);
+    sharedConditions.push(sql`${accountsTable.type} <> 'CREDIT_CARD'`);
+  }
   if (filters.kind) conditions.push(eq(txTable.kind, filters.kind));
-  if (filters.nature) conditions.push(eq(txTable.nature, filters.nature));
-  if (filters.search) conditions.push(ilike(txTable.description, `%${escapeLikePattern(filters.search)}%`));
+  if (filters.nature) {
+    conditions.push(eq(txTable.nature, filters.nature));
+    sharedConditions.push(eq(txTable.nature, filters.nature));
+  }
+  if (filters.search) {
+    const searchCond = ilike(txTable.description, `%${escapeLikePattern(filters.search)}%`);
+    conditions.push(searchCond);
+    sharedConditions.push(searchCond);
+  }
   const validExternalStatus = or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED"), eq(txTable.externalStatus, "PENDING"));
-  if (validExternalStatus) conditions.push(validExternalStatus);
+  if (validExternalStatus) {
+    conditions.push(validExternalStatus);
+    sharedConditions.push(validExternalStatus);
+  }
+
+  const selectFields = {
+    id: txTable.id,
+    date: txTable.date,
+    description: txTable.description,
+    amountCents: txTable.amountCents,
+    kind: txTable.kind,
+    nature: txTable.nature,
+    notes: txTable.notes,
+    categoryId: txTable.categoryId,
+    categoryName: categoriesTable.name,
+    categoryColor: categoriesTable.color,
+    accountId: txTable.accountId,
+    accountName: accountsTable.name,
+    accountType: accountsTable.type,
+    accountFinanceMode: accountsTable.financeMode,
+    isTransfer: txTable.isTransfer,
+    isCardPayment: txTable.isCardPayment,
+    transferGroupId: txTable.transferGroupId,
+    recurringRuleId: txTable.recurringRuleId,
+    installmentGroupId: txTable.installmentGroupId,
+    installmentNumber: txTable.installmentNumber,
+    installmentTotal: txTable.installmentTotal,
+    externalStatus: txTable.externalStatus,
+    origin: txTable.origin,
+    invoiceRef: txTable.invoiceRef,
+    accountClosingDay: accountsTable.closingDay,
+    accountDueDay: accountsTable.dueDay,
+  };
 
   const rows = await db
-    .select({
-      id: txTable.id,
-      date: txTable.date,
-      description: txTable.description,
-      amountCents: txTable.amountCents,
-      kind: txTable.kind,
-      nature: txTable.nature,
-      notes: txTable.notes,
-      categoryId: txTable.categoryId,
-      categoryName: categoriesTable.name,
-      categoryColor: categoriesTable.color,
-      accountId: txTable.accountId,
-      accountName: accountsTable.name,
-      accountType: accountsTable.type,
-      accountFinanceMode: accountsTable.financeMode,
-      isTransfer: txTable.isTransfer,
-      isCardPayment: txTable.isCardPayment,
-      transferGroupId: txTable.transferGroupId,
-      recurringRuleId: txTable.recurringRuleId,
-      installmentGroupId: txTable.installmentGroupId,
-      installmentNumber: txTable.installmentNumber,
-      installmentTotal: txTable.installmentTotal,
-      externalStatus: txTable.externalStatus,
-      origin: txTable.origin,
-      invoiceRef: txTable.invoiceRef,
-      accountClosingDay: accountsTable.closingDay,
-      accountDueDay: accountsTable.dueDay,
-    })
+    .select(selectFields)
     .from(txTable)
     .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
     .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
@@ -759,7 +782,46 @@ export async function getTransactions(userId: string, filters: TransactionFilter
   if (byInvoice && filters.ref) {
     const refStr = monthRefToParam(filters.ref);
     const { start, end } = monthRange(filters.ref);
-    return rows.filter((row) => {
+    let mergedRows = rows;
+
+    if (
+      invoicePaymentWindow
+      && !filters.uncategorized
+      && !filters.categoryId
+      && filters.kind !== "EXPENSE"
+    ) {
+      const auxPaymentRows = await db
+        .select(selectFields)
+        .from(txTable)
+        .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
+        .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
+        .where(
+          and(
+            ...sharedConditions,
+            isNull(txTable.invoiceRef),
+            eq(txTable.kind, "INCOME"),
+            or(eq(txTable.isCardPayment, true), isCardInvoicePaymentSql(txTable, accountsTable)),
+            gte(txTable.date, invoicePaymentWindow.start),
+            lt(txTable.date, invoicePaymentWindow.end),
+          ),
+        )
+        .orderBy(...transactionDateOrder("asc"))
+        .limit(200);
+
+      if (auxPaymentRows.length > 0) {
+        const seenIds = new Set(rows.map((r) => r.id));
+        const extra = auxPaymentRows.filter((r) => !seenIds.has(r.id));
+        if (extra.length > 0) {
+          mergedRows = [...rows, ...extra].sort((a, b) => {
+            const ta = (a.date instanceof Date ? a.date : new Date(a.date)).getTime();
+            const tb = (b.date instanceof Date ? b.date : new Date(b.date)).getTime();
+            return ta - tb || a.id.localeCompare(b.id);
+          });
+        }
+      }
+    }
+
+    return mergedRows.filter((row) => {
       if (row.invoiceRef) return true;
       const isCardPaymentLine = isCardInvoicePaymentTransaction({
         accountType: row.accountType,
@@ -1982,7 +2044,7 @@ export async function getCreditCardsOverview(
       card.creditLimitCents !== null && card.creditLimitCents !== undefined
         ? card.availableCreditCents !== null && card.availableCreditCents !== undefined
           ? Math.max(0, card.creditLimitCents - card.availableCreditCents)
-          : invoiceCents
+          : invoiceCents + (nextInvoiceCents ?? 0)
         : null;
 
     return {

@@ -54,6 +54,8 @@ export type ForecastBill = {
 };
 
 const DAY = 86_400_000;
+/** Tolerância em dias corridos após o dia esperado da renda (cobre 5º dia útil / atrasos curtos). */
+const LATE_INCOME_GRACE_DAYS = 3;
 const stamp = (day: string) => new Date(`${day}T00:00:00Z`).getTime();
 const iso = (time: number) => new Date(time).toISOString().slice(0, 10);
 const sum = (rows: { amountCents: number }[]) => rows.reduce((n, r) => n + r.amountCents, 0);
@@ -267,14 +269,11 @@ export function spendingForecast(input: {
       // realizados em meses anteriores para não inflar o mês atual com o que já saiu do caixa antes);
       // o fluxo de caixa / pendente (pendingCardInvoicesCents) usa o saldo restante em aberto.
       const paidBeforeMonth = Math.max(0, cycle.paidBeforeMonthCents ?? 0);
-      const grossInMonthBase =
-        cycle.grossCycleCents != null && cycle.grossCycleCents > 0
-          ? Math.max(0, cycle.grossCycleCents - paidBeforeMonth)
-          : 0;
-      const grossForForecast =
-        grossInMonthBase > 0
-          ? Math.max(cycle.invoiceTotalCents, grossInMonthBase)
-          : cycle.invoiceTotalCents;
+      const grossBase = Math.max(
+        cycle.invoiceTotalCents,
+        cycle.grossCycleCents != null && cycle.grossCycleCents > 0 ? cycle.grossCycleCents : 0,
+      );
+      const grossForForecast = Math.max(0, grossBase - paidBeforeMonth);
       if (grossForForecast > 0) {
         coveredCycleAccountIds.add(cycle.accountId);
         openInvoiceExtraCommitments.push({
@@ -417,7 +416,7 @@ export function spendingForecast(input: {
         ?? 5;
       const expectedIncomeDate = clampDueDate(year, monthIdx, expectedDay);
       const expectedIncomeStamp = stamp(expectedIncomeDate);
-      if (expectedIncomeStamp >= time && expectedIncomeStamp < windowEnd) {
+      if (expectedIncomeStamp + LATE_INCOME_GRACE_DAYS * DAY >= time && expectedIncomeStamp < windowEnd) {
         const remainingExpected = Math.max(0, input.expectedIncomeCents - received - windowIncome);
         windowIncome += remainingExpected;
       }

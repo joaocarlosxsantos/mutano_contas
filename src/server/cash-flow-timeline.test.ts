@@ -258,4 +258,42 @@ describe("getCashFlowTimeline", () => {
     expect(result?.summary30.totalOutflowsCents).toBe(326_905 + 330_613);
     expect(result?.summary60.totalOutflowsCents).toBe(326_905 + 330_613 + 60_368);
   });
+
+  it("Ressalva Pacote 1 (#3): fatura Open Finance com total nulo ou zero não bloqueia o fallback quando há compras no ciclo", async () => {
+    mockGetBalances.mockResolvedValue({
+      accounts: [{ id: "chk-1", name: "Itaú", type: "CHECKING", balanceCents: 500_000 }],
+      availableCents: 500_000,
+    });
+
+    query.mockImplementation(async (statement: string) => {
+      if (statement.includes('from "open_finance_invoices"')) {
+        // Linha com total nulo e linha com total zero não devem bloquear o fallback
+        return {
+          rows: [
+            ["card-itau", "2027-01", "Cartão Itaú", "Itaú", 1, 10, "2027-01-10T00:00:00.000Z", null],
+            ["card-itau", "2027-02", "Cartão Itaú", "Itaú", 1, 10, "2027-02-10T00:00:00.000Z", 0],
+          ],
+        };
+      }
+      if (statement.includes('from "accounts"')) {
+        return { rows: [["card-itau", "Cartão Itaú", "Itaú", 1, 10]] };
+      }
+      if (statement.includes('from "users"')) {
+        return { rows: [[0]] };
+      }
+      if (statement.includes('from "transactions"') && !statement.includes('join "accounts"')) {
+        return {
+          rows: [
+            ["card-itau", "2027-01", "2026-12-15T12:00:00.000Z", "EXPENSE", 150_000],
+            ["card-itau", "2027-02", "2027-01-02T12:00:00.000Z", "EXPENSE", 45_000],
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+
+    const result = await getCashFlowTimeline("user-itau", new Date("2027-01-02T15:00:00Z"));
+    expect(result?.points.find((p) => p.date === "2027-01-10")?.outflowsCents).toBe(150_000);
+    expect(result?.points.find((p) => p.date === "2027-02-10")?.outflowsCents).toBe(45_000);
+  });
 });

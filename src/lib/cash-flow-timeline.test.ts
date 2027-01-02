@@ -352,4 +352,51 @@ describe("buildCashFlowTimeline", () => {
     expect(afterSalary.points.find((p) => p.date === "2027-01-05")?.inflowsCents).toBe(0);
     expect(afterSalary.points.find((p) => p.date === "2027-02-05")?.inflowsCents).toBe(520_000);
   });
+
+  it("Ressalvas Pacote 1 (#1 e #2): salário atrasado em 06/01 e regra de receita encerrada preservam renda esperada", () => {
+    // Salário atrasado em 06/01 (esperado dia 5) ainda projeta em 06/01 e em 05/02
+    const lateSalary = buildCashFlowTimeline({
+      today: "2027-01-06",
+      startingBalanceCents: 103_558,
+      scheduledTransactions: [],
+      recurringRules: [
+        // Regra de receita encerrada em 06/2026 não deve anular a renda esperada de 2027
+        {
+          id: "rule-old-income",
+          description: "Freela antigo",
+          amountCents: 10_000,
+          kind: "INCOME",
+          dayOfMonth: 10,
+          startYear: 2026,
+          startMonth: 1,
+          endYear: 2026,
+          endMonth: 6,
+        },
+      ],
+      bills: [],
+      cardInvoices: [],
+      expectedMonthlyIncomeCents: 520_000,
+    });
+
+    expect(lateSalary.points.find((p) => p.date === "2027-01-06")?.inflowsCents).toBe(520_000);
+    expect(lateSalary.points.find((p) => p.date === "2027-02-05")?.inflowsCents).toBe(520_000);
+    expect(lateSalary.summary30.totalInflowsCents).toBe(1_040_000);
+    expect(lateSalary.summary60.totalInflowsCents).toBe(1_560_000);
+
+    // Se o salário já caiu em 05/01, não duplica em 06/01 (mantém apenas 05/02 e 05/03 em 60d)
+    const paidOnTime = buildCashFlowTimeline({
+      today: "2027-01-06",
+      startingBalanceCents: 623_558,
+      scheduledTransactions: [
+        { date: "2027-01-05", description: "Salário", amountCents: 520_000, kind: "INCOME" },
+      ],
+      recurringRules: [],
+      bills: [],
+      cardInvoices: [],
+      expectedMonthlyIncomeCents: 520_000,
+    });
+    expect(paidOnTime.points.find((p) => p.date === "2027-01-06")?.inflowsCents).toBe(0);
+    expect(paidOnTime.summary30.totalInflowsCents).toBe(520_000);
+    expect(paidOnTime.summary60.totalInflowsCents).toBe(1_040_000);
+  });
 });

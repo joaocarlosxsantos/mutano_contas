@@ -31,6 +31,7 @@ export async function reclassifyInvestmentTransfers(
       id: transactions.id,
       description: transactions.description,
       accountType: accounts.type,
+      kind: transactions.kind,
     })
     .from(transactions)
     .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, transactions.userId)))
@@ -39,7 +40,12 @@ export async function reclassifyInvestmentTransfers(
   const updatedIds: string[] = [];
   for (const row of rows) {
     const operationType = row.accountType === "INVESTMENT" ? "INVESTMENT" : null;
-    if (isInvestmentTransferDescription(row.description, operationType)) {
+    if (
+      isInvestmentTransferDescription(row.description, operationType, {
+        accountType: row.accountType,
+        kind: row.kind,
+      })
+    ) {
       updatedIds.push(row.id);
     }
   }

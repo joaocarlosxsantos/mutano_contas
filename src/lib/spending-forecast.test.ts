@@ -516,4 +516,65 @@ describe("Previsão robusta do Telegram", () => {
     // windowIncome não é inflado pelo estorno PENDING de +R$ 2,50
     expect(result.daily.availableForRestOfMonthCents).toBe(200_000);
   });
+
+  it("Ressalvas Pacote 1 (#1 e #4): salário atrasado em 06/01 entra na janela e fatura publicada no Open Finance mantém desconto do pago no mês anterior", () => {
+    const entries = [
+      entry("2026-12-04", 510_239, { kind: "INCOME", description: "Salário dez", accountId: "chk-1" }),
+      entry("2026-12-20", 726_905, {
+        accountId: "card-itau",
+        accountType: "CREDIT_CARD",
+        invoiceRef: "2027-01",
+        externalStatus: "POSTED",
+        description: "Compras fatura jan",
+      }),
+    ];
+
+    // Em 06/01 (salário esperado dia 4 atrasou 2 dias) com fatura publicada (total bruto 726.905, 400.000 pagos em dez)
+    const publishedGross = spendingForecast({
+      today: "2027-01-06",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 520_000,
+      availableBalanceCents: 103_558,
+      creditCardCycles: [{
+        accountId: "card-itau",
+        closingDay: 1,
+        dueDay: 10,
+        invoiceTotalCents: 726_905,
+        invoiceRef: "2027-01",
+        invoiceDueDate: "2027-01-10",
+        paidCents: 400_000,
+        paidBeforeMonthCents: 400_000,
+        grossCycleCents: 726_905,
+      }],
+    });
+
+    // Gasto projetado no mês permanece 326.905 (não salta para 726.905 ao publicar a fatura)
+    expect(publishedGross.forecast.projectedExpenseCents).toBe(326_905);
+    expect(publishedGross.reservedCommitmentsCents).toBe(326_905);
+    // Renda esperada de 520.000 ainda entra no disponível em 06/01 -> 103.558 + 520.000 - 326.905 = 296.653
+    expect(publishedGross.daily.availableForRestOfMonthCents).toBe(103_558 + 520_000 - 326_905);
+
+    // Se a Pluggy devolver total líquido (326.905), também mantém 326.905 sem abater duas vezes
+    const publishedNet = spendingForecast({
+      today: "2027-01-06",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 520_000,
+      availableBalanceCents: 103_558,
+      creditCardCycles: [{
+        accountId: "card-itau",
+        closingDay: 1,
+        dueDay: 10,
+        invoiceTotalCents: 326_905,
+        invoiceRef: "2027-01",
+        invoiceDueDate: "2027-01-10",
+        paidCents: 400_000,
+        paidBeforeMonthCents: 400_000,
+        grossCycleCents: 726_905,
+      }],
+    });
+    expect(publishedNet.forecast.projectedExpenseCents).toBe(326_905);
+    expect(publishedNet.reservedCommitmentsCents).toBe(326_905);
+  });
 });

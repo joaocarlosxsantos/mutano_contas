@@ -307,7 +307,7 @@ export async function loadCardSummariesData(
       if (card.availableCreditCents !== null && card.availableCreditCents !== undefined) {
         availableLimitCents = card.availableCreditCents;
       } else if (card.creditLimitCents !== null && card.creditLimitCents !== undefined) {
-        availableLimitCents = Math.max(0, card.creditLimitCents - invoiceCents);
+        availableLimitCents = Math.max(0, card.creditLimitCents - (invoiceCents + (nextInvoiceCents ?? 0)));
       }
 
       // 4. Últimas 5 compras

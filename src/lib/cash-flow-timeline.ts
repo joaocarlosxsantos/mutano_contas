@@ -101,6 +101,8 @@ export type CashFlowTimelineResult = {
 
 const MS_PER_DAY = 86_400_000;
 const MAX_DAILY_EVENTS = 5;
+/** Tolerância em dias corridos após o dia esperado da renda (cobre 5º dia útil / atrasos curtos). */
+const LATE_INCOME_GRACE_DAYS = 3;
 
 function parseYmdUtc(ymd: string): { year: number; month: number; day: number; ms: number } {
   const [y, m, d] = ymd.split("-").map(Number);
@@ -265,17 +267,22 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
     }
   }
 
-  // 2b. Expected monthly income when user has no active INCOME recurring rules
-  const hasActiveIncomeRule = input.recurringRules.some(
-    (rule) => rule.kind === "INCOME" && rule.amountCents > 0,
-  );
+  // 2b. Expected monthly income per month when user has no active INCOME recurring rule in that month
   const expectedMonthlyIncomeCents =
-    !hasActiveIncomeRule && (input.expectedMonthlyIncomeCents ?? 0) > 0
+    (input.expectedMonthlyIncomeCents ?? 0) > 0
       ? Math.trunc(input.expectedMonthlyIncomeCents!)
       : 0;
   if (expectedMonthlyIncomeCents > 0) {
     const defaultIncomeDay = input.expectedIncomeDayOfMonth ?? 5;
     for (const { year, month } of windowMonths) {
+      const hasActiveIncomeRuleInMonth = input.recurringRules.some(
+        (rule) =>
+          rule.kind === "INCOME"
+          && rule.amountCents > 0
+          && isRuleActiveInMonth(rule, year, month),
+      );
+      if (hasActiveIncomeRuleInMonth) continue;
+
       const ym = monthKey(year, month);
       const alreadyInMonth = incomeByMonth.get(ym) ?? 0;
       const remainingExpected = Math.max(0, expectedMonthlyIncomeCents - alreadyInMonth);
@@ -283,10 +290,18 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
 
       const maxDay = daysInMonthUtc(year, month);
       const day = Math.min(Math.max(1, Math.trunc(defaultIncomeDay)), maxDay);
-      const date = formatYmdUtc(year, month, day);
-      if (date < today || date > endDate) continue;
+      const nominalDate = formatYmdUtc(year, month, day);
+      let effectiveDate = nominalDate;
+      if (
+        ym === currentMonthKey
+        && nominalDate < today
+        && today <= addDaysYmd(nominalDate, LATE_INCOME_GRACE_DAYS)
+      ) {
+        effectiveDate = today;
+      }
+      if (effectiveDate < today || effectiveDate > endDate) continue;
 
-      addEvent(date, {
+      addEvent(effectiveDate, {
         label: "Renda esperada",
         amountCents: remainingExpected,
         kind: "INCOME",

@@ -2,13 +2,14 @@ import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 
-const { limitMock, selectCalls, selectFields, ilikeCalls, whereCalls, mockOrderRows } = vi.hoisted(() => ({
+const { limitMock, selectCalls, selectFields, ilikeCalls, whereCalls, mockOrderRows, mockOrderRowsQueue } = vi.hoisted(() => ({
   limitMock: vi.fn(),
   selectCalls: [] as unknown[],
   selectFields: [] as Array<Record<string, unknown> | undefined>,
   ilikeCalls: [] as Array<{ pattern: string }>,
   whereCalls: [] as SQL[],
   mockOrderRows: { current: [] as unknown[] },
+  mockOrderRowsQueue: [] as unknown[][],
 }));
 
 vi.mock("drizzle-orm", async (importOriginal) => {
@@ -39,7 +40,8 @@ vi.mock("@/db", () => ({
         orderBy: () => ({
           limit: (n: number) => {
             limitMock(n);
-            return Promise.resolve(mockOrderRows.current);
+            const nextRows = mockOrderRowsQueue.length > 0 ? mockOrderRowsQueue.shift()! : mockOrderRows.current;
+            return Promise.resolve(nextRows);
           },
         }),
       };
@@ -510,5 +512,119 @@ describe("queries optimizations and safety", () => {
     expect(decRows.map((r) => r.id)).toEqual(["tx-pay-dec"]);
 
     mockOrderRows.current = [];
+  });
+
+  it("Ressalvas Pacote 2 (#2 e #4): getTransactions busca pagamentos auxiliares em query separada exigindo kind = INCOME sem consumir limit da fatura", async () => {
+    whereCalls.length = 0;
+    limitMock.mockClear();
+    mockOrderRowsQueue.length = 0;
+
+    const baseRow = {
+      nature: "VARIABLE",
+      notes: null,
+      categoryId: null,
+      categoryName: null,
+      categoryColor: null,
+      accountId: "card-itau",
+      accountName: "Cartão Itaú",
+      accountType: "CREDIT_CARD",
+      accountFinanceMode: "integracao",
+      isTransfer: false,
+      transferGroupId: null,
+      recurringRuleId: null,
+      installmentGroupId: null,
+      installmentNumber: null,
+      installmentTotal: null,
+      externalStatus: "POSTED",
+      origin: "PLUGGY",
+      accountClosingDay: 1,
+      accountDueDay: 10,
+    };
+
+    // Query principal (limit = 2) retorna 2 compras da fatura; query auxiliar retorna o pagamento sem invoiceRef
+    mockOrderRowsQueue.push(
+      [
+        { ...baseRow, id: "tx-buy-1", date: new Date("2026-12-10T12:00:00Z"), description: "Mercado", amountCents: 10_000, kind: "EXPENSE", isCardPayment: false, invoiceRef: "2027-01" },
+        { ...baseRow, id: "tx-buy-2", date: new Date("2026-12-15T12:00:00Z"), description: "Farmácia", amountCents: 5_000, kind: "EXPENSE", isCardPayment: false, invoiceRef: "2027-01" },
+      ],
+      [
+        { ...baseRow, id: "tx-pay-jan", date: new Date("2026-12-28T12:00:00Z"), description: "PAGAMENTO COM SALDO", amountCents: 15_000, kind: "INCOME", isCardPayment: true, invoiceRef: null },
+      ],
+    );
+
+    const rows = await getTransactions("user-1", { ref: { year: 2027, month: 1 }, accountKind: "CARD" }, 2);
+
+    // As 2 compras permanecem intactas e o pagamento auxiliar não consumiu o limit(2)
+    expect(rows.map((r) => r.id)).toEqual(["tx-buy-1", "tx-buy-2", "tx-pay-jan"]);
+    expect(limitMock).toHaveBeenNthCalledWith(1, 2);
+    expect(limitMock).toHaveBeenNthCalledWith(2, 200);
+
+    // Query auxiliar exige kind = 'INCOME' no SQL (alinhado ao filtro JS)
+    const auxQuery = new PgDialect().sqlToQuery(whereCalls[whereCalls.length - 1]!);
+    expect(auxQuery.sql).toContain('"kind" =');
+    expect(auxQuery.params).toContain("INCOME");
+  });
+
+  it("Ressalva Pacote 1 (#5): getCreditCardsOverview soma fatura fechada + aberta no usedLimitCents quando availableCreditCents é nulo", async () => {
+    let callIdx = 0;
+    const cards = [
+      {
+        id: "card-itau",
+        name: "Cartão Itaú",
+        institution: "Itaú",
+        closingDay: 1,
+        dueDay: 10,
+        creditLimitCents: 1_050_000,
+        availableCreditCents: null,
+      },
+    ];
+
+    const fakeConnection = {
+      select: () => {
+        const idx = ++callIdx;
+        const chain = {
+          from: () => chain,
+          innerJoin: () => chain,
+          where: () => {
+            if (idx === 2) return Promise.resolve([]);
+            if (idx === 4) {
+              return Promise.resolve([
+                {
+                  accountId: "card-itau",
+                  accountType: "CREDIT_CARD",
+                  kind: "INCOME",
+                  amountCents: 400_000,
+                  date: new Date("2026-12-28T12:00:00Z"),
+                  description: "PAGAMENTO COM SALDO",
+                  isCardPayment: true,
+                  isTransfer: false,
+                  invoiceRef: null,
+                  externalStatus: "PENDING",
+                },
+              ]);
+            }
+            return chain;
+          },
+          orderBy: async () => cards,
+          groupBy: async () => [
+            { accountId: "card-itau", cycleRef: "2027-01", total: 726_905 },
+            { accountId: "card-itau", cycleRef: "2027-02", total: 60_368 },
+          ],
+        };
+        return chain;
+      },
+    };
+
+    const result = await getCreditCardsOverview(
+      "user-1",
+      new Date("2027-01-02T15:00:00Z"),
+      fakeConnection as never,
+    );
+
+    expect(result[0]).toMatchObject({
+      invoiceCents: 326_905,
+      nextInvoiceCents: 60_368,
+      usedLimitCents: 326_905 + 60_368,
+    });
   });
 });
