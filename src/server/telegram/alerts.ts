@@ -3,7 +3,7 @@ import { and, eq, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, openFinanceInvoices, telegramDeliveries, transactions } from "@/db/schema";
 import { type InsightData, type InsightWindow } from "./insights";
-import { getCivilToday, invoiceCycle, toCivilUtcDate } from "@/lib/invoices";
+import { activeCardInvoiceCycle, getCivilToday, invoiceCycle, toCivilUtcDate } from "@/lib/invoices";
 import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
 import { isCardPaymentCreditOnCardSql, loadCardInvoicePaymentCandidates } from "@/server/card-payments";
 import { transactionsInInvoice } from "../transaction-dates";
@@ -73,7 +73,7 @@ export async function loadCardInvoicesAlerts(
     if (!validCards.length) return cardInvoices;
 
     const cyclesByCard = new Map(
-      validCards.map((card) => [card.id, invoiceCycle(civilToday, card.closingDay, card.dueDay)]),
+      validCards.map((card) => [card.id, activeCardInvoiceCycle(civilToday, card.closingDay, card.dueDay)]),
     );
 
     const [ofInvoices, paymentCandidates] = await Promise.all([
@@ -117,9 +117,23 @@ export async function loadCardInvoicesAlerts(
 
     for (const card of validCards) {
       try {
-        const cycle = cyclesByCard.get(card.id)!;
+        let cycle = cyclesByCard.get(card.id)!;
+        // Se o vencimento do ciclo anterior foi deslocado por feriado/fim de semana no Open Finance
+        // e ainda está >= hoje, prioriza esse ciclo fechado pendente.
+        const prevClosingDate = new Date(cycle.periodStart.getTime() - 86_400_000);
+        const prevCycle = invoiceCycle(prevClosingDate, card.closingDay, card.dueDay);
+        const prevOfEntry = ofInvoiceMap.get(`${card.id}:${prevCycle.ref}`);
+        if (
+          prevOfEntry?.dueDate
+          && prevOfEntry.dueDate >= civilToday.toISOString().slice(0, 10)
+          && (prevOfEntry.totalAmountCents ?? 0) > 0
+        ) {
+          cycle = prevCycle;
+        }
+
         const ofEntry = ofInvoiceMap.get(`${card.id}:${cycle.ref}`);
         let rawInvoiceCents: number | null = ofEntry?.totalAmountCents ?? null;
+        const effectiveDueDateStr = ofEntry?.dueDate ?? cycle.dueOn.toISOString().slice(0, 10);
 
         const paidCents = computeCardInvoicePaidCents(
           {
@@ -127,7 +141,7 @@ export async function loadCardInvoicesAlerts(
             cardName: card.name,
             institution: card.institution,
             invoiceRef: cycle.ref,
-            dueDate: ofEntry?.dueDate ?? cycle.dueOn.toISOString().slice(0, 10),
+            dueDate: effectiveDueDateStr,
             periodStart: cycle.periodStart.toISOString().slice(0, 10),
             closesOn: cycle.closesOn.toISOString().slice(0, 10),
           },
@@ -173,10 +187,11 @@ export async function loadCardInvoicesAlerts(
         const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents, grossCycleCents);
 
         if (invoiceCents > 0) {
-          const dueCivil = toCivilUtcDate(cycle.dueOn);
+          const effectiveDueOn = ofEntry?.dueDate ? new Date(`${ofEntry.dueDate}T12:00:00Z`) : cycle.dueOn;
+          const dueCivil = toCivilUtcDate(effectiveDueOn);
           const diffDays = Math.round((dueCivil.getTime() - todayTime) / 86_400_000);
           if (diffDays === 0 || diffDays === 1 || diffDays === 3) {
-            const dueDayFormatted = `${String(cycle.dueOn.getUTCDate()).padStart(2, "0")}/${String(cycle.dueOn.getUTCMonth() + 1).padStart(2, "0")}`;
+            const dueDayFormatted = `${String(effectiveDueOn.getUTCDate()).padStart(2, "0")}/${String(effectiveDueOn.getUTCMonth() + 1).padStart(2, "0")}`;
             cardInvoices.push({
               id: card.id,
               cardName: sanitizeCardName(card.name),

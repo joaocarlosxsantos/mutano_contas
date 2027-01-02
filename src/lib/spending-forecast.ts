@@ -42,6 +42,7 @@ export type CreditCardCycle = {
   invoiceRef?: string | null;
   invoiceDueDate?: string | null;
   paidCents?: number;
+  paidBeforeMonthCents?: number;
   grossCycleCents?: number | null;
 };
 
@@ -132,6 +133,34 @@ function resolveEntryInvoiceRef(row: SpendingEntry, cycleMap: Map<string, Credit
   return null;
 }
 
+function inferExpectedIncomeDay(
+  entries: SpendingEntry[],
+  monthStartIso: string,
+  expectedIncomeCents: number,
+): number | null {
+  if (expectedIncomeCents <= 0) return null;
+  const minSalaryCents = Math.round(expectedIncomeCents * 0.5);
+  let best: SpendingEntry | null = null;
+  for (const row of entries) {
+    if (
+      row.kind !== "INCOME"
+      || row.accountType === "CREDIT_CARD"
+      || row.accountType === "INVESTMENT"
+      || row.externalStatus === "PENDING"
+      || row.date >= monthStartIso
+      || row.amountCents < minSalaryCents
+    ) {
+      continue;
+    }
+    if (!best || row.amountCents > best.amountCents || (row.amountCents === best.amountCents && row.date > best.date)) {
+      best = row;
+    }
+  }
+  if (!best) return null;
+  const parsedDay = Number.parseInt(best.date.slice(8, 10), 10);
+  return Number.isInteger(parsedDay) && parsedDay >= 1 && parsedDay <= 31 ? parsedDay : null;
+}
+
 /** Monthly income/expense result, not an account balance. Civil ledger days are UTC. */
 export function spendingForecast(input: {
   today: string;
@@ -141,6 +170,7 @@ export function spendingForecast(input: {
   budgets?: { category: string; limitCents: number }[];
   availableBalanceCents?: number;
   incomeDays?: number[];
+  expectedIncomeDay?: number;
   creditCardCycles?: CreditCardCycle[];
   bills?: ForecastBill[];
 }, locale: Locale = "pt-BR") {
@@ -179,8 +209,9 @@ export function spendingForecast(input: {
   const eligible = eligibleAll.filter(isInCurrentCycle);
   const posted = eligible.filter((r) => r.externalStatus !== "PENDING" && r.date <= today);
   const realized = posted.filter((r) => r.date.startsWith(month));
-  const expense = sum(realized.filter((r) => r.kind === "EXPENSE"));
-  const received = sum(realized.filter((r) => r.kind === "INCOME"));
+  const realizedCardRefunds = sum(realized.filter((r) => r.kind === "INCOME" && r.accountType === "CREDIT_CARD"));
+  const expense = Math.max(0, sum(realized.filter((r) => r.kind === "EXPENSE")) - realizedCardRefunds);
+  const received = sum(realized.filter((r) => r.kind === "INCOME" && r.accountType !== "CREDIT_CARD"));
   const scheduledRows = eligible.filter((r) => r.date.startsWith(month) && (r.date > today || r.externalStatus === "PENDING"));
 
   const baseCommitments: Commitment[] = [
@@ -228,13 +259,17 @@ export function spendingForecast(input: {
         cycle.grossCycleCents,
       );
       pendingCardInvoicesCents += remainingInvoice;
-      // Previsão de gasto mensal usa o valor bruto do ciclo (as compras individuais
-      // cobertas pela fatura foram excluídas de nonCoveredExpense e o débito bancário
-      // isCardPayment foi excluído de isConsumption); apenas o fluxo de caixa / pendente
-      // (pendingCardInvoicesCents) usa o saldo restante em aberto.
-      const grossForForecast =
+      // Previsão de gasto mensal usa o valor bruto do ciclo no mês (abatendo apenas pagamentos
+      // realizados em meses anteriores para não inflar o mês atual com o que já saiu do caixa antes);
+      // o fluxo de caixa / pendente (pendingCardInvoicesCents) usa o saldo restante em aberto.
+      const paidBeforeMonth = Math.max(0, cycle.paidBeforeMonthCents ?? 0);
+      const grossInMonthBase =
         cycle.grossCycleCents != null && cycle.grossCycleCents > 0
-          ? Math.max(cycle.invoiceTotalCents, cycle.grossCycleCents)
+          ? Math.max(0, cycle.grossCycleCents - paidBeforeMonth)
+          : 0;
+      const grossForForecast =
+        grossInMonthBase > 0
+          ? Math.max(cycle.invoiceTotalCents, grossInMonthBase)
           : cycle.invoiceTotalCents;
       if (grossForForecast > 0) {
         coveredCycleAccountIds.add(cycle.accountId);
@@ -245,16 +280,39 @@ export function spendingForecast(input: {
           name: "Fatura cartão",
         });
       }
-    } else if (hasBalanceContext) {
-      // Manual card without openFinanceInvoices: sum current cycle purchases minus already-paid invoice amount
+    } else {
+      // Cartão manual ou fatura ainda não publicada em openFinanceInvoices:
+      // soma compras líquidas de estornos do ciclo e abate pagamentos já realizados.
       const currentRef = cycle.invoiceRef ?? month;
-      const cyclePurchases = eligible
-        .filter((r) => r.accountType === "CREDIT_CARD" && r.accountId === cycle.accountId && r.kind === "EXPENSE")
-        .filter((r) => {
-          const ref = resolveEntryInvoiceRef(r, cycleMap);
-          return ref === currentRef || (ref === null && r.date.startsWith(month));
+      const cycleGross =
+        cycle.grossCycleCents !== null && cycle.grossCycleCents !== undefined
+          ? Math.max(0, cycle.grossCycleCents)
+          : (() => {
+              const cycleRows = eligible
+                .filter((r) => r.accountType === "CREDIT_CARD" && r.accountId === cycle.accountId)
+                .filter((r) => {
+                  const ref = resolveEntryInvoiceRef(r, cycleMap);
+                  return ref === currentRef || (ref === null && r.date.startsWith(month));
+                });
+              const grossExpenses = sum(cycleRows.filter((r) => r.kind === "EXPENSE"));
+              const grossRefunds = sum(cycleRows.filter((r) => r.kind === "INCOME"));
+              return Math.max(0, grossExpenses - grossRefunds);
+            })();
+      const remainingInvoice = effectiveRemainingInvoiceCents(cycleGross, cycle.paidCents ?? 0);
+      if (hasBalanceContext) {
+        pendingCardInvoicesCents += remainingInvoice;
+      }
+      const paidBeforeMonth = Math.max(0, cycle.paidBeforeMonthCents ?? 0);
+      const forecastInvoiceCents = Math.max(0, cycleGross - paidBeforeMonth);
+      if (forecastInvoiceCents > 0) {
+        coveredCycleAccountIds.add(cycle.accountId);
+        openInvoiceExtraCommitments.push({
+          date: dueDate,
+          amountCents: forecastInvoiceCents,
+          kind: "EXPENSE",
+          name: "Fatura cartão",
         });
-      pendingCardInvoicesCents += Math.max(0, sum(cyclePurchases) - (cycle.paidCents ?? 0));
+      }
     }
   }
 
@@ -294,14 +352,18 @@ export function spendingForecast(input: {
     if (row.accountType !== "CREDIT_CARD" || !row.accountId) return false;
     if (!coveredCycleAccountIds.has(row.accountId)) return false;
     const cycle = cycleMap.get(row.accountId);
-    if (!cycle || cycle.invoiceTotalCents === null || cycle.invoiceTotalCents === undefined) return false;
+    if (!cycle) return false;
     const currentRef = cycle.invoiceRef ?? cycle.invoiceDueDate?.slice(0, 7) ?? month;
     const entryRef = resolveEntryInvoiceRef(row, cycleMap);
     return entryRef === null || entryRef === currentRef;
   };
 
-  const nonCoveredExpense = sum(
-    realized.filter((r) => r.kind === "EXPENSE" && !isCoveredByOpenInvoice(r)),
+  const nonCoveredCardRefunds = sum(
+    realized.filter((r) => r.kind === "INCOME" && r.accountType === "CREDIT_CARD" && !isCoveredByOpenInvoice(r)),
+  );
+  const nonCoveredExpense = Math.max(
+    0,
+    sum(realized.filter((r) => r.kind === "EXPENSE" && !isCoveredByOpenInvoice(r))) - nonCoveredCardRefunds,
   );
   const nonCoveredScheduledExpense = sum(
     scheduledRows.filter((r) => r.kind === "EXPENSE" && !isCoveredByOpenInvoice(r)),
@@ -334,9 +396,24 @@ export function spendingForecast(input: {
   let free: number;
   let reservedCommitmentsCents: number;
   if (hasBalanceContext) {
-    const windowIncome = sum(
+    let windowIncome = sum(
       commitments.filter((r) => r.kind === "INCOME" && r.date >= today && stamp(r.date) < windowEnd),
     );
+    // Sem regras recorrentes de receita (ex.: perfil integracao_total), considera a renda mensal
+    // esperada quando o dia previsto de recebimento ainda vai ocorrer na janela atual (ex.: dia 02/01
+    // antes do salário cair no dia 4–5), sem duplicar o que já caiu ou já está agendado.
+    if (!input.incomeDays?.length && input.expectedIncomeCents > 0) {
+      const expectedDay =
+        input.expectedIncomeDay
+        ?? inferExpectedIncomeDay(eligibleAll, `${month}-01`, input.expectedIncomeCents)
+        ?? 5;
+      const expectedIncomeDate = clampDueDate(year, monthIdx, expectedDay);
+      const expectedIncomeStamp = stamp(expectedIncomeDate);
+      if (expectedIncomeStamp >= time && expectedIncomeStamp < windowEnd) {
+        const remainingExpected = Math.max(0, input.expectedIncomeCents - received - windowIncome);
+        windowIncome += remainingExpected;
+      }
+    }
     const nonCardCommitments: Commitment[] = [
       ...scheduledRows.filter((r) => r.accountType !== "CREDIT_CARD").map((r) => ({ ...r, name: r.description })),
       ...commitments.slice(scheduledRows.length),

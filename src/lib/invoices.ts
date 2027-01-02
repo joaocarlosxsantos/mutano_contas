@@ -29,6 +29,13 @@ export type InvoiceCycle = {
   dueOn: Date;
 };
 
+export type ActiveCardCycles = {
+  /** Ciclo imediatamente anterior já fechado e ainda não vencido (today <= dueOn). */
+  closedPending: InvoiceCycle | null;
+  /** Ciclo aberto atual onde entram compras feitas hoje. */
+  open: InvoiceCycle;
+};
+
 export type Invoice = {
   ref: string;
   dueOn: Date;
@@ -135,6 +142,81 @@ export function invoiceCycle(date: Date, closingDay: number, dueDay: number): In
     closesOn,
     dueOn,
   };
+}
+
+const DAY_MS = 86_400_000;
+
+/**
+ * Resolve o ciclo aberto atual (onde entram compras feitas hoje) e, quando hoje
+ * está entre `closingDay + 1` e `dueDay`, o ciclo anterior já fechado que ainda
+ * não venceu (`today <= prev.dueOn`).
+ */
+export function resolveCardCycles(
+  date: Date,
+  closingDay: number,
+  dueDay: number,
+): ActiveCardCycles {
+  const civilDate = toCivilUtcDate(date);
+  const open = invoiceCycle(civilDate, closingDay, dueDay);
+  const prevClosingDate = new Date(open.periodStart.getTime() - DAY_MS);
+  const prev = invoiceCycle(prevClosingDate, closingDay, dueDay);
+  const closedPending = prev.dueOn.getTime() >= civilDate.getTime() ? prev : null;
+  return { closedPending, open };
+}
+
+/**
+ * Retorna a fatura prioritária do cartão para exibição e alertas:
+ * - Entre o fechamento e o vencimento (`today <= closedPending.dueOn`), prioriza a fatura fechada a vencer.
+ * - Nos demais dias (antes do fechamento ou após o vencimento), retorna o ciclo aberto atual.
+ */
+export function activeCardInvoiceCycle(
+  date: Date,
+  closingDay: number,
+  dueDay: number,
+): InvoiceCycle {
+  const { closedPending, open } = resolveCardCycles(date, closingDay, dueDay);
+  return closedPending ?? open;
+}
+
+/**
+ * Lista todos os ciclos de fatura cujo vencimento (`dueOn`) cai no intervalo
+ * civil inclusivo `[startDate, endDate]`, em ordem crescente de vencimento.
+ */
+export function invoiceCyclesInRange(
+  startDate: Date,
+  endDate: Date,
+  closingDay: number,
+  dueDay: number,
+): InvoiceCycle[] {
+  const startCivil = toCivilUtcDate(startDate);
+  const endCivil = toCivilUtcDate(endDate);
+  if (endCivil.getTime() < startCivil.getTime()) return [];
+
+  const { closedPending, open } = resolveCardCycles(startCivil, closingDay, dueDay);
+  const cycles: InvoiceCycle[] = [];
+  const seen = new Set<string>();
+
+  const pushIfInRange = (cycle: InvoiceCycle) => {
+    const dueMs = cycle.dueOn.getTime();
+    if (dueMs >= startCivil.getTime() && dueMs <= endCivil.getTime() && !seen.has(cycle.ref)) {
+      seen.add(cycle.ref);
+      cycles.push(cycle);
+    }
+  };
+
+  if (closedPending) {
+    pushIfInRange(closedPending);
+  }
+
+  let cursor = open;
+  for (let i = 0; i < 12; i++) {
+    if (cursor.dueOn.getTime() > endCivil.getTime()) break;
+    pushIfInRange(cursor);
+    const nextCycleStart = new Date(cursor.closesOn.getTime() + DAY_MS);
+    cursor = invoiceCycle(nextCycleStart, closingDay, dueDay);
+  }
+
+  return cycles;
 }
 
 /**

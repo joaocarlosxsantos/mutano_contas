@@ -5,11 +5,23 @@ import { monthRange, type MonthRef } from "@/lib/dates";
 import { dashboardForecast, forecastCalendar, type ForecastTotals } from "@/lib/dashboard-forecast";
 import type { RecurringStatus } from "./queries";
 
+export type DashboardForecastBillInput = {
+  name: string;
+  totalCents: number;
+  paid: boolean;
+};
+
+function normalizeBillKey(name: string, amountCents: number): string {
+  return `${name.trim().toLocaleLowerCase("pt-BR").replace(/\s+/g, " ")}:${amountCents}`;
+}
+
 /** Owner is obtained by the authenticated page, never from URL/form input. */
 export async function getDashboardForecast(userId: string, ref: MonthRef, options: {
   now: Date;
   expectedIncomeCents: number;
   pendingRules: RecurringStatus["pending"];
+  pendingBills?: DashboardForecastBillInput[];
+  pendingCardInvoicesCents?: number;
 }, connection: Pick<typeof db, "select"> = db) {
   const { start, end } = monthRange(ref);
   const calendar = forecastCalendar(ref, options.now);
@@ -59,6 +71,7 @@ export async function getDashboardForecast(userId: string, ref: MonthRef, option
   // Only ungenerated manual cash rules are additional commitments. Card
   // purchases stay demonstrative; cash invoice payments count once above.
   const eligible = new Set(accountRows.filter(a => a.type !== "CREDIT_CARD" && a.financeMode === "manual" && !a.archived).map(a => a.id));
+  const scheduledExpenseKeys = new Set<string>();
   for (const rule of options.pendingRules) {
     if (!eligible.has(rule.accountId) || generatedIds.has(rule.id)) continue;
     generatedIds.add(rule.id);
@@ -66,7 +79,27 @@ export async function getDashboardForecast(userId: string, ref: MonthRef, option
     if (rule.kind === "INCOME") scheduled.incomeCents += rule.amountCents;
     else {
       scheduled.expenseCents += rule.amountCents;
+      scheduledExpenseKeys.add(normalizeBillKey(rule.description, rule.amountCents));
       if (rule.nature === "VARIABLE") scheduled.variableCents += rule.amountCents;
+    }
+  }
+
+  if (calendar.period !== "past") {
+    for (const bill of options.pendingBills ?? []) {
+      if (bill.paid || bill.totalCents <= 0) continue;
+      const key = normalizeBillKey(bill.name, bill.totalCents);
+      if (scheduledExpenseKeys.has(key)) continue;
+      scheduledExpenseKeys.add(key);
+      scheduled.count++;
+      scheduled.expenseCents += bill.totalCents;
+    }
+
+    const pendingCardInvoices = Number.isFinite(options.pendingCardInvoicesCents)
+      ? Math.max(0, Math.round(options.pendingCardInvoicesCents!))
+      : 0;
+    if (calendar.period === "current" && pendingCardInvoices > 0) {
+      scheduled.count++;
+      scheduled.expenseCents += pendingCardInvoices;
     }
   }
 

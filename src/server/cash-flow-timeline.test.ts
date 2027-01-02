@@ -191,4 +191,71 @@ describe("getCashFlowTimeline", () => {
     // Guarda contra abatimento duplo usa os R$ 7.000 legados e preserva R$ 3.000 em aberto (não zera)
     expect(result?.points.find((p) => p.date === "2027-01-05")?.outflowsCents).toBe(300_000);
   });
+
+  it("C2: em 2027-01-02 sem open_finance_invoices calcula fallback 2027-01 (R$ 3.269,05) e 2027-02 (R$ 603,68), inclui bills com dueDay null e renda esperada", async () => {
+    mockGetBalances.mockResolvedValue({
+      accounts: [{ id: "chk-1", name: "Itaú", type: "CHECKING", balanceCents: 103_558 }],
+      availableCents: 103_558,
+    });
+
+    query.mockImplementation(async (statement: string, params: unknown[]) => {
+      expect(params).toContain("user-itau");
+
+      if (statement.includes('from "open_finance_invoices"')) {
+        return { rows: [] };
+      }
+      if (statement.includes('from "accounts"')) {
+        return {
+          rows: [["card-itau", "Cartão Itaú", "Itaú", 1, 10]],
+        };
+      }
+      if (statement.includes('from "users"')) {
+        return {
+          rows: [[520_000]],
+        };
+      }
+      if (statement.includes('from "bills"')) {
+        return {
+          rows: [
+            ["Aluguel", 202_208, null, 2027, 1, false],
+            ["Outras contas", 128_405, null, 2027, 1, false],
+          ],
+        };
+      }
+      if (statement.includes('from "transactions"') && statement.includes('"accounts"."type" in')) {
+        return { rows: [] };
+      }
+      if (statement.includes('from "transactions"') && !statement.includes('join "accounts"')) {
+        // Compras + estornos dos ciclos 2027-01 e 2027-02
+        return {
+          rows: [
+            ["card-itau", "2027-01", "2026-12-15T12:00:00.000Z", "EXPENSE", 731_655],
+            ["card-itau", "2027-01", "2026-12-07T12:00:00.000Z", "INCOME", 4_750],
+            ["card-itau", "2027-02", "2027-01-02T12:00:00.000Z", "EXPENSE", 60_368],
+          ],
+        };
+      }
+      if (statement.includes('from "transactions"')) {
+        // Candidatos de pagamento: 03/12 (fatura anterior) e 28/12 (parcial de 2027-01)
+        return {
+          rows: [
+            ["card-itau", "CREDIT_CARD", "INCOME", 141_717, "2026-12-03T12:00:00.000Z", "PAGAMENTO COM SALDO", true, false, null, "PENDING"],
+            ["card-itau", "CREDIT_CARD", "INCOME", 400_000, "2026-12-28T12:00:00.000Z", "PAGAMENTO COM SALDO", true, false, null, "PENDING"],
+          ],
+        };
+      }
+      return { rows: [] };
+    });
+
+    const result = await getCashFlowTimeline("user-itau", new Date("2027-01-02T15:00:00Z"));
+    expect(result).not.toBeNull();
+    expect(result?.eventCount).toBeGreaterThan(0);
+    expect(result?.points.find((p) => p.date === "2027-01-05")?.inflowsCents).toBe(520_000);
+    expect(result?.points.find((p) => p.date === "2027-01-10")?.outflowsCents).toBe(326_905);
+    expect(result?.points.find((p) => p.date === "2027-01-31")?.outflowsCents).toBe(330_613);
+    expect(result?.points.find((p) => p.date === "2027-02-05")?.inflowsCents).toBe(520_000);
+    expect(result?.points.find((p) => p.date === "2027-02-10")?.outflowsCents).toBe(60_368);
+    expect(result?.summary30.totalOutflowsCents).toBe(326_905 + 330_613);
+    expect(result?.summary60.totalOutflowsCents).toBe(326_905 + 330_613 + 60_368);
+  });
 });

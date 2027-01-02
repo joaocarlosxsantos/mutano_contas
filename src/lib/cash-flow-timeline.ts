@@ -84,6 +84,10 @@ export type BuildCashFlowTimelineInput = {
   bills: CashFlowBillInput[];
   cardInvoices: CashFlowCardInvoiceInput[];
   generatedRuleIds?: Iterable<string>;
+  /** Renda mensal esperada do perfil (fallback quando não há regra recorrente de receita). */
+  expectedMonthlyIncomeCents?: number;
+  /** Dia do mês esperado para a renda (padrão: dia 5). */
+  expectedIncomeDayOfMonth?: number;
 };
 
 export type CashFlowTimelineResult = {
@@ -203,8 +207,12 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
 
   // 1. Scheduled / existing transactions
   const bankCardPaymentCandidates: CardInvoicePaymentCandidate[] = [];
+  const incomeByMonth = new Map<string, number>();
   for (const tx of input.scheduledTransactions) {
     const ym = tx.date.slice(0, 7);
+    if (tx.kind === "INCOME" && tx.amountCents > 0) {
+      incomeByMonth.set(ym, (incomeByMonth.get(ym) ?? 0) + tx.amountCents);
+    }
     if (tx.recurringRuleId) {
       const set = generatedRulesByMonth.get(ym);
       if (set) set.add(tx.recurringRuleId);
@@ -257,11 +265,43 @@ export function buildCashFlowTimeline(input: BuildCashFlowTimelineInput): CashFl
     }
   }
 
-  // 3. Unpaid bills with dueDay, deduplicated by normalized name + amount in same month
+  // 2b. Expected monthly income when user has no active INCOME recurring rules
+  const hasActiveIncomeRule = input.recurringRules.some(
+    (rule) => rule.kind === "INCOME" && rule.amountCents > 0,
+  );
+  const expectedMonthlyIncomeCents =
+    !hasActiveIncomeRule && (input.expectedMonthlyIncomeCents ?? 0) > 0
+      ? Math.trunc(input.expectedMonthlyIncomeCents!)
+      : 0;
+  if (expectedMonthlyIncomeCents > 0) {
+    const defaultIncomeDay = input.expectedIncomeDayOfMonth ?? 5;
+    for (const { year, month } of windowMonths) {
+      const ym = monthKey(year, month);
+      const alreadyInMonth = incomeByMonth.get(ym) ?? 0;
+      const remainingExpected = Math.max(0, expectedMonthlyIncomeCents - alreadyInMonth);
+      if (remainingExpected <= 0) continue;
+
+      const maxDay = daysInMonthUtc(year, month);
+      const day = Math.min(Math.max(1, Math.trunc(defaultIncomeDay)), maxDay);
+      const date = formatYmdUtc(year, month, day);
+      if (date < today || date > endDate) continue;
+
+      addEvent(date, {
+        label: "Renda esperada",
+        amountCents: remainingExpected,
+        kind: "INCOME",
+      });
+    }
+  }
+
+  // 3. Unpaid bills (when dueDay is null, project on last day of bill's month),
+  // deduplicated by normalized name + amount in same month
   for (const bill of input.bills) {
-    if (bill.paid || bill.dueDay == null || bill.totalCents <= 0) continue;
+    if (bill.paid || bill.totalCents <= 0) continue;
     const maxDay = daysInMonthUtc(bill.year, bill.month);
-    const day = Math.min(Math.max(1, Math.trunc(bill.dueDay)), maxDay);
+    const day = bill.dueDay != null
+      ? Math.min(Math.max(1, Math.trunc(bill.dueDay)), maxDay)
+      : maxDay;
     const date = formatYmdUtc(bill.year, bill.month, day);
     if (date < today || date > endDate) continue;
 

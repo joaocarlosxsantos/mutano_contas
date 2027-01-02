@@ -1,8 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  activeCardInvoiceCycle,
   invoiceAlerts,
   invoiceCycle,
+  invoiceCyclesInRange,
   invoiceRefForInstallment,
+  resolveCardCycles,
   resolveTransactionInvoiceRef,
   type Invoice,
 } from "./invoices";
@@ -390,5 +393,43 @@ describe("resolveTransactionInvoiceRef", () => {
       date: d("2026-04-10"),
     });
     expect(ref).toBeNull();
+  });
+});
+
+describe("resolveCardCycles / activeCardInvoiceCycle / invoiceCyclesInRange (C1/C2)", () => {
+  it("closingDay=1, dueDay=10 em 2027-01-02 prioriza fatura fechada 2027-01 (vence 10/01) e preserva aberta 2027-02", () => {
+    const resolved = resolveCardCycles(d("2027-01-02"), 1, 10);
+    expect(resolved.closedPending?.ref).toBe("2027-01");
+    expect(resolved.closedPending?.periodStart).toEqual(d("2026-12-02"));
+    expect(resolved.closedPending?.closesOn).toEqual(d("2027-01-01"));
+    expect(resolved.closedPending?.dueOn).toEqual(d("2027-01-10"));
+    expect(resolved.open.ref).toBe("2027-02");
+    expect(resolved.open.dueOn).toEqual(d("2027-02-10"));
+
+    expect(activeCardInvoiceCycle(d("2027-01-02"), 1, 10).ref).toBe("2027-01");
+    expect(activeCardInvoiceCycle(d("2027-01-10"), 1, 10).ref).toBe("2027-01");
+  });
+
+  it("após o vencimento (2027-01-11) ou no dia do fechamento (2027-01-01), retorna o ciclo aberto sem closedPending", () => {
+    const afterDue = resolveCardCycles(d("2027-01-11"), 1, 10);
+    expect(afterDue.closedPending).toBeNull();
+    expect(afterDue.open.ref).toBe("2027-02");
+    expect(activeCardInvoiceCycle(d("2027-01-11"), 1, 10).ref).toBe("2027-02");
+
+    const onClose = resolveCardCycles(d("2027-01-01"), 1, 10);
+    expect(onClose.closedPending).toBeNull();
+    expect(onClose.open.ref).toBe("2027-01");
+  });
+
+  it("funciona também para dueDay <= closingDay (closingDay=25, dueDay=5 em 2026-12-28 e 2027-01-02)", () => {
+    expect(activeCardInvoiceCycle(d("2026-12-28"), 25, 5).ref).toBe("2027-01");
+    expect(activeCardInvoiceCycle(d("2027-01-02"), 25, 5).ref).toBe("2027-01");
+    expect(activeCardInvoiceCycle(d("2027-01-06"), 25, 5).ref).toBe("2027-02");
+  });
+
+  it("invoiceCyclesInRange lista 2027-01 (10/01) e 2027-02 (10/02) na janela de 60 dias a partir de 2027-01-02", () => {
+    const cycles = invoiceCyclesInRange(d("2027-01-02"), d("2027-03-03"), 1, 10);
+    expect(cycles.map((c) => c.ref)).toEqual(["2027-01", "2027-02"]);
+    expect(cycles.map((c) => c.dueOn.toISOString().slice(0, 10))).toEqual(["2027-01-10", "2027-02-10"]);
   });
 });

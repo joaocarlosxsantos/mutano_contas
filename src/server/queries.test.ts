@@ -205,4 +205,136 @@ describe("queries optimizations and safety", () => {
     const lastSelect = selectFields[selectFields.length - 1];
     expect(lastSelect?.accountFinanceMode).toBe(accountsTable.financeMode);
   });
+
+  it("C1: getCreditCardsOverview com closingDay=1, dueDay=10 em 2027-01-02 exibe fatura fechada 2027-01 (R$ 3.269,05) e preserva próxima aberta 2027-02 (R$ 603,68)", async () => {
+    let callIdx = 0;
+    const cards = [
+      {
+        id: "card-itau",
+        name: "Cartão Itaú",
+        institution: "Itaú",
+        closingDay: 1,
+        dueDay: 10,
+        creditLimitCents: 1_050_000,
+        availableCreditCents: 620_237,
+      },
+    ];
+
+    const fakeConnection = {
+      select: () => {
+        const idx = ++callIdx;
+        const chain = {
+          from: () => chain,
+          innerJoin: () => chain,
+          where: () => {
+            if (idx === 2) {
+              // 2027-01 e 2027-02 ainda não constam em open_finance_invoices
+              return Promise.resolve([]);
+            }
+            if (idx === 4) {
+              return Promise.resolve([
+                // Pagamento da fatura anterior 2026-12 (03/12) — não deve abater 2027-01
+                {
+                  accountId: "card-itau",
+                  accountType: "CREDIT_CARD",
+                  kind: "INCOME",
+                  amountCents: 141_717,
+                  date: new Date("2026-12-03T12:00:00Z"),
+                  description: "PAGAMENTO COM SALDO",
+                  isCardPayment: true,
+                  isTransfer: false,
+                  invoiceRef: null,
+                  externalStatus: "PENDING",
+                },
+                // Pagamento parcial antecipado de 2027-01 (28/12)
+                {
+                  accountId: "card-itau",
+                  accountType: "CREDIT_CARD",
+                  kind: "INCOME",
+                  amountCents: 400_000,
+                  date: new Date("2026-12-28T12:00:00Z"),
+                  description: "PAGAMENTO COM SALDO",
+                  isCardPayment: true,
+                  isTransfer: false,
+                  invoiceRef: null,
+                  externalStatus: "PENDING",
+                },
+              ]);
+            }
+            return chain;
+          },
+          orderBy: async () => cards,
+          groupBy: async () => [
+            { accountId: "card-itau", cycleRef: "2027-01", total: 726_905 },
+            { accountId: "card-itau", cycleRef: "2027-02", total: 60_368 },
+          ],
+        };
+        return chain;
+      },
+    };
+
+    const result = await getCreditCardsOverview(
+      "user-1",
+      new Date("2027-01-02T15:00:00Z"),
+      fakeConnection as never,
+    );
+
+    expect(callIdx).toBe(4);
+    expect(result).toHaveLength(1);
+    expect(result[0]).toMatchObject({
+      id: "card-itau",
+      invoiceRef: "2027-01",
+      invoiceCents: 326_905,
+      invoiceStatus: "closed",
+      nextInvoiceRef: "2027-02",
+      nextInvoiceCents: 60_368,
+    });
+  });
+
+  it("C1: getCreditCardsOverview com closingDay=1, dueDay=10 em 2027-01-11 (após vencimento) vira normalmente para 2027-02 (R$ 603,68)", async () => {
+    let callIdx = 0;
+    const cards = [
+      {
+        id: "card-itau",
+        name: "Cartão Itaú",
+        institution: "Itaú",
+        closingDay: 1,
+        dueDay: 10,
+        creditLimitCents: 1_050_000,
+        availableCreditCents: 620_237,
+      },
+    ];
+
+    const fakeConnection = {
+      select: () => {
+        const idx = ++callIdx;
+        const chain = {
+          from: () => chain,
+          innerJoin: () => chain,
+          where: () => {
+            if (idx === 2 || idx === 4) return Promise.resolve([]);
+            return chain;
+          },
+          orderBy: async () => cards,
+          groupBy: async () => [{ accountId: "card-itau", total: 60_368 }],
+        };
+        return chain;
+      },
+    };
+
+    const result = await getCreditCardsOverview(
+      "user-1",
+      new Date("2027-01-11T15:00:00Z"),
+      fakeConnection as never,
+    );
+
+    expect(callIdx).toBe(4);
+    expect(result[0]).toMatchObject({
+      invoiceRef: "2027-02",
+      invoiceCents: 60_368,
+      invoiceStatus: "open",
+      nextInvoiceRef: null,
+      nextInvoiceCents: null,
+    });
+  });
 });

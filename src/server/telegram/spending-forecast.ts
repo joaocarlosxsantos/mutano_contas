@@ -4,10 +4,11 @@ import { accounts, bills, budgets, categories, openFinanceInvoices, recurringRul
 import { todayRef } from "@/lib/dates";
 import {
   computeCardInvoicePaidCents,
+  effectiveRemainingInvoiceCents,
   invoiceCycleBoundsFromDueDate,
   isCardInvoicePaymentTransaction,
 } from "@/lib/import-filters";
-import { invoiceCycle, resolveTransactionInvoiceRef } from "@/lib/invoices";
+import { resolveCardCycles, resolveTransactionInvoiceRef, type InvoiceCycle } from "@/lib/invoices";
 import {
   spendingForecast,
   type Commitment,
@@ -188,15 +189,76 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
   }));
 
   const civilToday = new Date(`${today}T12:00:00Z`);
+  const monthStartStr = monthStart.toISOString().slice(0, 10);
+  const preMonthPaymentCandidates = paymentCandidates.filter((c) => c.date < monthStartStr);
+
   const creditCardCycles: CreditCardCycle[] = cardAccounts.map((card) => {
-    let openCycle: ReturnType<typeof invoiceCycle> | null = null;
+    let closedPendingCycle: InvoiceCycle | null = null;
+    let openCycle: InvoiceCycle | null = null;
     if (card.closingDay && card.dueDay) {
       try {
-        openCycle = invoiceCycle(civilToday, card.closingDay, card.dueDay);
+        const resolved = resolveCardCycles(civilToday, card.closingDay, card.dueDay);
+        closedPendingCycle = resolved.closedPending;
+        openCycle = resolved.open;
       } catch {
+        closedPendingCycle = null;
         openCycle = null;
       }
     }
+
+    const computeCycleStats = (
+      targetRef: string,
+      targetDueDate: string | null,
+      targetBounds: { periodStart: string; closesOn: string } | null,
+    ) => {
+      const target = {
+        cardId: card.id,
+        cardName: card.name,
+        institution: card.institution,
+        invoiceRef: targetRef,
+        dueDate: targetDueDate,
+        periodStart: targetBounds?.periodStart ?? null,
+        closesOn: targetBounds?.closesOn ?? null,
+      };
+      const paidCents = computeCardInvoicePaidCents(target, paymentCandidates, {
+        cardCount: cardAccounts.length,
+        allCards,
+      });
+      const paidBeforeMonthCents = computeCardInvoicePaidCents(target, preMonthPaymentCandidates, {
+        cardCount: cardAccounts.length,
+        allCards,
+      });
+
+      let gross = 0;
+      for (const r of entries) {
+        if (r.accountId !== card.id || r.accountType !== "CREDIT_CARD") continue;
+        if (r.isTransfer || r.isCardPayment || isCardInvoicePaymentTransaction(r)) continue;
+        if (r.externalStatus !== null && r.externalStatus !== "POSTED" && r.externalStatus !== "PENDING") continue;
+        const entryRef =
+          r.invoiceRef
+          ?? (card.closingDay && card.dueDay
+            ? resolveTransactionInvoiceRef({
+                accountType: "CREDIT_CARD",
+                closingDay: card.closingDay,
+                dueDay: card.dueDay,
+                date: new Date(`${r.date}T12:00:00Z`),
+              })
+            : null);
+        const inCycle = entryRef
+          ? entryRef === targetRef
+          : targetBounds
+            ? r.date >= targetBounds.periodStart && r.date <= targetBounds.closesOn
+            : r.date.startsWith(targetRef);
+        if (!inCycle) continue;
+        gross += r.kind === "EXPENSE" ? r.amountCents : -r.amountCents;
+      }
+
+      return {
+        paidCents,
+        paidBeforeMonthCents,
+        grossCycleCents: Math.max(0, gross),
+      };
+    };
 
     const cardInvoices = invoiceRows.filter((inv) => inv.accountId === card.id);
     const upcomingInvoices = cardInvoices
@@ -208,58 +270,37 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
     // ou ciclo aberto) sem nunca cair de volta em fatura já vencida.
     const invoice = monthInvoice ?? upcomingInvoices[0];
 
-    const invoiceRef = invoice?.invoiceRef ?? openCycle?.ref ?? monthRef;
+    let selectedCycle: InvoiceCycle | null = openCycle;
+    let precomputedStats: ReturnType<typeof computeCycleStats> | null = null;
+    if (!invoice && closedPendingCycle) {
+      const closedDueDate = closedPendingCycle.dueOn.toISOString().slice(0, 10);
+      const closedBounds = {
+        periodStart: closedPendingCycle.periodStart.toISOString().slice(0, 10),
+        closesOn: closedPendingCycle.closesOn.toISOString().slice(0, 10),
+      };
+      const closedStats = computeCycleStats(closedPendingCycle.ref, closedDueDate, closedBounds);
+      if (effectiveRemainingInvoiceCents(closedStats.grossCycleCents, closedStats.paidCents) > 0) {
+        selectedCycle = closedPendingCycle;
+        precomputedStats = closedStats;
+      }
+    }
+
+    const invoiceRef = invoice?.invoiceRef ?? selectedCycle?.ref ?? monthRef;
     const invoiceDueDate = invoice
       ? invoice.dueDate.toISOString().slice(0, 10)
-      : openCycle
-        ? openCycle.dueOn.toISOString().slice(0, 10)
+      : selectedCycle
+        ? selectedCycle.dueOn.toISOString().slice(0, 10)
         : null;
     const bounds = invoiceDueDate
       ? invoiceCycleBoundsFromDueDate(invoiceDueDate, card.closingDay, card.dueDay)
-      : openCycle
+      : selectedCycle
         ? {
-            periodStart: openCycle.periodStart.toISOString().slice(0, 10),
-            closesOn: openCycle.closesOn.toISOString().slice(0, 10),
+            periodStart: selectedCycle.periodStart.toISOString().slice(0, 10),
+            closesOn: selectedCycle.closesOn.toISOString().slice(0, 10),
           }
         : null;
 
-    const paidCents = computeCardInvoicePaidCents(
-      {
-        cardId: card.id,
-        cardName: card.name,
-        institution: card.institution,
-        invoiceRef,
-        dueDate: invoiceDueDate,
-        periodStart: bounds?.periodStart ?? null,
-        closesOn: bounds?.closesOn ?? null,
-      },
-      paymentCandidates,
-      { cardCount: cardAccounts.length, allCards },
-    );
-
-    let grossCycleCents = 0;
-    for (const r of entries) {
-      if (r.accountId !== card.id || r.accountType !== "CREDIT_CARD") continue;
-      if (r.isTransfer || r.isCardPayment || isCardInvoicePaymentTransaction(r)) continue;
-      if (r.externalStatus !== null && r.externalStatus !== "POSTED" && r.externalStatus !== "PENDING") continue;
-      const entryRef =
-        r.invoiceRef
-        ?? (card.closingDay && card.dueDay
-          ? resolveTransactionInvoiceRef({
-              accountType: "CREDIT_CARD",
-              closingDay: card.closingDay,
-              dueDay: card.dueDay,
-              date: new Date(`${r.date}T12:00:00Z`),
-            })
-          : null);
-      const inCycle = entryRef
-        ? entryRef === invoiceRef
-        : bounds
-          ? r.date >= bounds.periodStart && r.date <= bounds.closesOn
-          : r.date.startsWith(invoiceRef);
-      if (!inCycle) continue;
-      grossCycleCents += r.kind === "EXPENSE" ? r.amountCents : -r.amountCents;
-    }
+    const stats = precomputedStats ?? computeCycleStats(invoiceRef, invoiceDueDate, bounds);
 
     return {
       accountId: card.id,
@@ -268,8 +309,9 @@ export async function loadSpendingForecast(userId: string, connection: Pick<type
       invoiceTotalCents: invoice?.totalAmountCents ?? null,
       invoiceRef,
       invoiceDueDate,
-      paidCents,
-      grossCycleCents: Math.max(0, grossCycleCents),
+      paidCents: stats.paidCents,
+      paidBeforeMonthCents: stats.paidBeforeMonthCents,
+      grossCycleCents: stats.grossCycleCents,
     };
   });
 

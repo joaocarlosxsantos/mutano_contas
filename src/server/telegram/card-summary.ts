@@ -1,7 +1,7 @@
 import { and, eq, gte, isNull, lte, or, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { accounts, openFinanceInvoices, transactions } from "@/db/schema";
-import { getCivilToday, invoiceCycle } from "@/lib/invoices";
+import { getCivilToday, resolveCardCycles, type InvoiceCycle } from "@/lib/invoices";
 import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
 import { isCardPaymentCreditOnCardSql, loadCardInvoicePaymentCandidates } from "@/server/card-payments";
 import { cardPurchasesThrough, transactionDateOrder, transactionsInInvoice } from "../transaction-dates";
@@ -17,6 +17,10 @@ export interface CardSummaryData {
   name: string;
   invoiceCents: number;
   invoiceRef?: string;
+  invoiceStatus?: "closed" | "open";
+  nextInvoiceCents?: number | null;
+  nextInvoiceRef?: string | null;
+  nextInvoiceDueDate?: string | null;
   dueDay?: number | null;
   availableLimitCents?: number | null;
   totalLimitCents?: number | null;
@@ -76,6 +80,9 @@ export function formatCardSummary(cards: CardSummaryData[]): string {
     const lines: string[] = [
       `💳 ${cardTitle}`,
       `🧾 Fatura atual: ${invoiceFormatted}`,
+      ...(card.nextInvoiceCents !== undefined && card.nextInvoiceCents !== null && card.nextInvoiceCents > 0
+        ? [`🧾 Próxima fatura${card.nextInvoiceRef ? ` (${card.nextInvoiceRef})` : ""}: ${formatCurrency(card.nextInvoiceCents)}`]
+        : []),
       `💰 Limite disponível: ${limitFormatted}`,
     ];
 
@@ -144,118 +151,153 @@ export async function loadCardSummariesData(
 
   const cardSummaries: CardSummaryData[] = await Promise.all(
     cardAccounts.map(async (card) => {
-      let currentCycleRef: string | null = null;
-      let periodStart: Date | null = null;
-      let closesOn: Date | null = null;
-      let cycleDueOn: Date | null = null;
+      let closedPendingCycle: InvoiceCycle | null = null;
+      let openCycle: InvoiceCycle | null = null;
 
       if (card.closingDay && card.dueDay) {
         try {
-          const cycle = invoiceCycle(civilToday, card.closingDay, card.dueDay);
-          currentCycleRef = cycle.ref;
-          periodStart = cycle.periodStart;
-          closesOn = cycle.closesOn;
-          cycleDueOn = cycle.dueOn;
+          const resolved = resolveCardCycles(civilToday, card.closingDay, card.dueDay);
+          closedPendingCycle = resolved.closedPending;
+          openCycle = resolved.open;
         } catch {
           // Valores fora do intervalo 1-31 caem no fallback
         }
       }
 
-      // 1. Busca fatura do Open Finance, se houver
-      let rawInvoiceCents: number | null = null;
-      let ofDueDate: string | null = null;
-      if (currentCycleRef) {
-        const [ofInvoice] = await connection
-          .select({
-            totalAmountCents: openFinanceInvoices.totalAmountCents,
-            dueDate: openFinanceInvoices.dueDate,
-          })
-          .from(openFinanceInvoices)
-          .where(
-            and(
-              eq(openFinanceInvoices.userId, userId),
-              eq(openFinanceInvoices.accountId, card.id),
-              eq(openFinanceInvoices.invoiceRef, currentCycleRef),
-            ),
-          )
-          .limit(1);
+      const resolveCycleInvoice = async (
+        cycle: InvoiceCycle | null,
+      ): Promise<{ invoiceCents: number; dueDate: string | null }> => {
+        const ref = cycle?.ref ?? null;
+        const periodStart = cycle?.periodStart ?? null;
+        const closesOn = cycle?.closesOn ?? null;
+        const cycleDueOn = cycle?.dueOn ?? null;
 
-        if (ofInvoice && ofInvoice.totalAmountCents !== null) {
-          rawInvoiceCents = ofInvoice.totalAmountCents;
-          ofDueDate = ofInvoice.dueDate instanceof Date
-            ? ofInvoice.dueDate.toISOString().slice(0, 10)
-            : ofInvoice.dueDate
-              ? new Date(ofInvoice.dueDate).toISOString().slice(0, 10)
-              : null;
-        }
-      }
-
-      const loadGrossCycleCents = async (): Promise<number> => {
-        const invoiceConditions = [
-          eq(transactions.userId, userId),
-          eq(transactions.accountId, card.id),
-          eq(transactions.isTransfer, false),
-          eq(transactions.isCardPayment, false),
-          sql`not ${isCardPaymentCreditOnCardSql(transactions)}`,
-          or(
-            isNull(transactions.externalStatus),
-            eq(transactions.externalStatus, "POSTED"),
-            eq(transactions.externalStatus, "PENDING"),
-          ),
-        ];
-
-        if (currentCycleRef && periodStart && closesOn) {
-          const periodStart00Z = new Date(`${periodStart.toISOString().slice(0, 10)}T00:00:00.000Z`);
-          const closesOn2359Z = new Date(`${closesOn.toISOString().slice(0, 10)}T23:59:59.999Z`);
-          invoiceConditions.push(
-            transactionsInInvoice(
-              currentCycleRef,
+        // 1. Busca fatura do Open Finance, se houver
+        let rawInvoiceCents: number | null = null;
+        let ofDueDate: string | null = null;
+        if (ref) {
+          const [ofInvoice] = await connection
+            .select({
+              totalAmountCents: openFinanceInvoices.totalAmountCents,
+              dueDate: openFinanceInvoices.dueDate,
+            })
+            .from(openFinanceInvoices)
+            .where(
               and(
-                gte(transactions.date, periodStart00Z),
-                lte(transactions.date, closesOn2359Z),
+                eq(openFinanceInvoices.userId, userId),
+                eq(openFinanceInvoices.accountId, card.id),
+                eq(openFinanceInvoices.invoiceRef, ref),
               ),
-            ),
-          );
+            )
+            .limit(1);
+
+          if (ofInvoice && ofInvoice.totalAmountCents !== null) {
+            rawInvoiceCents = ofInvoice.totalAmountCents;
+            ofDueDate = ofInvoice.dueDate instanceof Date
+              ? ofInvoice.dueDate.toISOString().slice(0, 10)
+              : ofInvoice.dueDate
+                ? new Date(ofInvoice.dueDate).toISOString().slice(0, 10)
+                : null;
+          }
         }
 
-        const [txSum] = await connection
-          .select({
-            total: sql<number>`coalesce(sum(case when ${transactions.kind} = 'EXPENSE' then ${transactions.amountCents} else -${transactions.amountCents} end), 0)::int`,
-          })
-          .from(transactions)
-          .where(and(...invoiceConditions));
+        const loadGrossCycleCents = async (): Promise<number> => {
+          const invoiceConditions = [
+            eq(transactions.userId, userId),
+            eq(transactions.accountId, card.id),
+            eq(transactions.isTransfer, false),
+            eq(transactions.isCardPayment, false),
+            sql`not ${isCardPaymentCreditOnCardSql(transactions)}`,
+            or(
+              isNull(transactions.externalStatus),
+              eq(transactions.externalStatus, "POSTED"),
+              eq(transactions.externalStatus, "PENDING"),
+            ),
+          ];
 
-        return Math.max(0, Number(txSum?.total ?? 0));
+          if (ref && periodStart && closesOn) {
+            const periodStart00Z = new Date(`${periodStart.toISOString().slice(0, 10)}T00:00:00.000Z`);
+            const closesOn2359Z = new Date(`${closesOn.toISOString().slice(0, 10)}T23:59:59.999Z`);
+            invoiceConditions.push(
+              transactionsInInvoice(
+                ref,
+                and(
+                  gte(transactions.date, periodStart00Z),
+                  lte(transactions.date, closesOn2359Z),
+                ),
+              ),
+            );
+          }
+
+          const [txSum] = await connection
+            .select({
+              total: sql<number>`coalesce(sum(case when ${transactions.kind} = 'EXPENSE' then ${transactions.amountCents} else -${transactions.amountCents} end), 0)::int`,
+            })
+            .from(transactions)
+            .where(and(...invoiceConditions));
+
+          return Math.max(0, Number(txSum?.total ?? 0));
+        };
+
+        const dueDate = ofDueDate ?? (cycleDueOn ? cycleDueOn.toISOString().slice(0, 10) : null);
+        const paidCents = ref
+          ? computeCardInvoicePaidCents(
+              {
+                cardId: card.id,
+                cardName: card.name,
+                institution: card.institution,
+                invoiceRef: ref,
+                dueDate,
+                periodStart: periodStart ? periodStart.toISOString().slice(0, 10) : null,
+                closesOn: closesOn ? closesOn.toISOString().slice(0, 10) : null,
+              },
+              paymentCandidates,
+              { cardCount: cardAccounts.length, allCards },
+            )
+          : 0;
+
+        // 2. Se não houver fatura do Open Finance, calcula a soma líquida das compras do ciclo.
+        // Se houver fatura Open Finance E pagamento no ciclo, carrega o bruto do ciclo para
+        // a guarda conservadora contra abatimento duplo (caso a Pluggy já devolva total líquido).
+        let grossCycleCents: number | null = null;
+        if (rawInvoiceCents === null) {
+          rawInvoiceCents = await loadGrossCycleCents();
+        } else if (paidCents > 0) {
+          grossCycleCents = await loadGrossCycleCents();
+        }
+
+        return {
+          invoiceCents: effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents, grossCycleCents),
+          dueDate,
+        };
       };
 
-      const dueDate = ofDueDate ?? (cycleDueOn ? cycleDueOn.toISOString().slice(0, 10) : null);
-      const paidCents = currentCycleRef
-        ? computeCardInvoicePaidCents(
-            {
-              cardId: card.id,
-              cardName: card.name,
-              institution: card.institution,
-              invoiceRef: currentCycleRef,
-              dueDate,
-              periodStart: periodStart ? periodStart.toISOString().slice(0, 10) : null,
-              closesOn: closesOn ? closesOn.toISOString().slice(0, 10) : null,
-            },
-            paymentCandidates,
-            { cardCount: cardAccounts.length, allCards },
-          )
-        : 0;
+      let invoiceCents = 0;
+      let currentCycleRef: string | undefined = openCycle?.ref;
+      let invoiceStatus: "closed" | "open" = "open";
+      let nextInvoiceCents: number | null = null;
+      let nextInvoiceRef: string | null = null;
+      let nextInvoiceDueDate: string | null = null;
 
-      // 2. Se não houver fatura do Open Finance, calcula a soma líquida das compras do ciclo.
-      // Se houver fatura Open Finance E pagamento no ciclo, carrega o bruto do ciclo para
-      // a guarda conservadora contra abatimento duplo (caso a Pluggy já devolva total líquido).
-      let grossCycleCents: number | null = null;
-      if (rawInvoiceCents === null) {
-        rawInvoiceCents = await loadGrossCycleCents();
-      } else if (paidCents > 0) {
-        grossCycleCents = await loadGrossCycleCents();
+      if (closedPendingCycle && openCycle) {
+        const closedResult = await resolveCycleInvoice(closedPendingCycle);
+        const openResult = await resolveCycleInvoice(openCycle);
+        if (closedResult.invoiceCents > 0) {
+          invoiceCents = closedResult.invoiceCents;
+          currentCycleRef = closedPendingCycle.ref;
+          invoiceStatus = "closed";
+          nextInvoiceCents = openResult.invoiceCents;
+          nextInvoiceRef = openCycle.ref;
+          nextInvoiceDueDate = openResult.dueDate;
+        } else {
+          invoiceCents = openResult.invoiceCents;
+          currentCycleRef = openCycle.ref;
+          invoiceStatus = "open";
+        }
+      } else {
+        const openResult = await resolveCycleInvoice(openCycle);
+        invoiceCents = openResult.invoiceCents;
       }
-
-      const invoiceCents = effectiveRemainingInvoiceCents(rawInvoiceCents, paidCents, grossCycleCents);
 
       // 3. Limite disponível:
       // Se availableCreditCents estiver preenchido, usa diretamente;
@@ -298,7 +340,11 @@ export async function loadCardSummariesData(
         id: card.id,
         name: card.name,
         invoiceCents,
-        invoiceRef: currentCycleRef ?? undefined,
+        invoiceRef: currentCycleRef,
+        invoiceStatus,
+        nextInvoiceCents,
+        nextInvoiceRef,
+        nextInvoiceDueDate,
         dueDay: card.dueDay,
         availableLimitCents,
         totalLimitCents: card.creditLimitCents,

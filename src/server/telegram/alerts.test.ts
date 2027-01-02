@@ -181,4 +181,74 @@ describe("Alertas proativos e deduplicação (F15)", () => {
     expect(grossQuery.params).toContain("2026-11-16T00:00:00.000Z");
     expect(grossQuery.params).toContain("2026-12-15T23:59:59.999Z");
   });
+
+  it("C1: closingDay=1, dueDay=10 dispara alertas da fatura fechada 2027-01 (R$ 3.269,05) em -3d (07/01), -1d (09/01) e 0d (10/01), e para em 11/01", async () => {
+    const runForDay = async (isoDay: string) => {
+      let callIdx = 0;
+      const fakeConn = {
+        select: vi.fn().mockImplementation(() => {
+          const idx = ++callIdx;
+          const chain = {
+            from: () => chain,
+            innerJoin: () => chain,
+            where: () => {
+              if (idx === 1) {
+                return Promise.resolve([
+                  { id: "card-itau", name: "Cartão Itaú", institution: "Itaú", closingDay: 1, dueDay: 10 },
+                ]);
+              }
+              if (idx === 2) {
+                // 2027-01 ainda não publicada em open_finance_invoices
+                return Promise.resolve([]);
+              }
+              if (idx === 3) {
+                return Promise.resolve([
+                  {
+                    accountId: "card-itau",
+                    accountType: "CREDIT_CARD",
+                    kind: "INCOME",
+                    amountCents: 400_000,
+                    date: new Date("2026-12-28T12:00:00Z"),
+                    description: "PAGAMENTO COM SALDO",
+                    isCardPayment: true,
+                    isTransfer: false,
+                    invoiceRef: null,
+                    externalStatus: "PENDING",
+                  },
+                ]);
+              }
+              return Promise.resolve([{ total: 726_905 }]);
+            },
+          };
+          return chain;
+        }),
+      };
+
+      return loadCardInvoicesAlerts(
+        "user-itau",
+        new Date(`${isoDay}T12:00:00Z`),
+        fakeConn as unknown as Parameters<typeof loadCardInvoicesAlerts>[2],
+      );
+    };
+
+    const d3 = await runForDay("2027-01-07");
+    expect(d3).toHaveLength(1);
+    expect(d3[0]).toMatchObject({
+      id: "card-itau",
+      invoiceCents: 326_905,
+      dueDate: "10/01",
+      diffDays: 3,
+    });
+
+    const d1 = await runForDay("2027-01-09");
+    expect(d1).toHaveLength(1);
+    expect(d1[0]).toMatchObject({ invoiceCents: 326_905, dueDate: "10/01", diffDays: 1 });
+
+    const d0 = await runForDay("2027-01-10");
+    expect(d0).toHaveLength(1);
+    expect(d0[0]).toMatchObject({ invoiceCents: 326_905, dueDate: "10/01", diffDays: 0 });
+
+    const afterDue = await runForDay("2027-01-11");
+    expect(afterDue).toHaveLength(0);
+  });
 });

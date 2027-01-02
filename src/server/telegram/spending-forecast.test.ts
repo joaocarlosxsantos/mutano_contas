@@ -199,4 +199,37 @@ describe("Fontes da previsão Telegram", () => {
     expect(result.daily.availableForRestOfMonthCents).toBe(700_000 - 560_372);
     expect(result.forecast.projectedExpenseCents).toBe(560_372);
   });
+
+  it("C3: em 2027-01-02 (closingDay=1, dueDay=10) sem open_finance_invoices inclui fatura fechada 2027-01 (R$ 3.269,05), exclui 2027-02 (R$ 603,68) e considera renda esperada", async () => {
+    const jan02 = new Date("2027-01-02T15:00:00Z");
+    const { db } = connection([
+      [
+        tx({ date: new Date("2026-12-04T12:00:00Z"), accountId: "chk-1", accountType: "CHECKING", kind: "INCOME", description: "Salário", amountCents: 510_239, recurringRuleId: null }),
+        tx({ date: new Date("2026-12-18T12:00:00Z"), accountId: "card-itau", accountType: "CREDIT_CARD", description: "Compras dez", amountCents: 731_655, invoiceRef: "2027-01", externalStatus: "PENDING", recurringRuleId: null }),
+        tx({ date: new Date("2026-12-07T12:00:00Z"), accountId: "card-itau", accountType: "CREDIT_CARD", kind: "INCOME", description: "Redução Mensalidade", amountCents: 4_750, invoiceRef: "2027-01", externalStatus: "PENDING", recurringRuleId: null }),
+        tx({ date: new Date("2026-12-03T12:00:00Z"), accountId: "card-itau", accountType: "CREDIT_CARD", kind: "INCOME", description: "PAGAMENTO COM SALDO", amountCents: 141_717, isCardPayment: true, invoiceRef: null, externalStatus: "PENDING", recurringRuleId: null }),
+        tx({ date: new Date("2026-12-28T12:00:00Z"), accountId: "card-itau", accountType: "CREDIT_CARD", kind: "INCOME", description: "PAGAMENTO COM SALDO", amountCents: 400_000, isCardPayment: true, invoiceRef: null, externalStatus: "PENDING", recurringRuleId: null }),
+        tx({ date: new Date("2027-01-02T12:00:00Z"), accountId: "card-itau", accountType: "CREDIT_CARD", description: "SHOPEE 02/02", amountCents: 60_368, invoiceRef: "2027-02", externalStatus: "PENDING", recurringRuleId: null, installmentGroupId: "inst-1" }),
+      ],
+      [],
+      [{ name: "Aluguel", totalCents: 100_000, dueDay: null, paid: false }],
+      [{ monthlyIncomeCents: 520_000 }],
+      [],
+      [
+        { id: "chk-1", name: "Itaú", institution: "Itaú", type: "CHECKING", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: 103_558, closingDay: null, dueDay: null },
+        { id: "card-itau", name: "Cartão Itaú", institution: "Itaú", type: "CREDIT_CARD", financeMode: "integracao", openingBalanceCents: 0, bankBalanceCents: null, closingDay: 1, dueDay: 10 },
+      ],
+      [],
+    ]);
+
+    const result = await loadSpendingForecast("user-itau", db, jan02);
+    // Reserva exatamente 2027-01 (326.905) + Aluguel (100.000) = 426.905, sem parcelas 2027-02 (60.368)
+    expect(result.reservedCommitmentsCents).toBe(426_905);
+    expect(result.forecast.projectedExpenseCents).toBe(426_905);
+    expect(result.insights.join("\n")).not.toContain("SHOPEE 02/02");
+    // Saldo disponível (103.558) + renda esperada (520.000) - compromissos (426.905) = 196.653 (positivo!)
+    expect(result.daily.availableForRestOfMonthCents).toBe(196_653);
+    expect(result.daily.dailyAllowanceCents).toBeGreaterThan(0);
+    expect(result.daily.remainingTodayCents).toBeGreaterThan(0);
+  });
 });

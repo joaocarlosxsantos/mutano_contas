@@ -86,4 +86,37 @@ describe("getDashboardForecast", () => {
     expect(result).toMatchObject({ hasData: true, receivableCents: 10000, payableCents: 10000,
       projectedBalanceCents: 0, dailyAvgCents: 0, daysRemaining: 0 });
   });
+
+  it("C3: inclui contas a pagar pendentes e fatura fechada do mês corrente em payableCents sem duplicar regras nem afetar meses passados", async () => {
+    const { connection } = fixture([]);
+    const jan02 = new Date("2027-01-02T15:00:00Z");
+
+    const current = await getDashboardForecast("owner", { year: 2027, month: 1 }, {
+      now: jan02,
+      expectedIncomeCents: 520_000,
+      pendingRules: [rule("Aluguel", "cash", "EXPENSE")],
+      pendingBills: [
+        { name: "  aluguel ", totalCents: 10_000, paid: false }, // duplicata da regra
+        { name: "Condomínio", totalCents: 330_613, paid: false },
+        { name: "Já paga", totalCents: 50_000, paid: true },
+      ],
+      pendingCardInvoicesCents: 326_905,
+    }, connection);
+
+    expect(current.hasData).toBe(true);
+    expect(current.receivableCents).toBe(520_000);
+    // 10_000 (regra Aluguel) + 330_613 (Condomínio) + 326_905 (fatura 2027-01) = 667_518
+    expect(current.payableCents).toBe(667_518);
+    expect(current.projectedBalanceCents).toBe(520_000 - 667_518);
+
+    // Mês passado ignora compromissos pendentes
+    const past = await getDashboardForecast("owner", { year: 2026, month: 12 }, {
+      now: jan02,
+      expectedIncomeCents: 520_000,
+      pendingRules: [],
+      pendingBills: [{ name: "Condomínio", totalCents: 330_613, paid: false }],
+      pendingCardInvoicesCents: 326_905,
+    }, connection);
+    expect(past.payableCents).toBe(0);
+  });
 });

@@ -419,4 +419,63 @@ describe("Previsão robusta do Telegram", () => {
     expect(result.forecast.projectedExpenseCents).toBe(48_000);
     expect(result.forecast.projectedBalanceCents).toBe(52_000);
   });
+
+  it("C3: em 2027-01-02 (closingDay=1, dueDay=10) reserva fatura fechada 2027-01 (R$ 3.269,05), exclui parcelas 2027-02 (R$ 603,68), abate estorno e considera renda esperada antes do salário cair", () => {
+    const entries = [
+      entry("2026-12-04", 510_239, { kind: "INCOME", description: "Salário dez", accountId: "chk-1" }),
+      entry("2026-12-20", 731_655, {
+        accountId: "card-itau",
+        accountType: "CREDIT_CARD",
+        invoiceRef: "2027-01",
+        externalStatus: "PENDING",
+        description: "Compras fatura jan",
+      }),
+      entry("2026-12-07", 4_750, {
+        accountId: "card-itau",
+        accountType: "CREDIT_CARD",
+        kind: "INCOME",
+        invoiceRef: "2027-01",
+        externalStatus: "PENDING",
+        description: "Redução Mensalidade",
+      }),
+      entry("2027-01-02", 60_368, {
+        accountId: "card-itau",
+        accountType: "CREDIT_CARD",
+        invoiceRef: "2027-02",
+        externalStatus: "PENDING",
+        description: "Parcelas fatura fev",
+        installmentGroupId: "grp-1",
+      }),
+    ];
+
+    const result = spendingForecast({
+      today: "2027-01-02",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 520_000,
+      availableBalanceCents: 103_558,
+      creditCardCycles: [{
+        accountId: "card-itau",
+        closingDay: 1,
+        dueDay: 10,
+        invoiceTotalCents: null,
+        invoiceRef: "2027-01",
+        invoiceDueDate: "2027-01-10",
+        paidCents: 400_000,
+        paidBeforeMonthCents: 400_000,
+        grossCycleCents: 726_905,
+      }],
+      bills: [
+        { name: "Conta fixa", amountCents: 100_000, dueDay: null, paid: false },
+      ],
+    });
+
+    // Fatura 2027-01 (326.905) + bill (100.000) = 426.905 reservados; parcelas 2027-02 (60.368) fora de janeiro
+    expect(result.reservedCommitmentsCents).toBe(426_905);
+    expect(result.forecast.projectedExpenseCents).toBe(426_905);
+    // Renda esperada de R$ 5.200,00 (dia 4 inferido de 2026-12-04) soma ao saldo R$ 1.035,58 -> free positivo!
+    expect(result.daily.availableForRestOfMonthCents).toBe(103_558 + 520_000 - 426_905);
+    expect(result.daily.dailyAllowanceCents).toBeGreaterThan(0);
+    expect(result.daily.remainingTodayCents).toBeGreaterThan(0);
+  });
 });

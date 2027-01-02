@@ -30,7 +30,7 @@ import { detectSubscriptions } from "@/lib/subscriptions";
 import { calculateCategorySuggestion, getCategoryHistoryWindow } from "@/lib/budget-suggestions";
 import { computeBudgetRollover } from "@/lib/budget-rollover";
 import { transactionDateOrder, transactionsInInvoice } from "./transaction-dates";
-import { getCivilToday, invoiceCycle } from "@/lib/invoices";
+import { getCivilToday, resolveCardCycles, type InvoiceCycle } from "@/lib/invoices";
 import { endOfCutoffDay, isAtypicalCategorySpending } from "@/lib/insight-metrics";
 import { todayRef } from "@/lib/dates";
 import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
@@ -1637,6 +1637,9 @@ export type CreditCardOverviewRow = {
   invoiceCents: number;
   usedLimitCents: number | null;
   invoiceRef: string | null;
+  invoiceStatus?: "closed" | "open";
+  nextInvoiceCents?: number | null;
+  nextInvoiceRef?: string | null;
 };
 
 /** Resumo de cartões de crédito ativos com fatura atual e limite usado. */
@@ -1670,29 +1673,50 @@ export async function getCreditCardsOverview(
   const civilToday = getCivilToday(now);
   const currentMonthRef = todayRef(now).slice(0, 7);
 
+  type CardCycleCandidate = {
+    ref: string;
+    periodStart: Date | null;
+    closesOn: Date | null;
+    dueOn: Date | null;
+  };
+
+  const toCandidate = (cycle: InvoiceCycle): CardCycleCandidate => ({
+    ref: cycle.ref,
+    periodStart: cycle.periodStart,
+    closesOn: cycle.closesOn,
+    dueOn: cycle.dueOn,
+  });
+
   const cardCycles = cardAccounts.map((card) => {
-    let currentCycleRef: string | null = currentMonthRef;
-    let periodStart: Date | null = null;
-    let closesOn: Date | null = null;
-    let dueOn: Date | null = null;
+    let closedPending: CardCycleCandidate | null = null;
+    let open: CardCycleCandidate = {
+      ref: currentMonthRef,
+      periodStart: null,
+      closesOn: null,
+      dueOn: null,
+    };
 
     if (card.closingDay && card.dueDay) {
       try {
-        const cycle = invoiceCycle(civilToday, card.closingDay, card.dueDay);
-        currentCycleRef = cycle.ref;
-        periodStart = cycle.periodStart;
-        closesOn = cycle.closesOn;
-        dueOn = cycle.dueOn;
+        const resolved = resolveCardCycles(civilToday, card.closingDay, card.dueDay);
+        closedPending = resolved.closedPending ? toCandidate(resolved.closedPending) : null;
+        open = toCandidate(resolved.open);
       } catch {
         // Valores fora de 1-31 usam o mês corrente como referência.
       }
     }
 
-    return { card, currentCycleRef, periodStart, closesOn, dueOn };
+    return { card, closedPending, open };
   });
 
   const cardIds = cardAccounts.map((card) => card.id);
-  const cycleRefs = [...new Set(cardCycles.map((c) => c.currentCycleRef).filter((r): r is string => Boolean(r)))];
+  const cycleRefs = [
+    ...new Set(
+      cardCycles
+        .flatMap((c) => [c.closedPending?.ref, c.open.ref])
+        .filter((r): r is string => Boolean(r)),
+    ),
+  ];
 
   const invoiceMap = new Map<string, { totalAmountCents: number; dueDate: string | null }>();
   if (cycleRefs.length > 0) {
@@ -1731,59 +1755,99 @@ export async function getCreditCardsOverview(
   // serve tanto como fallback para cartões sem fatura Open Finance quanto como guarda conservadora
   // contra abatimento duplo caso totalAmountCents da Pluggy já venha líquido de pagamentos antecipados.
   const txSumMap = new Map<string, number>();
+  const hasAnyClosedPending = cardCycles.some((c) => c.closedPending !== null);
+
   if (cardCycles.length > 0) {
-    const perCardConditions = cardCycles.map(({ card, currentCycleRef, periodStart, closesOn }) => {
-      const parts = [eq(txTable.accountId, card.id)];
-      if (currentCycleRef && periodStart && closesOn) {
-        const periodStart00Z = new Date(`${periodStart.toISOString().slice(0, 10)}T00:00:00.000Z`);
-        const closesOn2359Z = new Date(`${closesOn.toISOString().slice(0, 10)}T23:59:59.999Z`);
+    const buildSlotCondition = (cardId: string, candidate: CardCycleCandidate) => {
+      const parts = [eq(txTable.accountId, cardId)];
+      if (candidate.periodStart && candidate.closesOn) {
+        const periodStart00Z = new Date(`${candidate.periodStart.toISOString().slice(0, 10)}T00:00:00.000Z`);
+        const closesOn2359Z = new Date(`${candidate.closesOn.toISOString().slice(0, 10)}T23:59:59.999Z`);
         parts.push(
           transactionsInInvoice(
-            currentCycleRef,
+            candidate.ref,
             and(
               gte(txTable.date, periodStart00Z),
               lte(txTable.date, closesOn2359Z),
             ),
           ),
         );
-      } else if (currentCycleRef) {
-        parts.push(transactionsInInvoice(currentCycleRef, undefined));
+      } else {
+        parts.push(transactionsInInvoice(candidate.ref, undefined));
       }
       return and(...parts)!;
-    });
+    };
 
-    const txSumRows = await connection
-      .select({
-        accountId: txTable.accountId,
-        total: sql<number>`coalesce(sum(case when ${txTable.kind} = 'EXPENSE' then ${txTable.amountCents} else -${txTable.amountCents} end), 0)::int`,
-      })
-      .from(txTable)
-      .where(
-        and(
-          eq(txTable.userId, userId),
-          inArray(txTable.accountId, cardIds),
-          eq(txTable.isTransfer, false),
-          eq(txTable.isCardPayment, false),
-          sql`not ${isCardPaymentCreditOnCardSql(txTable)}`,
-          or(
-            isNull(txTable.externalStatus),
-            eq(txTable.externalStatus, "POSTED"),
-            eq(txTable.externalStatus, "PENDING"),
-          ),
-          or(...perCardConditions),
-        ),
-      )
-      .groupBy(txTable.accountId);
+    const baseTxWhere = [
+      eq(txTable.userId, userId),
+      inArray(txTable.accountId, cardIds),
+      eq(txTable.isTransfer, false),
+      eq(txTable.isCardPayment, false),
+      sql`not ${isCardPaymentCreditOnCardSql(txTable)}`,
+      or(
+        isNull(txTable.externalStatus),
+        eq(txTable.externalStatus, "POSTED"),
+        eq(txTable.externalStatus, "PENDING"),
+      ),
+    ];
 
-    for (const row of txSumRows) {
-      txSumMap.set(row.accountId, Math.max(0, Number(row.total ?? 0)));
+    if (!hasAnyClosedPending) {
+      const perCardConditions = cardCycles.map(({ card, open }) => buildSlotCondition(card.id, open));
+      const txSumRows = await connection
+        .select({
+          accountId: txTable.accountId,
+          total: sql<number>`coalesce(sum(case when ${txTable.kind} = 'EXPENSE' then ${txTable.amountCents} else -${txTable.amountCents} end), 0)::int`,
+        })
+        .from(txTable)
+        .where(and(...baseTxWhere, or(...perCardConditions)))
+        .groupBy(txTable.accountId);
+
+      const openRefByCard = new Map(cardCycles.map((c) => [c.card.id, c.open.ref]));
+      for (const row of txSumRows) {
+        const ref = openRefByCard.get(row.accountId);
+        if (ref) {
+          txSumMap.set(`${row.accountId}:${ref}`, Math.max(0, Number(row.total ?? 0)));
+        }
+      }
+    } else {
+      const slotEntries = cardCycles.flatMap(({ card, closedPending, open }) => {
+        const slots = closedPending ? [closedPending, open] : [open];
+        return slots.map((candidate) => ({
+          ref: candidate.ref,
+          condition: buildSlotCondition(card.id, candidate),
+        }));
+      });
+
+      const cycleRefExpr = sql<string>`case ${sql.join(
+        slotEntries.map((slot) => sql`when ${slot.condition} then ${slot.ref}`),
+        sql` `,
+      )} end`;
+
+      const txSumRows = await connection
+        .select({
+          accountId: txTable.accountId,
+          cycleRef: cycleRefExpr,
+          total: sql<number>`coalesce(sum(case when ${txTable.kind} = 'EXPENSE' then ${txTable.amountCents} else -${txTable.amountCents} end), 0)::int`,
+        })
+        .from(txTable)
+        .where(and(...baseTxWhere, or(...slotEntries.map((s) => s.condition))))
+        .groupBy(txTable.accountId, sql`2`);
+
+      for (const row of txSumRows) {
+        if (row.cycleRef) {
+          txSumMap.set(`${row.accountId}:${row.cycleRef}`, Math.max(0, Number(row.total ?? 0)));
+        }
+      }
     }
   }
 
   const dueDates = cardCycles
-    .map(({ card, currentCycleRef, dueOn }) => {
-      const ofDue = currentCycleRef ? invoiceMap.get(`${card.id}:${currentCycleRef}`)?.dueDate : null;
-      return ofDue ? new Date(`${ofDue}T12:00:00Z`) : dueOn ?? civilToday;
+    .flatMap(({ card, closedPending, open }) => {
+      const candidates = closedPending ? [closedPending, open] : [open];
+      return candidates.map((candidate) => {
+        const ofDue = invoiceMap.get(`${card.id}:${candidate.ref}`)?.dueDate;
+        return ofDue ? new Date(`${ofDue}T12:00:00Z`) : candidate.dueOn ?? civilToday;
+      });
     })
     .filter((d) => Number.isFinite(d.getTime()));
   const minDueMs = dueDates.length ? Math.min(...dueDates.map((d) => d.getTime())) : civilToday.getTime();
@@ -1799,31 +1863,52 @@ export async function getCreditCardsOverview(
   );
   const allCards = cardAccounts.map((c) => ({ cardId: c.id, cardName: c.name, institution: c.institution }));
 
-  return cardCycles.map(({ card, currentCycleRef, periodStart, closesOn, dueOn }) => {
-    const ofInvoice = currentCycleRef ? invoiceMap.get(`${card.id}:${currentCycleRef}`) : undefined;
-    const grossCycleCents = txSumMap.get(card.id) ?? 0;
+  const evaluateCandidate = (
+    card: (typeof cardAccounts)[number],
+    candidate: CardCycleCandidate,
+  ): number => {
+    const ofInvoice = invoiceMap.get(`${card.id}:${candidate.ref}`);
+    const grossCycleCents = txSumMap.get(`${card.id}:${candidate.ref}`) ?? 0;
     const rawInvoiceCents = ofInvoice?.totalAmountCents ?? grossCycleCents;
-    const dueDate = ofInvoice?.dueDate ?? (dueOn ? dueOn.toISOString().slice(0, 10) : null);
-    const paidCents = currentCycleRef
-      ? computeCardInvoicePaidCents(
-          {
-            cardId: card.id,
-            cardName: card.name,
-            institution: card.institution,
-            invoiceRef: currentCycleRef,
-            dueDate,
-            periodStart: periodStart ? periodStart.toISOString().slice(0, 10) : null,
-            closesOn: closesOn ? closesOn.toISOString().slice(0, 10) : null,
-          },
-          paymentCandidates,
-          { cardCount: cardAccounts.length, allCards },
-        )
-      : 0;
-    const invoiceCents = effectiveRemainingInvoiceCents(
+    const dueDate = ofInvoice?.dueDate ?? (candidate.dueOn ? candidate.dueOn.toISOString().slice(0, 10) : null);
+    const paidCents = computeCardInvoicePaidCents(
+      {
+        cardId: card.id,
+        cardName: card.name,
+        institution: card.institution,
+        invoiceRef: candidate.ref,
+        dueDate,
+        periodStart: candidate.periodStart ? candidate.periodStart.toISOString().slice(0, 10) : null,
+        closesOn: candidate.closesOn ? candidate.closesOn.toISOString().slice(0, 10) : null,
+      },
+      paymentCandidates,
+      { cardCount: cardAccounts.length, allCards },
+    );
+    return effectiveRemainingInvoiceCents(
       rawInvoiceCents,
       paidCents,
       ofInvoice ? grossCycleCents : null,
     );
+  };
+
+  return cardCycles.map(({ card, closedPending, open }) => {
+    const openInvoiceCents = evaluateCandidate(card, open);
+    let invoiceCents = openInvoiceCents;
+    let invoiceRef: string | null = open.ref;
+    let invoiceStatus: "closed" | "open" = "open";
+    let nextInvoiceCents: number | null = null;
+    let nextInvoiceRef: string | null = null;
+
+    if (closedPending) {
+      const closedInvoiceCents = evaluateCandidate(card, closedPending);
+      if (closedInvoiceCents > 0) {
+        invoiceCents = closedInvoiceCents;
+        invoiceRef = closedPending.ref;
+        invoiceStatus = "closed";
+        nextInvoiceCents = openInvoiceCents;
+        nextInvoiceRef = open.ref;
+      }
+    }
 
     const usedLimitCents =
       card.creditLimitCents !== null && card.creditLimitCents !== undefined
@@ -1842,7 +1927,10 @@ export async function getCreditCardsOverview(
       availableCreditCents: card.availableCreditCents,
       invoiceCents,
       usedLimitCents,
-      invoiceRef: currentCycleRef,
+      invoiceRef,
+      invoiceStatus,
+      nextInvoiceCents,
+      nextInvoiceRef,
     };
   });
 }

@@ -10,6 +10,7 @@ vi.mock("@/db", () => ({
 
 import {
   formatCardSummary,
+  loadCardSummariesData,
   loadCardSummary,
   sanitizeCardName,
   sanitizePurchaseDescription,
@@ -194,6 +195,107 @@ describe("card-summary (TDD para /cartao)", () => {
       expect(result).not.toContain("\nPadaria");
 
       expect(capturedWheres.length).toBeGreaterThanOrEqual(1);
+    });
+
+    it("C1: closingDay=1, dueDay=10 em 2027-01-02 retorna fatura fechada 2027-01 (R$ 3.269,05) e preserva aberta 2027-02 (R$ 603,68)", async () => {
+      let selectCallCount = 0;
+      const mockConn = {
+        select: vi.fn().mockImplementation(() => {
+          selectCallCount++;
+          const currentCall = selectCallCount;
+          const chain = {
+            from: vi.fn().mockImplementation(() => chain),
+            innerJoin: vi.fn().mockImplementation(() => chain),
+            where: vi.fn().mockImplementation(() => ({
+              limit: vi.fn().mockImplementation(() => {
+                if (currentCall === 1) {
+                  return Promise.resolve([
+                    {
+                      id: "card-itau",
+                      name: "Cartão Itaú",
+                      institution: "Itaú",
+                      closingDay: 1,
+                      dueDay: 10,
+                      creditLimitCents: 1_050_000,
+                      availableCreditCents: 620_237,
+                    },
+                  ]);
+                }
+                // Calls 3 (OF 2027-01) e 5 (OF 2027-02): sem registros em open_finance_invoices
+                return Promise.resolve([]);
+              }),
+              orderBy: vi.fn().mockReturnValue({
+                limit: vi.fn().mockResolvedValue([
+                  { description: "Restaurante", amountCents: 8_500, date: new Date("2026-12-31T12:00:00Z") },
+                ]),
+              }),
+              then: vi.fn().mockImplementation((resolve) => {
+                if (currentCall === 2) {
+                  // Candidatos a pagamento: 28/12 (R$ 4.000 da 2027-01) e 03/12 (R$ 1.417,17 da 2026-12)
+                  return Promise.resolve([
+                    {
+                      accountId: "card-itau",
+                      accountType: "CREDIT_CARD",
+                      kind: "INCOME",
+                      amountCents: 141_717,
+                      date: new Date("2026-12-03T12:00:00Z"),
+                      description: "PAGAMENTO COM SALDO",
+                      isCardPayment: true,
+                      isTransfer: false,
+                      invoiceRef: null,
+                      externalStatus: "PENDING",
+                    },
+                    {
+                      accountId: "card-itau",
+                      accountType: "CREDIT_CARD",
+                      kind: "INCOME",
+                      amountCents: 400_000,
+                      date: new Date("2026-12-28T12:00:00Z"),
+                      description: "PAGAMENTO COM SALDO",
+                      isCardPayment: true,
+                      isTransfer: false,
+                      invoiceRef: null,
+                      externalStatus: "PENDING",
+                    },
+                  ]).then(resolve);
+                }
+                if (currentCall === 4) {
+                  // Bruto líquido de estornos do ciclo fechado 2027-01
+                  return Promise.resolve([{ total: 726_905 }]).then(resolve);
+                }
+                if (currentCall === 6) {
+                  // Bruto do ciclo aberto 2027-02
+                  return Promise.resolve([{ total: 60_368 }]).then(resolve);
+                }
+                return Promise.resolve([]).then(resolve);
+              }),
+            })),
+          };
+          return chain;
+        }),
+      };
+
+      const cards = await loadCardSummariesData(
+        "user-itau",
+        mockConn as unknown as Parameters<typeof loadCardSummariesData>[1],
+        new Date("2027-01-02T15:00:00Z"),
+      );
+
+      expect(cards).toHaveLength(1);
+      expect(cards[0]).toMatchObject({
+        id: "card-itau",
+        invoiceRef: "2027-01",
+        invoiceCents: 326_905,
+        invoiceStatus: "closed",
+        nextInvoiceRef: "2027-02",
+        nextInvoiceCents: 60_368,
+        nextInvoiceDueDate: "2027-02-10",
+      });
+
+      const formatted = formatCardSummary(cards);
+      expect(formatted).toContain("3.269,05");
+      expect(formatted).toContain("Próxima fatura (2027-02)");
+      expect(formatted).toContain("603,68");
     });
   });
 });

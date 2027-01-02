@@ -207,6 +207,11 @@ export default async function DashboardPage({
   const emptyTotals: ForecastTotals = { incomeCents: 0, expenseCents: 0, variableCents: 0, count: 0 };
   const reviewDue = isMonthlyReviewDue(now, user.lastReviewedMonth);
 
+  const selectedMonthRef = monthRefToParam(ref);
+  const monthPendingCardInvoicesCents = creditCards
+    .filter((c) => c.invoiceRef === selectedMonthRef && c.invoiceCents > 0)
+    .reduce((sum, c) => sum + c.invoiceCents, 0);
+
   const [
     series,
     breakdown,
@@ -225,6 +230,8 @@ export default async function DashboardPage({
           now,
           expectedIncomeCents: user.monthlyIncomeCents,
           pendingRules: canUseCapability(user.usageProfile, "manual-entry") ? recurring.pending : [],
+          pendingBills,
+          pendingCardInvoicesCents: monthPendingCardInvoicesCents,
         }),
         isCurrentMonth ? loadSpendingForecast(userId, undefined, now) : null,
         isCurrentMonth ? getAtypicalSpendingToday(userId, now) : [],

@@ -130,6 +130,22 @@ export async function getExternalCardsData(userId: string, now = new Date()) {
         amountFormatted: fmt(inv.totalAmountCents!),
       }));
 
+    if (
+      card.nextInvoiceRef
+      && card.nextInvoiceCents != null
+      && card.nextInvoiceCents > 0
+      && card.nextInvoiceRef > refForUpcoming
+      && !upcomingInvoices.some((inv) => inv.invoiceRef === card.nextInvoiceRef)
+    ) {
+      upcomingInvoices.push({
+        invoiceRef: card.nextInvoiceRef,
+        dueDate: card.nextInvoiceDueDate ?? `${card.nextInvoiceRef}-${String(card.dueDay ?? meta?.dueDay ?? 1).padStart(2, "0")}`,
+        amountCents: card.nextInvoiceCents,
+        amountFormatted: fmt(card.nextInvoiceCents),
+      });
+      upcomingInvoices.sort((a, b) => a.invoiceRef.localeCompare(b.invoiceRef));
+    }
+
     return {
       id: card.id,
       name: card.name,

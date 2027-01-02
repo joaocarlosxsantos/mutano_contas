@@ -305,4 +305,51 @@ describe("buildCashFlowTimeline", () => {
     expect(result.points.find((p) => p.date === "2027-02-10")?.outflowsCents).toBe(40_000);
     expect(result.points.find((p) => p.date === "2027-01-15")?.outflowsCents).toBe(30_000);
   });
+
+  it("C2: projeta bills sem dueDay no fim do mês e inclui renda mensal esperada em 30d/60d sem duplicar receita já recebida ou regra recorrente", () => {
+    const result = buildCashFlowTimeline({
+      today: "2027-01-02",
+      startingBalanceCents: 103_558,
+      scheduledTransactions: [],
+      recurringRules: [],
+      bills: [
+        { name: "Aluguel", totalCents: 202_208, dueDay: null, year: 2027, month: 1, paid: false },
+        { name: "Condomínio", totalCents: 128_405, dueDay: null, year: 2027, month: 1, paid: false },
+      ],
+      cardInvoices: [
+        { cardId: "card-itau", cardName: "Cartão Itaú", dueDate: "2027-01-10", remainingCents: 326_905, paidAlreadyDeducted: true },
+        { cardId: "card-itau", cardName: "Cartão Itaú", dueDate: "2027-02-10", remainingCents: 60_368, paidAlreadyDeducted: true },
+      ],
+      expectedMonthlyIncomeCents: 520_000,
+    });
+
+    // Renda esperada cai em 05/01 e 05/02
+    expect(result.points.find((p) => p.date === "2027-01-05")?.inflowsCents).toBe(520_000);
+    expect(result.points.find((p) => p.date === "2027-02-05")?.inflowsCents).toBe(520_000);
+    // Faturas 2027-01 e 2027-02
+    expect(result.points.find((p) => p.date === "2027-01-10")?.outflowsCents).toBe(326_905);
+    expect(result.points.find((p) => p.date === "2027-02-10")?.outflowsCents).toBe(60_368);
+    // Contas sem dueDay projetadas no último dia do mês (31/01)
+    expect(result.points.find((p) => p.date === "2027-01-31")?.outflowsCents).toBe(330_613);
+    expect(result.summary30.totalInflowsCents).toBe(520_000);
+    expect(result.summary30.totalOutflowsCents).toBe(326_905 + 330_613);
+    expect(result.summary30.endingBalanceCents).toBe(103_558 + 520_000 - 326_905 - 330_613);
+    expect(result.summary60.totalInflowsCents).toBe(1_040_000);
+    expect(result.summary60.totalOutflowsCents).toBe(326_905 + 330_613 + 60_368);
+
+    // Se o salário de janeiro já caiu em 01/01, não duplica em 05/01 (mas mantém 05/02)
+    const afterSalary = buildCashFlowTimeline({
+      today: "2027-01-02",
+      startingBalanceCents: 623_558,
+      scheduledTransactions: [
+        { date: "2027-01-01", description: "Salário", amountCents: 520_000, kind: "INCOME" },
+      ],
+      recurringRules: [],
+      bills: [],
+      cardInvoices: [],
+      expectedMonthlyIncomeCents: 520_000,
+    });
+    expect(afterSalary.points.find((p) => p.date === "2027-01-05")?.inflowsCents).toBe(0);
+    expect(afterSalary.points.find((p) => p.date === "2027-02-05")?.inflowsCents).toBe(520_000);
+  });
 });
