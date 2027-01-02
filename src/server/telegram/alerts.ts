@@ -325,7 +325,8 @@ export async function enrichAndFilterProactiveAlerts(
     ...baseData,
     cardInvoices,
     forecast,
-    ...context,
+    cardClosings: context.cardClosings,
+    syncProblem: context.syncProblem,
   };
 
   return filterProactiveAlerts(userId, enriched, window, connection);

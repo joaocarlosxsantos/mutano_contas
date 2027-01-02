@@ -31,5 +31,6 @@ export function groupNotificationEvents(events: NotificationEvent[]) {
     actionUrl: new Set(sorted.map(e => e.actionUrl)).size === 1 ? sorted[0].actionUrl : "/notificacoes",
     critical: sorted.some(e => e.critical),
     dedupeKey: `group:${createHash("sha256").update(sorted.map(e => e.dedupeKey).sort().join("\n")).digest("hex").slice(0, 32)}`,
+    metadata: undefined,
   });
 }

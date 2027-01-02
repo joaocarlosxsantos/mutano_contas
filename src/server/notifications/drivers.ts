@@ -23,7 +23,12 @@ export const notificationDrivers: NotificationDrivers = {
   async receipt(event) {
     // Refresh mutable amounts/copy in-app without resetting any external claim.
     const [created] = await db.insert(notices).values(event).onConflictDoUpdate({ target: [notices.userId, notices.dedupeKey],
-      set: { body: event.body, actionUrl: event.actionUrl, critical: sql`${notices.critical} or ${event.critical}` },
+      set: {
+        body: event.body,
+        actionUrl: event.actionUrl,
+        critical: sql`${notices.critical} or ${event.critical}`,
+        ...(event.metadata !== undefined ? { metadata: event.metadata } : {}),
+      },
     }).returning({ id: notices.id });
     if (created) return created.id;
     const [row] = await db.select({ id: notices.id }).from(notices).where(and(eq(notices.userId, event.userId), eq(notices.dedupeKey, event.dedupeKey))).limit(1);

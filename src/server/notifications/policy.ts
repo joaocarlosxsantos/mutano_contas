@@ -1,4 +1,72 @@
 import { z } from "zod";
+import { redactChatSecrets } from "@/lib/chat-secrets";
+import { safeLabel } from "@/server/telegram/ai-policy";
+
+export const SYNC_ERROR_MAX_LENGTH = 160;
+export const MAX_SYNC_PROBLEM_CONNECTIONS = 10;
+
+export const syncProblemConnectionSchema = z.object({
+  connectionId: z.string().min(1).max(32),
+  label: z.string().min(1).max(60).nullable(),
+  status: z.string().min(1).max(40),
+  lastErrorCode: z.string().min(1).max(SYNC_ERROR_MAX_LENGTH).nullable(),
+  lastAttemptAt: z.string().datetime({ offset: true }).nullable().optional(),
+  lastSyncedAt: z.string().datetime({ offset: true }).nullable().optional(),
+}).strict();
+export type SyncProblemConnection = z.infer<typeof syncProblemConnectionSchema>;
+
+export const syncProblemMetadataSchema = z.object({
+  connections: z.array(syncProblemConnectionSchema).min(1).max(MAX_SYNC_PROBLEM_CONNECTIONS),
+}).strict();
+export type SyncProblemMetadata = z.infer<typeof syncProblemMetadataSchema>;
+
+export interface SyncProblemConnectionInput {
+  connectionId: string;
+  label?: string | null;
+  status: string;
+  lastErrorCode?: string | null;
+  lastAttemptAt?: Date | string | null;
+  lastSyncedAt?: Date | string | null;
+}
+
+export function sanitizeSyncErrorCode(value: string | null | undefined): string | null {
+  if (typeof value !== "string") return null;
+  const cleaned = redactChatSecrets(value)
+    .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, "[url removida]")
+    .replace(/\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "[segredo removido]")
+    .replace(
+      /(\b(?:access_?token|refresh_?token|id_?token|api_?key|client_?secret|secret|password|passwd|authorization|cookie|token)\b"?\s*[:=]\s*"?)([^\s,;}"']+)/gi,
+      "$1[segredo removido]",
+    )
+    .replace(/[\u0000-\u001f\u007f]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!cleaned) return null;
+  return cleaned.slice(0, SYNC_ERROR_MAX_LENGTH);
+}
+
+function toIsoTimestamp(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  const date = value instanceof Date ? value : new Date(value);
+  return Number.isFinite(date.getTime()) ? date.toISOString() : null;
+}
+
+export function sanitizeSyncProblemConnection(input: SyncProblemConnectionInput): SyncProblemConnection | null {
+  const connectionId = input.connectionId.replace(/[\u0000-\u001f\u007f]+/g, "").trim().slice(0, 32);
+  if (!connectionId) return null;
+  const rawLabel = typeof input.label === "string"
+    ? safeLabel(input.label).replace(/\s+/g, " ").trim().slice(0, 60)
+    : "";
+  const status = input.status.replace(/[\u0000-\u001f\u007f]+/g, " ").replace(/\s+/g, " ").trim().slice(0, 40) || "UNKNOWN";
+  return syncProblemConnectionSchema.parse({
+    connectionId,
+    label: rawLabel || null,
+    status,
+    lastErrorCode: sanitizeSyncErrorCode(input.lastErrorCode),
+    lastAttemptAt: toIsoTimestamp(input.lastAttemptAt),
+    lastSyncedAt: toIsoTimestamp(input.lastSyncedAt),
+  });
+}
 
 export const categories = ["dueBills", "cardInvoice", "budget", "negativeForecast", "spending", "summary", "syncAlerts", "goals"] as const;
 export const actionUrls = ["/notificacoes", "/painel", "/contas", "/contas-a-pagar", "/orcamento", "/metas", "/recorrentes", "/insights", "/configuracoes/integracao"] as const;
@@ -15,6 +83,7 @@ export const eventSchema = z.object({
   userId: z.string().min(1).max(32), category: z.enum(categories), type: z.string().min(1).max(64).regex(/^[A-Za-z0-9_-]+$/),
   body: z.string().min(1).max(3800), actionUrl: z.enum(actionUrls).default("/notificacoes"),
   dedupeKey: z.string().min(1).max(200), critical: z.boolean().default(false),
+  metadata: syncProblemMetadataSchema.optional(),
 }).strict();
 export type NotificationEvent = z.infer<typeof eventSchema>;
 export function isQuiet(prefs: NotificationPreferences, now = new Date()) {

@@ -63,5 +63,6 @@ export async function loadAlertEvents(userId: string, now: Date): Promise<Notifi
     goals: goalRows.map((goal) => ({ id: goal.id, name: goal.name, savedCents: Number(goal.savedCents),
       targetCents: Number(goal.targetCents), targetDate: goal.targetDate ? goal.targetDate.toISOString().slice(0, 10) : null })),
     syncProblem: context.syncProblem,
+    syncProblemConnections: context.syncProblemConnections,
   }, day);
 }

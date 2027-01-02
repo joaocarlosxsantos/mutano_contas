@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-const mocks = vi.hoisted(() => ({ send: vi.fn(), select: vi.fn(), update: vi.fn(), remove: vi.fn() }));
+const mocks = vi.hoisted(() => ({ send: vi.fn(), select: vi.fn(), insert: vi.fn(), update: vi.fn(), remove: vi.fn() }));
 vi.mock("web-push", () => ({ sendNotification: mocks.send }));
-vi.mock("@/db", () => ({ db: { select: mocks.select, update: mocks.update, delete: mocks.remove } }));
+vi.mock("@/db", () => ({ db: { select: mocks.select, insert: mocks.insert, update: mocks.update, delete: mocks.remove } }));
 import { notificationDrivers } from "./drivers";
 import { DEFAULT_NOTIFICATION_PREFERENCES, eventSchema } from "./policy";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -40,5 +40,75 @@ describe("push driver", () => {
     const predicate = new PgDialect().sqlToQuery(where.mock.calls[0][0] as SQL);
     expect(predicate.params).toEqual(["owner", "1", "auth", "public"]);
     vi.unstubAllEnvs();
+  });
+
+  it("receipt persiste metadata de SYNC_PROBLEM no insert e no upsert sem apagar quando ausente", async () => {
+    const onConflict = vi.fn().mockReturnValue({ returning: async () => [{ id: "notice-sync" }] });
+    const values = vi.fn().mockReturnValue({ onConflictDoUpdate: onConflict });
+    mocks.insert.mockReturnValue({ values });
+
+    const withMeta = eventSchema.parse({
+      userId: "owner",
+      category: "syncAlerts",
+      type: "SYNC_PROBLEM",
+      body: "Sincronização com o banco com problema. Confira Conexões no app.",
+      actionUrl: "/configuracoes/integracao",
+      dedupeKey: "sync:2026-11-12",
+      metadata: {
+        connections: [{
+          connectionId: "conn-1",
+          label: "Banco Inter",
+          status: "LOGIN_ERROR",
+          lastErrorCode: "item:PLUGGY_ITEM_LOGIN_ERROR_USER_AUTHORIZATION_EXPIRED",
+          lastAttemptAt: "2026-11-12T10:00:00.000Z",
+          lastSyncedAt: null,
+        }],
+      },
+    });
+    expect(await notificationDrivers.receipt(withMeta)).toBe("notice-sync");
+    expect(values.mock.calls[0][0].metadata).toEqual(withMeta.metadata);
+    expect(onConflict.mock.calls[0][0].set.metadata).toEqual(withMeta.metadata);
+
+    const withoutMeta = eventSchema.parse({
+      userId: "owner",
+      category: "syncAlerts",
+      type: "SYNC_PROBLEM",
+      body: "Sincronização com o banco com problema. Confira Conexões no app.",
+      actionUrl: "/configuracoes/integracao",
+      dedupeKey: "sync:2026-11-12",
+    });
+    expect(await notificationDrivers.receipt(withoutMeta)).toBe("notice-sync");
+    expect("metadata" in onConflict.mock.calls[1][0].set).toBe(false);
+  });
+
+  it("Telegram não vaza metadata de SYNC_PROBLEM na mensagem enviada", async () => {
+    vi.stubEnv("TELEGRAM_BOT_TOKEN", "fake-token");
+    const chain = { from: () => chain, innerJoin: () => chain, where: () => chain,
+      limit: async () => [{ chatId: "123", prefs: { enabled: true, syncAlerts: true, hours: [8, 14, 20] } }] };
+    mocks.select.mockReturnValue(chain);
+    const fetch = vi.fn().mockResolvedValue(Response.json({ ok: true })); vi.stubGlobal("fetch", fetch);
+    const event = eventSchema.parse({
+      userId: "owner",
+      category: "syncAlerts",
+      type: "SYNC_PROBLEM",
+      body: "Sincronização com o banco com problema. Confira Conexões no app.",
+      actionUrl: "/configuracoes/integracao",
+      dedupeKey: "sync:2026-11-12",
+      metadata: {
+        connections: [{
+          connectionId: "conn-1",
+          label: "Banco Inter",
+          status: "LOGIN_ERROR",
+          lastErrorCode: "item:PLUGGY_ITEM_LOGIN_ERROR_USER_AUTHORIZATION_EXPIRED",
+          lastAttemptAt: null,
+          lastSyncedAt: null,
+        }],
+      },
+    });
+    expect(await notificationDrivers.telegram(event, "notice-sync", true, new Date("2026-11-14T17:00Z"))).toBe(1);
+    const sent = fetch.mock.calls[0][1].body as string;
+    expect(sent).not.toContain("PLUGGY_ITEM_LOGIN_ERROR");
+    expect(sent).not.toContain("Banco Inter");
+    expect(sent).not.toContain("conn-1");
   });
 });

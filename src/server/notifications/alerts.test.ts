@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { buildAlertEvents, type AlertFacts } from "./alerts-build";
-import { DEFAULT_NOTIFICATION_PREFERENCES, pushPayload } from "./policy";
+import { DEFAULT_NOTIFICATION_PREFERENCES, eventSchema, pushPayload, sanitizeSyncErrorCode, SYNC_ERROR_MAX_LENGTH } from "./policy";
 
 const day = "2026-11-12";
 const empty: AlertFacts = { bills: [], cardsDue: [], cardsClosing: [], budgets: [], goals: [], syncProblem: false };
@@ -76,7 +76,118 @@ describe("deterministic notification alerts", () => {
     const events = buildAlertEvents("owner", facts({ syncProblem: true }), day);
     expect(events).toHaveLength(1);
     expect(events[0]).toMatchObject({ category: "syncAlerts", type: "SYNC_PROBLEM", actionUrl: "/configuracoes/integracao", dedupeKey: `sync:${day}` });
+    expect(events[0].metadata).toBeUndefined();
     expect(events[0].body).not.toMatch(/token|senha|conta|agência|banco do/i);
+  });
+
+  it("SYNC_PROBLEM grava metadata estruturada com múltiplos bancos e lastErrorCode null sem vazar para body/push", () => {
+    const events = buildAlertEvents("owner", facts({
+      syncProblem: true,
+      syncProblemConnections: [
+        {
+          connectionId: "conn-1",
+          label: "Banco Inter",
+          status: "LOGIN_ERROR",
+          lastErrorCode: "item:PLUGGY_ITEM_LOGIN_ERROR_USER_AUTHORIZATION_EXPIRED",
+          lastAttemptAt: "2026-11-12T10:30:00.000Z",
+          lastSyncedAt: "2026-11-11T09:00:00.000Z",
+        },
+        {
+          connectionId: "conn-2",
+          label: null,
+          status: "OUTDATED",
+          lastErrorCode: null,
+          lastAttemptAt: null,
+          lastSyncedAt: null,
+        },
+      ],
+    }), day);
+
+    expect(events).toHaveLength(1);
+    expect(events[0].type).toBe("SYNC_PROBLEM");
+    expect(events[0].metadata).toEqual({
+      connections: [
+        {
+          connectionId: "conn-1",
+          label: "Banco Inter",
+          status: "LOGIN_ERROR",
+          lastErrorCode: "item:PLUGGY_ITEM_LOGIN_ERROR_USER_AUTHORIZATION_EXPIRED",
+          lastAttemptAt: "2026-11-12T10:30:00.000Z",
+          lastSyncedAt: "2026-11-11T09:00:00.000Z",
+        },
+        {
+          connectionId: "conn-2",
+          label: null,
+          status: "OUTDATED",
+          lastErrorCode: null,
+          lastAttemptAt: null,
+          lastSyncedAt: null,
+        },
+      ],
+    });
+    expect(events[0].body).toBe("Sincronização com o banco com problema. Confira Conexões no app.");
+    expect(events[0].body).not.toContain("PLUGGY_ITEM_LOGIN_ERROR");
+    expect(events[0].body).not.toContain("Banco Inter");
+    const push = pushPayload(events[0], DEFAULT_NOTIFICATION_PREFERENCES, "notice-1");
+    expect(push.body).not.toContain("PLUGGY_ITEM_LOGIN_ERROR");
+    expect(JSON.stringify(push)).not.toContain("conn-1");
+  });
+
+  it("sanitiza e trunca lastErrorCode e label em SYNC_PROBLEM sem vazar URLs, tokens ou segredos", () => {
+    const huge = `ERR_SYNC_${"A".repeat(300)}`;
+    expect(sanitizeSyncErrorCode(huge)).toHaveLength(SYNC_ERROR_MAX_LENGTH);
+    expect(sanitizeSyncErrorCode("   \n\t  ")).toBeNull();
+    expect(sanitizeSyncErrorCode(null)).toBeNull();
+
+    const hostileError = 'fail https://user:pass@api.pluggy.ai/items?apiKey=secret123 Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.sig1234567890 {"client_secret":"topsecret","token":"tok_abc123"}\nAIzaSyD1234567890abcdef';
+    const [event] = buildAlertEvents("owner", facts({
+      syncProblem: true,
+      syncProblemConnections: [
+        {
+          connectionId: "conn-secret",
+          label: "Banco\nhttps://evil.test/steal Bearer abcdefghijklmnopqrst",
+          status: "ERROR",
+          lastErrorCode: hostileError,
+          lastAttemptAt: null,
+          lastSyncedAt: null,
+        },
+      ],
+    }), day);
+
+    const conn = event.metadata?.connections[0];
+    expect(conn).toBeDefined();
+    expect(conn?.lastErrorCode).not.toBeNull();
+    expect(conn!.lastErrorCode!.length).toBeLessThanOrEqual(SYNC_ERROR_MAX_LENGTH);
+    expect(conn?.lastErrorCode).not.toContain("user:pass");
+    expect(conn?.lastErrorCode).not.toContain("api.pluggy.ai");
+    expect(conn?.lastErrorCode).not.toContain("secret123");
+    expect(conn?.lastErrorCode).not.toContain("eyJhbGciOiJIUzI1NiJ9");
+    expect(conn?.lastErrorCode).not.toContain("topsecret");
+    expect(conn?.lastErrorCode).not.toContain("tok_abc123");
+    expect(conn?.lastErrorCode).not.toContain("AIzaSyD1234567890abcdef");
+    expect(conn?.lastErrorCode).not.toContain("\n");
+    expect(conn?.label).not.toContain("http");
+    expect(conn?.label).not.toContain("steal");
+    expect(conn?.label).not.toContain("\n");
+  });
+
+  it("eventSchema rejeita metadata fora do contrato estrito", () => {
+    expect(() => eventSchema.parse({
+      userId: "owner",
+      category: "syncAlerts",
+      type: "SYNC_PROBLEM",
+      body: "Sincronização com o banco com problema.",
+      dedupeKey: `sync:${day}`,
+      metadata: {
+        connections: [{
+          connectionId: "conn-1",
+          label: "Banco",
+          status: "ERROR",
+          lastErrorCode: "ERR",
+          itemIdEnvelope: "should-never-pass",
+        }],
+      },
+    })).toThrow();
   });
 
   it("nome hostil/ longo é limpo e não vaza link no texto", () => {

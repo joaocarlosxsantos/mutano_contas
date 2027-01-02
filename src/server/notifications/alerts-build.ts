@@ -1,7 +1,14 @@
 import { daysInMonthForRef, isBudgetPacingAlertEligible } from "@/lib/budget-pacing";
 import { formatCents } from "@/lib/money";
 import { safeLabel } from "@/server/telegram/ai-policy";
-import { eventSchema, type NotificationEvent } from "./policy";
+import {
+  eventSchema,
+  MAX_SYNC_PROBLEM_CONNECTIONS,
+  sanitizeSyncProblemConnection,
+  type NotificationEvent,
+  type SyncProblemConnection,
+  type SyncProblemConnectionInput,
+} from "./policy";
 
 export interface AlertBillFact {
   id: string;
@@ -41,6 +48,7 @@ export interface AlertFacts {
   budgets: AlertBudgetFact[];
   goals: AlertGoalFact[];
   syncProblem: boolean;
+  syncProblemConnections?: SyncProblemConnectionInput[];
 }
 
 const money = (cents: number) => formatCents(cents).replace(/\u00a0/g, " ");
@@ -135,10 +143,20 @@ export function buildAlertEvents(userId: string, facts: AlertFacts, day: string)
     }
   }
 
+  const sanitizedSyncConnections = (facts.syncProblemConnections ?? [])
+    .slice(0, MAX_SYNC_PROBLEM_CONNECTIONS)
+    .map((conn) => sanitizeSyncProblemConnection(conn))
+    .filter((conn): conn is SyncProblemConnection => conn !== null);
   const sync = facts.syncProblem
-    ? [eventSchema.parse({ userId, category: "syncAlerts", type: "SYNC_PROBLEM",
-      body: "Sincronização com o banco com problema. Confira Conexões no app.", actionUrl: "/configuracoes/integracao",
-      dedupeKey: `sync:${day}` })]
+    ? [eventSchema.parse({
+      userId,
+      category: "syncAlerts",
+      type: "SYNC_PROBLEM",
+      body: "Sincronização com o banco com problema. Confira Conexões no app.",
+      actionUrl: "/configuracoes/integracao",
+      dedupeKey: `sync:${day}`,
+      ...(sanitizedSyncConnections.length > 0 ? { metadata: { connections: sanitizedSyncConnections } } : {}),
+    })]
     : [];
 
   // Keep every eligible fact in-app; the shared external delivery quota handles interruptions.
