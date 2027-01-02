@@ -410,6 +410,12 @@ export const ptBR = {
   "Use o botão + para lançar ou importe um extrato.": "Use o botão + para lançar ou importe um extrato.",
   "Conecte e sincronize suas contas pelo Open Finance.": "Conecte e sincronize suas contas pelo Open Finance.",
   "Compras no cartão — saem da conta quando a fatura é paga": "Compras no cartão — saem da conta quando a fatura é paga",
+  "Compras no cartão pela data do mês — use a aba Cartão para ver a fatura completa": "Compras no cartão pela data do mês — use a aba Cartão para ver a fatura completa",
+  "Cartão (no mês)": "Cartão (no mês)",
+  "Compras na fatura": "Compras na fatura",
+  "Compras líquidas de estornos nesta fatura": "Compras líquidas de estornos nesta fatura",
+  "Já pago": "Já pago",
+  "Saldo da fatura": "Saldo da fatura",
   "Sobrou": "Sobrou",
 
   // Contas
@@ -1095,6 +1101,12 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Use o botão + para lançar ou importe um extrato.": "Use the + button to add or import a statement.",
   "Conecte e sincronize suas contas pelo Open Finance.": "Connect and sync your accounts through Open Finance.",
   "Compras no cartão — saem da conta quando a fatura é paga": "Card purchases — leave your account when the invoice is paid",
+  "Compras no cartão pela data do mês — use a aba Cartão para ver a fatura completa": "Card purchases by calendar month date — switch to the Card tab to see the full statement",
+  "Cartão (no mês)": "Card (this month)",
+  "Compras na fatura": "Statement purchases",
+  "Compras líquidas de estornos nesta fatura": "Purchases net of refunds on this statement",
+  "Já pago": "Already paid",
+  "Saldo da fatura": "Statement balance",
   "Sobrou": "Net balance",
 
   // Contas

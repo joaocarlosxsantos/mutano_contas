@@ -9,11 +9,18 @@ describe("reclassify-investments", () => {
     expect(isInvestmentTransferDescription("Aplicação em CDB Banco X")).toBe(true);
     expect(isInvestmentTransferDescription("Aporte Tesouro Direto")).toBe(true);
     expect(isInvestmentTransferDescription("Resgate Caixinha")).toBe(true);
+    expect(isInvestmentTransferDescription("Resgate Caixinhas")).toBe(true);
+    expect(isInvestmentTransferDescription("Aplicação Cofrinho")).toBe(true);
+    expect(isInvestmentTransferDescription("Saída APLICACAO COFRINHOS")).toBe(true);
+    expect(isInvestmentTransferDescription("Entrada RESGATE COFRINHOS")).toBe(true);
+    expect(isInvestmentTransferDescription("RESGATE COFRINHO ITAU")).toBe(true);
     expect(isInvestmentTransferDescription("Qualquer descrição", "INVESTMENT")).toBe(true);
     expect(isInvestmentTransferDescription("IOF sobre resgate CDB", "INVESTMENT")).toBe(false);
+    expect(isInvestmentTransferDescription("IOF COFRINHOS")).toBe(false);
     expect(isInvestmentTransferDescription("IRRF Fundo DI", "INVESTMENT_TRANSFER")).toBe(false);
     expect(isInvestmentTransferDescription("Taxa de administração fundo")).toBe(false);
     expect(isInvestmentTransferDescription("Rendimento CDB", "INVESTMENT")).toBe(false);
+    expect(isInvestmentTransferDescription("RENDIMENTO COFRINHOS")).toBe(false);
   });
 
   it("reclassifica em lote apenas registros elegíveis e filtra por userId", async () => {

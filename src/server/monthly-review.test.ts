@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { PgDialect } from "drizzle-orm/pg-core";
+import type { SQL } from "drizzle-orm";
 import { getMonthlyReviewSummary, isMonthlyReviewDue } from "./monthly-review";
 
 const getMonthSummaryMock = vi.fn();
@@ -6,6 +8,8 @@ const getBudgetOverviewMock = vi.fn();
 const getGoalsMock = vi.fn();
 const getDebtOverviewMock = vi.fn();
 const selectCountMock = vi.fn();
+const lastJoinPredicate: { value: SQL | null } = { value: null };
+const lastWherePredicate: { value: SQL | null } = { value: null };
 
 vi.mock("@/server/queries", () => ({
   getMonthSummary: (...args: unknown[]) => getMonthSummaryMock(...args),
@@ -18,7 +22,15 @@ vi.mock("@/db", () => ({
   db: {
     select: () => ({
       from: () => ({
-        where: () => selectCountMock(),
+        innerJoin: (_table: unknown, on: SQL) => {
+          lastJoinPredicate.value = on;
+          return {
+            where: (cond: SQL) => {
+              lastWherePredicate.value = cond;
+              return selectCountMock();
+            },
+          };
+        },
       }),
     }),
   },
@@ -102,5 +114,13 @@ describe("getMonthlyReviewSummary", () => {
       topGoal: { id: "g-active", name: "Reserva" },
       topDebt: { id: "d-active", name: "Cartão" },
     });
+
+    const dialect = new PgDialect();
+    const joinQuery = dialect.sqlToQuery(lastJoinPredicate.value!);
+    const whereQuery = dialect.sqlToQuery(lastWherePredicate.value!);
+    expect(joinQuery.params).toContain("user-1");
+    expect(whereQuery.params).toContain("CREDIT_CARD");
+    expect(whereQuery.params).toContain("PENDING");
+    expect(whereQuery.sql).toContain('"is_card_payment" =');
   });
 });

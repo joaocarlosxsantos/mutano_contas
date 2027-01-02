@@ -200,7 +200,13 @@ export default async function DashboardPage({
     fixedShareOfIncomePct: fixedShare,
   });
 
-  const hasData = summary.incomeCents > 0 || summary.expenseCents > 0 || cardBreakdown.length > 0;
+  const hasData =
+    summary.incomeCents > 0 ||
+    summary.expenseCents > 0 ||
+    cardBreakdown.length > 0 ||
+    monthBills.length > 0 ||
+    totalCardInvoicesCents > 0 ||
+    avgCost > 0;
 
   const calendar = forecastCalendar(ref, now);
   const isCurrentMonth = calendar.period === "current";

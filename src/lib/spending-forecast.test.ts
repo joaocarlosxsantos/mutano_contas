@@ -478,4 +478,42 @@ describe("Previsão robusta do Telegram", () => {
     expect(result.daily.dailyAllowanceCents).toBeGreaterThan(0);
     expect(result.daily.remainingTodayCents).toBeGreaterThan(0);
   });
+
+  it("M1/Alto 5: estorno PENDING no cartão (99Food + R$ 2,50) abate despesa sem inflar receita nem windowIncome", () => {
+    const entries = [
+      entry("2026-12-05", 500_000, { kind: "INCOME", description: "Salário", accountId: "chk-1" }),
+      entry("2026-12-10", 10_000, {
+        accountId: "card-itau",
+        accountType: "CREDIT_CARD",
+        invoiceRef: "2026-12",
+        externalStatus: "PENDING",
+        description: "99Food compra",
+        category: "Alimentação fora",
+      }),
+      entry("2026-12-11", 250, {
+        accountId: "card-itau",
+        accountType: "CREDIT_CARD",
+        kind: "INCOME",
+        invoiceRef: "2026-12",
+        externalStatus: "PENDING",
+        description: "99Food *Juicy Burger Shop",
+        category: "Estornos",
+      }),
+    ];
+
+    const result = spendingForecast({
+      today: "2026-12-15",
+      entries,
+      commitments: [],
+      expectedIncomeCents: 400_000,
+      availableBalanceCents: 200_000,
+    });
+
+    // Despesa líquida no cartão = 10.000 - 250 = 9.750; receita fica em 500.000 (não 500.250!)
+    expect(result.committedCents).toBe(9_750);
+    expect(result.forecast.projectedExpenseCents).toBe(9_750);
+    expect(result.forecast.projectedBalanceCents).toBe(500_000 - 9_750);
+    // windowIncome não é inflado pelo estorno PENDING de +R$ 2,50
+    expect(result.daily.availableForRestOfMonthCents).toBe(200_000);
+  });
 });

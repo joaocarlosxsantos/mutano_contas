@@ -1,10 +1,16 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 
-const { getAccountsMock, getTransactionsMock, loadCardPaymentCreditSignalsMock } = vi.hoisted(() => ({
+const {
+  getAccountsMock,
+  getTransactionsMock,
+  loadCardPaymentCreditSignalsMock,
+  loadCardInvoicePaymentCandidatesMock,
+} = vi.hoisted(() => ({
   getAccountsMock: vi.fn(),
   getTransactionsMock: vi.fn(),
   loadCardPaymentCreditSignalsMock: vi.fn(),
+  loadCardInvoicePaymentCandidatesMock: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -23,6 +29,7 @@ vi.mock("@/server/open-finance/card-invoices", () => ({
 }));
 vi.mock("@/server/card-payments", () => ({
   loadCardPaymentCreditSignals: loadCardPaymentCreditSignalsMock,
+  loadCardInvoicePaymentCandidates: loadCardInvoicePaymentCandidatesMock,
 }));
 vi.mock("@/server/queries", () => ({
   getAccounts: getAccountsMock,
@@ -277,5 +284,150 @@ describe("TransactionsPage wiring of accountFinanceMode", () => {
       expect.anything(),
     );
     expect(html).toContain("possível pagamento de fatura");
+  });
+
+  it("A3: na aba Cartão de 2027-01 exibe bruto (R$ 7.269,05), já pago (R$ 4.000,00) e saldo da fatura (R$ 3.269,05) sem abater pagamento da fatura anterior", async () => {
+    loadCardPaymentCreditSignalsMock.mockResolvedValue([]);
+    loadCardInvoicePaymentCandidatesMock.mockResolvedValue([
+      {
+        accountId: "acc-card",
+        accountType: "CREDIT_CARD",
+        kind: "INCOME",
+        amountCents: 141_717,
+        date: "2026-12-03",
+        description: "PAGAMENTO COM SALDO",
+        isCardPayment: true,
+        isTransfer: false,
+        invoiceRef: null,
+        externalStatus: "PENDING",
+      },
+      {
+        accountId: "acc-card",
+        accountType: "CREDIT_CARD",
+        kind: "INCOME",
+        amountCents: 400_000,
+        date: "2026-12-28",
+        description: "PAGAMENTO COM SALDO",
+        isCardPayment: true,
+        isTransfer: false,
+        invoiceRef: null,
+        externalStatus: "PENDING",
+      },
+    ]);
+    getAccountsMock.mockResolvedValue([
+      {
+        id: "acc-card",
+        name: "Cartão Itaú",
+        institution: "Itaú",
+        type: "CREDIT_CARD",
+        financeMode: "integracao",
+        closingDay: 1,
+        dueDay: 10,
+      },
+    ]);
+    getTransactionsMock.mockResolvedValue([
+      {
+        id: "tx-card-purchases",
+        date: new Date("2026-12-20T12:00:00.000Z"),
+        description: "Compras fatura jan",
+        amountCents: 731_655,
+        kind: "EXPENSE",
+        nature: "VARIABLE",
+        notes: null,
+        categoryId: "cat-1",
+        categoryName: "Compras",
+        categoryColor: "#8b5cf6",
+        accountId: "acc-card",
+        accountName: "Cartão Itaú",
+        accountType: "CREDIT_CARD",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: false,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "PENDING",
+        origin: "PLUGGY",
+      },
+      {
+        id: "tx-card-refund",
+        date: new Date("2026-12-07T12:00:00.000Z"),
+        description: "Redução Mensalidade - Plano do cartão",
+        amountCents: 4_750,
+        kind: "INCOME",
+        nature: "FIXED",
+        notes: null,
+        categoryId: null,
+        categoryName: null,
+        categoryColor: null,
+        accountId: "acc-card",
+        accountName: "Cartão Itaú",
+        accountType: "CREDIT_CARD",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: false,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "PENDING",
+        origin: "PLUGGY",
+      },
+      {
+        id: "tx-card-partial-pay",
+        date: new Date("2026-12-28T12:00:00.000Z"),
+        description: "PAGAMENTO COM SALDO",
+        amountCents: 400_000,
+        kind: "INCOME",
+        nature: "FIXED",
+        notes: null,
+        categoryId: null,
+        categoryName: null,
+        categoryColor: null,
+        accountId: "acc-card",
+        accountName: "Cartão Itaú",
+        accountType: "CREDIT_CARD",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: true,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "PENDING",
+        origin: "PLUGGY",
+      },
+    ]);
+
+    const element = await TransactionsPage({
+      searchParams: Promise.resolve({ m: "2027-01", acc: "CARD" }),
+    });
+    const html = renderToStaticMarkup(element);
+
+    expect(html).toContain("Compras na fatura");
+    expect(html).toContain("7.269,05");
+    expect(html).toContain("Já pago");
+    expect(html).toContain("4.000,00");
+    expect(html).toContain("Saldo da fatura");
+    expect(html).toContain("3.269,05");
+  });
+
+  it("A3: na aba Todas do mês diferencia o rótulo como Cartão (no mês)", async () => {
+    loadCardPaymentCreditSignalsMock.mockResolvedValue([]);
+    getAccountsMock.mockResolvedValue([
+      { id: "acc-card", name: "Cartão Itaú", institution: "Itaú", type: "CREDIT_CARD", financeMode: "integracao", closingDay: 1, dueDay: 10 },
+    ]);
+    getTransactionsMock.mockResolvedValue([]);
+
+    const element = await TransactionsPage({
+      searchParams: Promise.resolve({ m: "2027-01" }),
+    });
+    const html = renderToStaticMarkup(element);
+
+    expect(html).toContain("Cartão (no mês)");
   });
 });

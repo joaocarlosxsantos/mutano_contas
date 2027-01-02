@@ -33,8 +33,20 @@ import { transactionDateOrder, transactionsInInvoice } from "./transaction-dates
 import { getCivilToday, resolveCardCycles, type InvoiceCycle } from "@/lib/invoices";
 import { endOfCutoffDay, isAtypicalCategorySpending } from "@/lib/insight-metrics";
 import { todayRef } from "@/lib/dates";
-import { computeCardInvoicePaidCents, effectiveRemainingInvoiceCents } from "@/lib/import-filters";
-import { isCardPaymentCreditOnCardSql, loadCardInvoicePaymentCandidates, notCardInvoicePaymentSql } from "./card-payments";
+import {
+  computeCardInvoicePaidCents,
+  effectiveRemainingInvoiceCents,
+  invoiceCycleBoundsFromDueDate,
+  isCardInvoicePaymentTransaction,
+  isDateInInvoicePaymentWindow,
+} from "@/lib/import-filters";
+import { invoiceDueDateForRef, netCategorySlices, summarizeLedgerRows } from "@/lib/card-refunds";
+import {
+  isCardInvoicePaymentSql,
+  isCardPaymentCreditOnCardSql,
+  loadCardInvoicePaymentCandidates,
+  notCardInvoicePaymentSql,
+} from "./card-payments";
 import { effectiveAmountCents, splitShareJoin, withSplitShare } from "./split-share";
 
 /**
@@ -130,6 +142,20 @@ export const getCategories = cache(async (userId: string) => {
 export type CardMode = "accrual" | "cash";
 
 /**
+ * Inclui lançamentos manuais (`externalStatus IS NULL`), liquidados (`POSTED`) e
+ * compras/estornos `PENDING` de cartão de crédito (no Open Finance/Itaú, 100% da
+ * fatura aberta chega como `PENDING` até o fechamento). Contas bancárias seguem
+ * `POSTED`-only e lançamentos cancelados/rejeitados ficam sempre de fora.
+ */
+function validLedgerStatusSql() {
+  return or(
+    isNull(txTable.externalStatus),
+    eq(txTable.externalStatus, "POSTED"),
+    and(eq(accountsTable.type, "CREDIT_CARD"), eq(txTable.externalStatus, "PENDING")),
+  )!;
+}
+
+/**
  * accrual (padrão): compra no cartão conta no mês da compra â€” é o custo real,
  * mesmo que a fatura só vença depois. Usado em orçamento, projeções e reserva
  * de emergência, onde subestimar o cartão distorceria o número.
@@ -148,7 +174,7 @@ export async function getMonthSummary(
 
   const rows = await withSplitShare(userId, (share) => (opts?.connection ?? db)
     .select({
-      kind: txTable.kind,
+      kind: sql<string>`case when ${accountsTable.type} = 'CREDIT_CARD' and ${txTable.kind} = 'INCOME' then 'CARD_REFUND' else ${txTable.kind}::text end`,
       nature: txTable.nature,
       total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}), 0)::int`,
     })
@@ -159,7 +185,7 @@ export async function getMonthSummary(
       and(
         eq(txTable.userId, userId),
         eq(txTable.isTransfer, false),
-        or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED")),
+        validLedgerStatusSql(),
         gte(txTable.date, start),
         lt(txTable.date, opts?.endExclusive && opts.endExclusive < end ? opts.endExclusive : end),
         cash ? sql`${accountsTable.type} <> 'CREDIT_CARD'` : sql`true`,
@@ -167,25 +193,9 @@ export async function getMonthSummary(
         cash ? sql`true` : notCardInvoicePaymentSql(txTable, accountsTable),
       ),
     )
-    .groupBy(txTable.kind, txTable.nature));
+    .groupBy(sql`1`, txTable.nature));
 
-  let incomeCents = 0;
-  let expenseCents = 0;
-  let fixedCents = 0;
-  let variableCents = 0;
-
-  for (const r of rows) {
-    const total = Number(r.total);
-    if (r.kind === "INCOME") {
-      incomeCents += total;
-    } else {
-      expenseCents += total;
-      if (r.nature === "FIXED") fixedCents += total;
-      else variableCents += total;
-    }
-  }
-
-  return { incomeCents, expenseCents, fixedCents, variableCents };
+  return summarizeLedgerRows(rows);
 }
 
 export type SeriesPoint = {
@@ -243,17 +253,17 @@ export async function getMonthlySeries(
   const rows = await db
     .select({
       bucket: sql<string>`to_char(${txTable.date} at time zone 'UTC', 'YYYY-MM')`,
-      kind: txTable.kind,
+      kind: sql<string>`case when ${accountsTable.type} = 'CREDIT_CARD' and ${txTable.kind} = 'INCOME' then 'CARD_REFUND' else ${txTable.kind}::text end`,
       nature: txTable.nature,
       total: sql<number>`coalesce(sum(${txTable.amountCents}), 0)::int`,
     })
     .from(txTable)
-    .innerJoin(accountsTable, eq(accountsTable.id, txTable.accountId))
+    .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
     .where(
       and(
         eq(txTable.userId, userId),
         eq(txTable.isTransfer, false),
-        or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED")),
+        validLedgerStatusSql(),
         gte(txTable.date, first),
         lt(txTable.date, last),
         cash ? sql`${accountsTable.type} <> 'CREDIT_CARD'` : sql`true`,
@@ -261,28 +271,28 @@ export async function getMonthlySeries(
         cash ? sql`true` : notCardInvoicePaymentSql(txTable, accountsTable),
       ),
     )
-    .groupBy(sql`1`, txTable.kind, txTable.nature);
+    .groupBy(sql`1`, sql`2`, txTable.nature);
 
-  const buckets = new Map<string, SeriesPoint>();
-  for (const ref of refs) {
-    const key = `${ref.year}-${String(ref.month).padStart(2, "0")}`;
-    buckets.set(key, { key, label: monthShortLabel(ref), entrou: 0, saiu: 0, sobrou: 0, fixo: 0, variavel: 0 });
-  }
-
+  const rowsByBucket = new Map<string, Array<{ kind: string; nature: string; total: number }>>();
   for (const r of rows) {
-    const bucket = buckets.get(r.bucket);
-    if (!bucket) continue;
-    const total = Number(r.total);
-    if (r.kind === "INCOME") bucket.entrou += total;
-    else {
-      bucket.saiu += total;
-      if (r.nature === "FIXED") bucket.fixo += total;
-      else bucket.variavel += total;
-    }
+    const list = rowsByBucket.get(r.bucket) ?? [];
+    list.push({ kind: r.kind, nature: r.nature, total: Number(r.total) });
+    rowsByBucket.set(r.bucket, list);
   }
 
-  for (const b of buckets.values()) b.sobrou = b.entrou - b.saiu;
-  return [...buckets.values()];
+  return refs.map((ref) => {
+    const key = `${ref.year}-${String(ref.month).padStart(2, "0")}`;
+    const summary = summarizeLedgerRows(rowsByBucket.get(key) ?? []);
+    return {
+      key,
+      label: monthShortLabel(ref),
+      entrou: summary.incomeCents,
+      saiu: summary.expenseCents,
+      sobrou: summary.incomeCents - summary.expenseCents,
+      fixo: summary.fixedCents,
+      variavel: summary.variableCents,
+    };
+  });
 }
 
 export type CategorySlice = {
@@ -307,7 +317,7 @@ export async function getCategoryBreakdown(
       name: categoriesTable.name,
       color: categoriesTable.color,
       nature: categoriesTable.nature,
-      total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}), 0)::int`,
+      total: sql<number>`coalesce(sum(case when ${txTable.kind} = 'EXPENSE' then ${effectiveAmountCents(share)} else -${effectiveAmountCents(share)} end), 0)::int`,
     })
     .from(txTable)
     .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
@@ -316,27 +326,24 @@ export async function getCategoryBreakdown(
     .where(
       and(
         eq(txTable.userId, userId),
-        eq(txTable.kind, "EXPENSE"),
+        cash
+          ? eq(txTable.kind, "EXPENSE")
+          : or(
+              eq(txTable.kind, "EXPENSE"),
+              and(eq(accountsTable.type, "CREDIT_CARD"), eq(txTable.kind, "INCOME")),
+            )!,
         eq(txTable.isTransfer, false),
-        or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED")),
+        validLedgerStatusSql(),
         gte(txTable.date, start),
         lt(txTable.date, opts?.endExclusive && opts.endExclusive < end ? opts.endExclusive : end),
         cash ? sql`${accountsTable.type} <> 'CREDIT_CARD'` : sql`true`,
         cash ? sql`true` : eq(txTable.isCardPayment, false),
+        cash ? sql`true` : notCardInvoicePaymentSql(txTable, accountsTable),
       ),
     )
     .groupBy(txTable.categoryId, categoriesTable.name, categoriesTable.color, categoriesTable.nature));
 
-  return rows
-    .map((r) => ({
-      id: r.id ?? "sem-categoria",
-      name: r.name ?? "Sem categoria",
-      color: r.color ?? "#94a3b8",
-      nature: (r.nature ?? "VARIABLE") as "FIXED" | "VARIABLE",
-      totalCents: Number(r.total),
-    }))
-    .filter((s) => s.totalCents > 0)
-    .sort((a, b) => b.totalCents - a.totalCents);
+  return netCategorySlices(rows);
 }
 
 export async function getCategoryBreakdownRange(
@@ -357,7 +364,7 @@ export async function getCategoryBreakdownRange(
       name: categoriesTable.name,
       color: categoriesTable.color,
       nature: categoriesTable.nature,
-      total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}), 0)::int`,
+      total: sql<number>`coalesce(sum(case when ${txTable.kind} = 'EXPENSE' then ${effectiveAmountCents(share)} else -${effectiveAmountCents(share)} end), 0)::int`,
     })
     .from(txTable)
     .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
@@ -366,34 +373,36 @@ export async function getCategoryBreakdownRange(
     .where(
       and(
         eq(txTable.userId, userId),
-        eq(txTable.kind, "EXPENSE"),
+        cash
+          ? eq(txTable.kind, "EXPENSE")
+          : or(
+              eq(txTable.kind, "EXPENSE"),
+              and(eq(accountsTable.type, "CREDIT_CARD"), eq(txTable.kind, "INCOME")),
+            )!,
         eq(txTable.isTransfer, false),
-        or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED")),
+        validLedgerStatusSql(),
         gte(txTable.date, start),
         lt(txTable.date, end),
         cash ? sql`${accountsTable.type} <> 'CREDIT_CARD'` : sql`true`,
         cash ? sql`true` : eq(txTable.isCardPayment, false),
+        cash ? sql`true` : notCardInvoicePaymentSql(txTable, accountsTable),
       ),
     )
     .groupBy(monthExpr, txTable.categoryId, categoriesTable.name, categoriesTable.color, categoriesTable.nature));
 
-  const byMonth = new Map<string, CategorySlice[]>();
+  const rawByMonth = new Map<string, typeof rows>();
   for (const r of rows) {
-    const totalCents = Number(r.total);
-    if (totalCents <= 0) continue;
-    const list = byMonth.get(r.month) ?? [];
-    list.push({
-      id: r.id ?? "sem-categoria",
-      name: r.name ?? "Sem categoria",
-      color: r.color ?? "#94a3b8",
-      nature: (r.nature ?? "VARIABLE") as "FIXED" | "VARIABLE",
-      totalCents,
-    });
-    byMonth.set(r.month, list);
+    const list = rawByMonth.get(r.month) ?? [];
+    list.push(r);
+    rawByMonth.set(r.month, list);
   }
 
-  for (const list of byMonth.values()) {
-    list.sort((a, b) => b.totalCents - a.totalCents);
+  const byMonth = new Map<string, CategorySlice[]>();
+  for (const [month, monthRows] of rawByMonth) {
+    const slices = netCategorySlices(monthRows);
+    if (slices.length > 0) {
+      byMonth.set(month, slices);
+    }
   }
 
   return byMonth;
@@ -414,33 +423,25 @@ export async function getCardCategoryBreakdown(userId: string, ref: MonthRef): P
       name: categoriesTable.name,
       color: categoriesTable.color,
       nature: categoriesTable.nature,
-      total: sql<number>`coalesce(sum(${txTable.amountCents}), 0)::int`,
+      total: sql<number>`coalesce(sum(case when ${txTable.kind} = 'EXPENSE' then ${txTable.amountCents} else -${txTable.amountCents} end), 0)::int`,
     })
     .from(txTable)
-    .leftJoin(categoriesTable, eq(categoriesTable.id, txTable.categoryId))
-    .innerJoin(accountsTable, eq(accountsTable.id, txTable.accountId))
+    .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
+    .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
     .where(
       and(
         eq(txTable.userId, userId),
-        eq(txTable.kind, "EXPENSE"),
         eq(txTable.isTransfer, false),
-        or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED")),
+        eq(txTable.isCardPayment, false),
+        sql`not ${isCardPaymentCreditOnCardSql(txTable)}`,
+        or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED"), eq(txTable.externalStatus, "PENDING")),
         eq(accountsTable.type, "CREDIT_CARD"),
         transactionsInInvoice(monthRefToParam(ref), and(gte(txTable.date, start), lt(txTable.date, end))),
       ),
     )
     .groupBy(txTable.categoryId, categoriesTable.name, categoriesTable.color, categoriesTable.nature);
 
-  return rows
-    .map((r) => ({
-      id: r.id ?? "sem-categoria",
-      name: r.name ?? "Sem categoria",
-      color: r.color ?? "#94a3b8",
-      nature: (r.nature ?? "VARIABLE") as "FIXED" | "VARIABLE",
-      totalCents: Number(r.total),
-    }))
-    .filter((s) => s.totalCents > 0)
-    .sort((a, b) => b.totalCents - a.totalCents);
+  return netCategorySlices(rows);
 }
 
 export type TopExpense = {
@@ -472,14 +473,14 @@ export async function getTopExpenses(userId: string, ref: MonthRef, limit = 6): 
       accountName: accountsTable.name,
     })
     .from(txTable)
-    .leftJoin(categoriesTable, eq(categoriesTable.id, txTable.categoryId))
-    .innerJoin(accountsTable, eq(accountsTable.id, txTable.accountId))
+    .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
+    .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
     .where(
       and(
         eq(txTable.userId, userId),
         eq(txTable.kind, "EXPENSE"),
         eq(txTable.isTransfer, false),
-        or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED")),
+        validLedgerStatusSql(),
         gte(txTable.date, start),
         lt(txTable.date, end),
         eq(txTable.isCardPayment, false),
@@ -666,7 +667,30 @@ export async function getTransactions(userId: string, filters: TransactionFilter
       byInvoice = account?.type === "CREDIT_CARD";
     }
     const dateFilter = and(gte(txTable.date, start), lt(txTable.date, end))!;
-    conditions.push(byInvoice ? transactionsInInvoice(monthRefToParam(filters.ref), dateFilter) : dateFilter);
+    if (byInvoice) {
+      const refStr = monthRefToParam(filters.ref);
+      const paymentLookbackStart = new Date(start.getTime() - 31 * 86_400_000);
+      const paymentLookaheadEnd = new Date(end.getTime() + 6 * 86_400_000);
+      conditions.push(
+        or(
+          eq(txTable.invoiceRef, refStr),
+          and(
+            isNull(txTable.invoiceRef),
+            eq(txTable.isCardPayment, false),
+            notCardInvoicePaymentSql(txTable, accountsTable),
+            dateFilter,
+          ),
+          and(
+            isNull(txTable.invoiceRef),
+            or(eq(txTable.isCardPayment, true), isCardInvoicePaymentSql(txTable, accountsTable)),
+            gte(txTable.date, paymentLookbackStart),
+            lt(txTable.date, paymentLookaheadEnd),
+          ),
+        )!,
+      );
+    } else {
+      conditions.push(dateFilter);
+    }
   }
   if (filters.uncategorized) {
     conditions.push(
@@ -678,7 +702,15 @@ export async function getTransactions(userId: string, filters: TransactionFilter
       )!,
     );
   }
-  else if (filters.categoryId) conditions.push(eq(txTable.categoryId, filters.categoryId));
+  else if (filters.categoryId) {
+    conditions.push(
+      and(
+        eq(txTable.categoryId, filters.categoryId),
+        eq(txTable.isCardPayment, false),
+        notCardInvoicePaymentSql(txTable, accountsTable),
+      )!,
+    );
+  }
   if (filters.accountId) conditions.push(eq(txTable.accountId, filters.accountId));
   if (filters.accountKind === "CARD") conditions.push(eq(accountsTable.type, "CREDIT_CARD"));
   else if (filters.accountKind === "OTHER") conditions.push(sql`${accountsTable.type} <> 'CREDIT_CARD'`);
@@ -688,7 +720,7 @@ export async function getTransactions(userId: string, filters: TransactionFilter
   const validExternalStatus = or(isNull(txTable.externalStatus), eq(txTable.externalStatus, "POSTED"), eq(txTable.externalStatus, "PENDING"));
   if (validExternalStatus) conditions.push(validExternalStatus);
 
-  return db
+  const rows = await db
     .select({
       id: txTable.id,
       date: txTable.date,
@@ -713,13 +745,49 @@ export async function getTransactions(userId: string, filters: TransactionFilter
       installmentTotal: txTable.installmentTotal,
       externalStatus: txTable.externalStatus,
       origin: txTable.origin,
+      invoiceRef: txTable.invoiceRef,
+      accountClosingDay: accountsTable.closingDay,
+      accountDueDay: accountsTable.dueDay,
     })
     .from(txTable)
-    .leftJoin(categoriesTable, eq(categoriesTable.id, txTable.categoryId))
-    .innerJoin(accountsTable, eq(accountsTable.id, txTable.accountId))
+    .leftJoin(categoriesTable, and(eq(categoriesTable.id, txTable.categoryId), eq(categoriesTable.userId, userId)))
+    .innerJoin(accountsTable, and(eq(accountsTable.id, txTable.accountId), eq(accountsTable.userId, userId)))
     .where(and(...conditions))
     .orderBy(...transactionDateOrder(byInvoice ? "asc" : "desc"))
     .limit(safeTake);
+
+  if (byInvoice && filters.ref) {
+    const refStr = monthRefToParam(filters.ref);
+    const { start, end } = monthRange(filters.ref);
+    return rows.filter((row) => {
+      if (row.invoiceRef) return true;
+      const isCardPaymentLine = isCardInvoicePaymentTransaction({
+        accountType: row.accountType,
+        kind: row.kind,
+        description: row.description,
+        isCardPayment: row.isCardPayment,
+      });
+      if (!isCardPaymentLine) return true;
+      const dueDate = invoiceDueDateForRef(refStr, row.accountDueDay);
+      if (!dueDate) {
+        return row.date >= start && row.date < end;
+      }
+      const bounds = invoiceCycleBoundsFromDueDate(dueDate, row.accountClosingDay, row.accountDueDay);
+      const txDate = (row.date instanceof Date ? row.date : new Date(row.date)).toISOString().slice(0, 10);
+      return isDateInInvoicePaymentWindow(
+        txDate,
+        {
+          invoiceRef: refStr,
+          dueDate,
+          periodStart: bounds?.periodStart ?? null,
+          closesOn: bounds?.closesOn ?? null,
+        },
+        null,
+      );
+    });
+  }
+
+  return rows;
 }
 
 export async function getOpenFinanceInvoices(userId: string) {

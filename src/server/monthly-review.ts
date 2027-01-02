@@ -1,7 +1,8 @@
-import { and, eq, gte, isNull, lt, sql } from "drizzle-orm";
+import { and, eq, gte, isNull, lt, or, sql } from "drizzle-orm";
 import { db } from "@/db";
-import { transactions } from "@/db/schema";
+import { accounts, transactions } from "@/db/schema";
 import { currentMonthRef, monthRange, monthRefToParam, shiftMonth, type MonthRef } from "@/lib/dates";
+import { notCardInvoicePaymentSql } from "@/server/card-payments";
 import { getBudgetOverview, getDebtOverview, getGoals, getMonthSummary } from "@/server/queries";
 
 export type MonthlyReviewDueResult = {
@@ -52,6 +53,7 @@ export async function getMonthlyReviewSummary(
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(transactions)
+      .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
       .where(
         and(
           eq(transactions.userId, userId),
@@ -59,6 +61,13 @@ export async function getMonthlyReviewSummary(
           lt(transactions.date, end),
           isNull(transactions.categoryId),
           eq(transactions.isTransfer, false),
+          eq(transactions.isCardPayment, false),
+          notCardInvoicePaymentSql(transactions, accounts),
+          or(
+            isNull(transactions.externalStatus),
+            eq(transactions.externalStatus, "POSTED"),
+            and(eq(accounts.type, "CREDIT_CARD"), eq(transactions.externalStatus, "PENDING")),
+          ),
           eq(transactions.kind, "EXPENSE"),
         ),
       ),

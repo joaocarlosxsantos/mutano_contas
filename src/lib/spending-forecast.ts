@@ -206,16 +206,20 @@ export function spendingForecast(input: {
     return true;
   };
 
+  const isCardRefund = (r: SpendingEntry): boolean => r.accountType === "CREDIT_CARD" && r.kind === "INCOME";
+
   const eligible = eligibleAll.filter(isInCurrentCycle);
   const posted = eligible.filter((r) => r.externalStatus !== "PENDING" && r.date <= today);
   const realized = posted.filter((r) => r.date.startsWith(month));
-  const realizedCardRefunds = sum(realized.filter((r) => r.kind === "INCOME" && r.accountType === "CREDIT_CARD"));
+  const realizedCardRefunds = sum(realized.filter(isCardRefund));
   const expense = Math.max(0, sum(realized.filter((r) => r.kind === "EXPENSE")) - realizedCardRefunds);
   const received = sum(realized.filter((r) => r.kind === "INCOME" && r.accountType !== "CREDIT_CARD"));
   const scheduledRows = eligible.filter((r) => r.date.startsWith(month) && (r.date > today || r.externalStatus === "PENDING"));
+  const scheduledCardRefunds = sum(scheduledRows.filter(isCardRefund));
+  const scheduledNonRefundRows = scheduledRows.filter((r) => !isCardRefund(r));
 
   const baseCommitments: Commitment[] = [
-    ...scheduledRows.map((r) => ({ ...r, name: r.description })),
+    ...scheduledNonRefundRows.map((r) => ({ ...r, name: r.description })),
     ...input.commitments.filter((c) => c.paid !== true),
   ];
 
@@ -317,7 +321,7 @@ export function spendingForecast(input: {
   }
 
   const commitments = baseCommitments;
-  const committed = sum(commitments.filter((r) => r.kind === "EXPENSE"));
+  const committed = Math.max(0, sum(commitments.filter((r) => r.kind === "EXPENSE")) - scheduledCardRefunds);
   const income = Math.max(input.expectedIncomeCents, received + sum(commitments.filter((r) => r.kind === "INCOME")));
 
   const historical = posted.filter((r) => isVariableSpending(r) && r.date < today && stamp(r.date) >= time - 56 * DAY);
@@ -359,17 +363,21 @@ export function spendingForecast(input: {
   };
 
   const nonCoveredCardRefunds = sum(
-    realized.filter((r) => r.kind === "INCOME" && r.accountType === "CREDIT_CARD" && !isCoveredByOpenInvoice(r)),
+    realized.filter((r) => isCardRefund(r) && !isCoveredByOpenInvoice(r)),
   );
   const nonCoveredExpense = Math.max(
     0,
     sum(realized.filter((r) => r.kind === "EXPENSE" && !isCoveredByOpenInvoice(r))) - nonCoveredCardRefunds,
   );
-  const nonCoveredScheduledExpense = sum(
-    scheduledRows.filter((r) => r.kind === "EXPENSE" && !isCoveredByOpenInvoice(r)),
+  const nonCoveredScheduledCardRefunds = sum(
+    scheduledRows.filter((r) => isCardRefund(r) && !isCoveredByOpenInvoice(r)),
+  );
+  const nonCoveredScheduledExpense = Math.max(
+    0,
+    sum(scheduledRows.filter((r) => r.kind === "EXPENSE" && !isCoveredByOpenInvoice(r))) - nonCoveredScheduledCardRefunds,
   );
   const externalCommitmentsExpense = sum(input.commitments.filter((c) => c.kind === "EXPENSE" && c.paid !== true))
-    + sum(baseCommitments.slice(scheduledRows.length + input.commitments.filter((c) => c.paid !== true).length))
+    + sum(baseCommitments.slice(scheduledNonRefundRows.length + input.commitments.filter((c) => c.paid !== true).length))
     + sum(openInvoiceExtraCommitments);
 
   const hasCoveredOpenInvoice = coveredCycleAccountIds.size > 0;
@@ -415,8 +423,8 @@ export function spendingForecast(input: {
       }
     }
     const nonCardCommitments: Commitment[] = [
-      ...scheduledRows.filter((r) => r.accountType !== "CREDIT_CARD").map((r) => ({ ...r, name: r.description })),
-      ...commitments.slice(scheduledRows.length),
+      ...scheduledNonRefundRows.filter((r) => r.accountType !== "CREDIT_CARD").map((r) => ({ ...r, name: r.description })),
+      ...commitments.slice(scheduledNonRefundRows.length),
     ];
     const windowNonCardCommitments = sum(
       nonCardCommitments.filter((r) => r.kind === "EXPENSE" && r.paid !== true && stamp(r.date) < windowEnd),
@@ -512,7 +520,8 @@ export function spendingForecast(input: {
   }
   for (const budget of input.budgets ?? []) {
     if (budget.limitCents <= 0) continue;
-    const spent = sum(realized.filter((r) => r.kind === "EXPENSE" && r.category === budget.category));
+    const budgetRefunds = sum(realized.filter((r) => isCardRefund(r) && r.category === budget.category));
+    const spent = Math.max(0, sum(realized.filter((r) => r.kind === "EXPENSE" && r.category === budget.category)) - budgetRefunds);
     if (spent > (budget.limitCents * day) / daysInMonth) {
       insights.push(
         translateServer(

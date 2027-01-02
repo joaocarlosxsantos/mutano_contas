@@ -2,12 +2,13 @@ import { describe, expect, it, vi } from "vitest";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
 
-const { limitMock, selectCalls, selectFields, ilikeCalls, whereCalls } = vi.hoisted(() => ({
+const { limitMock, selectCalls, selectFields, ilikeCalls, whereCalls, mockOrderRows } = vi.hoisted(() => ({
   limitMock: vi.fn(),
   selectCalls: [] as unknown[],
   selectFields: [] as Array<Record<string, unknown> | undefined>,
   ilikeCalls: [] as Array<{ pattern: string }>,
   whereCalls: [] as SQL[],
+  mockOrderRows: { current: [] as unknown[] },
 }));
 
 vi.mock("drizzle-orm", async (importOriginal) => {
@@ -38,7 +39,7 @@ vi.mock("@/db", () => ({
         orderBy: () => ({
           limit: (n: number) => {
             limitMock(n);
-            return Promise.resolve([]);
+            return Promise.resolve(mockOrderRows.current);
           },
         }),
       };
@@ -48,7 +49,14 @@ vi.mock("@/db", () => ({
 }));
 
 import { accounts as accountsTable } from "@/db/schema";
-import { getCreditCardsOverview, getTransactions } from "./queries";
+import {
+  getCardCategoryBreakdown,
+  getCategoryBreakdown,
+  getCategoryBreakdownRange,
+  getCreditCardsOverview,
+  getMonthSummary,
+  getTransactions,
+} from "./queries";
 
 describe("queries optimizations and safety", () => {
   it("getTransactions escapa curingas \\, % e _ no ILIKE e limita take a 5000", async () => {
@@ -336,5 +344,171 @@ describe("queries optimizations and safety", () => {
       nextInvoiceRef: null,
       nextInvoiceCents: null,
     });
+  });
+
+  it("A1 + M1/Alto 5: getMonthSummary e getCategoryBreakdown incluem PENDING de cartão sem vazar meses futuros e batem no estorno + R$ 2,50", async () => {
+    const capturedPredicates: SQL[] = [];
+    let queryCall = 0;
+
+    const fakeConn = {
+      select: () => {
+        const idx = ++queryCall;
+        const chain = {
+          from: () => chain,
+          leftJoin: () => chain,
+          innerJoin: () => chain,
+          where: (cond: SQL) => {
+            capturedPredicates.push(cond);
+            return chain;
+          },
+          groupBy: async () => {
+            if (idx === 1) {
+              // getMonthSummary: receita 520.000, compra cartão 10.000, estorno 99Food 250
+              return [
+                { kind: "INCOME", nature: "FIXED", total: 520_000 },
+                { kind: "EXPENSE", nature: "VARIABLE", total: 10_000 },
+                { kind: "CARD_REFUND", nature: "VARIABLE", total: 250 },
+              ];
+            }
+            if (idx === 2) {
+              // getCategoryBreakdown: compra em Alimentação (10.000) + estorno em Estornos (-250)
+              return [
+                { id: "cat-food", name: "Alimentação fora", color: "#ef4444", nature: "VARIABLE", total: 10_000 },
+                { id: "cat-refunds", name: "Estornos", color: "#10b981", nature: "VARIABLE", total: -250 },
+              ];
+            }
+            // getCategoryBreakdownRange
+            return [
+              { month: "2026-12", id: "cat-food", name: "Alimentação fora", color: "#ef4444", nature: "VARIABLE", total: 10_000 },
+              { month: "2026-12", id: "cat-refunds", name: "Estornos", color: "#10b981", nature: "VARIABLE", total: -250 },
+            ];
+          },
+        };
+        return chain;
+      },
+    };
+
+    const ref = { year: 2026, month: 12 };
+    const summary = await getMonthSummary("owner", ref, { connection: fakeConn as never });
+    const breakdown = await getCategoryBreakdown("owner", ref, { connection: fakeConn as never });
+    const rangeMap = await getCategoryBreakdownRange("owner", ref, ref, { connection: fakeConn as never });
+
+    // Estorno 99Food + R$ 2,50 abate despesa (9.750) e NÃO infla receita (520.000)
+    expect(summary).toEqual({
+      incomeCents: 520_000,
+      expenseCents: 9_750,
+      fixedCents: 0,
+      variableCents: 9_750,
+    });
+    const breakdownSum = breakdown.reduce((acc, s) => acc + s.totalCents, 0);
+    expect(breakdownSum).toBe(summary.expenseCents);
+    expect(breakdown).toEqual([
+      { id: "cat-food", name: "Alimentação fora", color: "#ef4444", nature: "VARIABLE", totalCents: 9_750 },
+    ]);
+    expect(rangeMap.get("2026-12")).toEqual(breakdown);
+
+    const dialect = new PgDialect();
+    for (const pred of capturedPredicates) {
+      const q = dialect.sqlToQuery(pred);
+      // Inclui CREDIT_CARD PENDING mantendo janela de datas do mês (não vaza 2027-02..2027-12)
+      expect(q.params).toContain("CREDIT_CARD");
+      expect(q.params).toContain("PENDING");
+      expect(q.params).toContain("2026-12-01T00:00:00.000Z");
+      expect(q.params).toContain("2027-01-01T00:00:00.000Z");
+      // Exclui pagamento de fatura (is_card_payment = false + regex SQL)
+      expect(q.sql).toContain('"is_card_payment" =');
+    }
+  });
+
+  it("A1 + M1: getCardCategoryBreakdown inclui PENDING do invoiceRef consultado e exclui pagamentos de fatura", async () => {
+    whereCalls.length = 0;
+    await getCardCategoryBreakdown("owner", { year: 2027, month: 1 });
+
+    const q = new PgDialect().sqlToQuery(whereCalls[whereCalls.length - 1]!);
+    expect(q.params).toContain("PENDING");
+    expect(q.params).toContain("2027-01");
+    expect(q.sql).toContain('"is_card_payment" =');
+  });
+
+  it("A3: getTransactions filtrando por categoryId (ex.: Salário) exclui isCardPayment = true e linhas de pagamento no cartão", async () => {
+    whereCalls.length = 0;
+    mockOrderRows.current = [];
+
+    await getTransactions("user-1", { categoryId: "cat-salario" });
+
+    const q = new PgDialect().sqlToQuery(whereCalls[whereCalls.length - 1]!);
+    expect(q.params).toContain("cat-salario");
+    expect(q.sql).toContain('"is_card_payment" =');
+    expect(q.params).toContain(false);
+    expect(q.sql).toContain("not (");
+  });
+
+  it("A3: getTransactions na aba Cartão posiciona PAGAMENTO COM SALDO sem invoiceRef na fatura correta (28/12 em 2027-01, 03/12 em 2026-12)", async () => {
+    mockOrderRows.current = [
+      {
+        id: "tx-pay-dec",
+        date: new Date("2026-12-03T12:00:00.000Z"),
+        description: "PAGAMENTO COM SALDO",
+        amountCents: 141_717,
+        kind: "INCOME",
+        nature: "FIXED",
+        notes: null,
+        categoryId: null,
+        categoryName: null,
+        categoryColor: null,
+        accountId: "card-itau",
+        accountName: "Cartão Itaú",
+        accountType: "CREDIT_CARD",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: true,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "PENDING",
+        origin: "PLUGGY",
+        invoiceRef: null,
+        accountClosingDay: 1,
+        accountDueDay: 10,
+      },
+      {
+        id: "tx-pay-jan",
+        date: new Date("2026-12-28T12:00:00.000Z"),
+        description: "PAGAMENTO COM SALDO",
+        amountCents: 400_000,
+        kind: "INCOME",
+        nature: "FIXED",
+        notes: null,
+        categoryId: null,
+        categoryName: null,
+        categoryColor: null,
+        accountId: "card-itau",
+        accountName: "Cartão Itaú",
+        accountType: "CREDIT_CARD",
+        accountFinanceMode: "integracao",
+        isTransfer: false,
+        isCardPayment: true,
+        transferGroupId: null,
+        recurringRuleId: null,
+        installmentGroupId: null,
+        installmentNumber: null,
+        installmentTotal: null,
+        externalStatus: "PENDING",
+        origin: "PLUGGY",
+        invoiceRef: null,
+        accountClosingDay: 1,
+        accountDueDay: 10,
+      },
+    ];
+
+    const janRows = await getTransactions("user-1", { ref: { year: 2027, month: 1 }, accountKind: "CARD" });
+    expect(janRows.map((r) => r.id)).toEqual(["tx-pay-jan"]);
+
+    const decRows = await getTransactions("user-1", { ref: { year: 2026, month: 12 }, accountKind: "CARD" });
+    expect(decRows.map((r) => r.id)).toEqual(["tx-pay-dec"]);
+
+    mockOrderRows.current = [];
   });
 });

@@ -4,7 +4,9 @@ import { accounts, bills, budgets, categories, goals, transactions } from "@/db/
 import { todayRef } from "@/lib/dates";
 import { loadCardInvoicesAlerts } from "@/server/telegram/alerts";
 import { loadProactiveContext } from "@/server/telegram/proactive-context";
+import { notCardInvoicePaymentSql } from "@/server/card-payments";
 import { effectiveAmountCents, splitShareJoin, withSplitShare } from "@/server/split-share";
+import { netCategorySlices } from "@/lib/card-refunds";
 import { buildAlertEvents, type AlertBillFact } from "./alerts-build";
 import type { NotificationEvent } from "./policy";
 
@@ -27,13 +29,31 @@ export async function loadAlertEvents(userId: string, now: Date): Promise<Notifi
       .from(budgets)
       .leftJoin(categories, and(eq(categories.id, budgets.categoryId), eq(categories.userId, userId)))
       .where(and(eq(budgets.userId, userId), eq(budgets.periodYear, year), eq(budgets.periodMonth, month))),
-    withSplitShare(userId, (share) => db.select({ categoryId: transactions.categoryId, total: sql<number>`coalesce(sum(${effectiveAmountCents(share)}), 0)::int` })
+    withSplitShare(userId, (share) => db.select({
+      categoryId: transactions.categoryId,
+      total: sql<number>`coalesce(sum(case when ${transactions.kind} = 'EXPENSE' then ${effectiveAmountCents(share)} else -${effectiveAmountCents(share)} end), 0)::int`,
+    })
       .from(transactions)
       .innerJoin(accounts, and(eq(accounts.id, transactions.accountId), eq(accounts.userId, userId)))
       .leftJoin(share, splitShareJoin(share))
-      .where(and(eq(transactions.userId, userId), eq(transactions.kind, "EXPENSE"), eq(transactions.isTransfer, false),
-        eq(transactions.isCardPayment, false), or(isNull(transactions.externalStatus), eq(transactions.externalStatus, "POSTED")),
-        sql`${accounts.type} <> 'INVESTMENT'`, gte(transactions.date, monthStart), lt(transactions.date, tomorrow)))
+      .where(and(
+        eq(transactions.userId, userId),
+        or(
+          eq(transactions.kind, "EXPENSE"),
+          and(eq(accounts.type, "CREDIT_CARD"), eq(transactions.kind, "INCOME")),
+        )!,
+        eq(transactions.isTransfer, false),
+        eq(transactions.isCardPayment, false),
+        notCardInvoicePaymentSql(transactions, accounts),
+        or(
+          isNull(transactions.externalStatus),
+          eq(transactions.externalStatus, "POSTED"),
+          and(eq(accounts.type, "CREDIT_CARD"), eq(transactions.externalStatus, "PENDING")),
+        ),
+        sql`${accounts.type} <> 'INVESTMENT'`,
+        gte(transactions.date, monthStart),
+        lt(transactions.date, tomorrow),
+      ))
       .groupBy(transactions.categoryId)),
     db.select({ id: goals.id, name: goals.name, targetCents: goals.targetCents, savedCents: goals.savedCents, targetDate: goals.targetDate })
       .from(goals).where(and(eq(goals.userId, userId), eq(goals.archived, false))),
@@ -41,7 +61,18 @@ export async function loadAlertEvents(userId: string, now: Date): Promise<Notifi
     loadProactiveContext(userId, day),
   ]);
 
-  const spentByCategory = new Map(spendRows.map((row) => [row.categoryId, Number(row.total ?? 0)]));
+  const netSpendSlices = netCategorySlices(
+    spendRows.map((row) => ({
+      id: row.categoryId,
+      name: null,
+      color: null,
+      nature: null,
+      total: Number(row.total ?? 0),
+    })),
+  );
+  const spentByCategory = new Map<string | null, number>(
+    netSpendSlices.map((slice) => [slice.id === "sem-categoria" ? null : slice.id, slice.totalCents]),
+  );
   const billFacts = billRows.flatMap((bill): AlertBillFact[] => {
     if (!bill.dueDay) return [];
     const lastDay = new Date(Date.UTC(bill.year, bill.month, 0)).getUTCDate();

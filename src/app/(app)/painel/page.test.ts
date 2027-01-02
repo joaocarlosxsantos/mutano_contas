@@ -205,4 +205,32 @@ describe("DashboardPage empty-state query gating", () => {
     expect(mocks.getMonthlySeries).toHaveBeenCalledTimes(1);
     expect(mocks.getCategoryBreakdown).toHaveBeenCalledTimes(1);
   });
+
+  it("A1: mantém hasData=true em jan/2027 quando há faturas abertas/fechadas ou contas a pagar no mês mesmo com resumo cash zerado", async () => {
+    mocks.getBillsForMonth.mockResolvedValue([
+      { id: "bill-1", name: "Aluguel", totalCents: 202_208, dueDay: null, paid: false },
+    ]);
+    mocks.getCreditCardsOverview.mockResolvedValue([
+      {
+        id: "card-itau",
+        name: "Cartão Itaú",
+        institution: "Itaú",
+        closingDay: 1,
+        dueDay: 10,
+        creditLimitCents: 1_050_000,
+        availableCreditCents: 620_237,
+        invoiceCents: 326_905,
+        usedLimitCents: 429_763,
+        invoiceRef: "2027-01",
+      },
+    ]);
+
+    const element = await DashboardPage({ searchParams: Promise.resolve({ m: "2027-01" }) });
+
+    expect(element).toBeTruthy();
+    expect(mocks.getMonthlySeries).toHaveBeenCalledTimes(1);
+    expect(mocks.getCategoryBreakdown).toHaveBeenCalledTimes(1);
+    expect(mocks.getDashboardForecast).toHaveBeenCalledTimes(1);
+    expect(mocks.getNetWorthTrend).toHaveBeenCalledTimes(1);
+  });
 });

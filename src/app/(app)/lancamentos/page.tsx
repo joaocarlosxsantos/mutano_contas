@@ -13,11 +13,18 @@ import {
   getTransactions,
   getTransferCounterparts,
 } from "@/server/queries";
-import { monthRange, monthRefFromParam, monthLabel } from "@/lib/dates";
+import { monthRange, monthRefFromParam, monthRefToParam, monthLabel } from "@/lib/dates";
 import { hasPossibleCardPaymentMatch } from "@/server/open-finance/schemas";
 import { getCardInvoicesForMatching } from "@/server/open-finance/card-invoices";
-import { loadCardPaymentCreditSignals } from "@/server/card-payments";
-import { isCardInvoicePaymentTransaction, matchBankDebitToCardPaymentCredit, matchCardPaymentDebit } from "@/lib/import-filters";
+import { loadCardInvoicePaymentCandidates, loadCardPaymentCreditSignals } from "@/server/card-payments";
+import {
+  computeCardInvoicePaidCents,
+  invoiceCycleBoundsFromDueDate,
+  isCardInvoicePaymentTransaction,
+  matchBankDebitToCardPaymentCredit,
+  matchCardPaymentDebit,
+} from "@/lib/import-filters";
+import { invoiceDueDateForRef } from "@/lib/card-refunds";
 import { PageHeader } from "@/components/page-header";
 import { RecurringBanner } from "@/components/recurring-banner";
 import { Card } from "@/components/ui/card";
@@ -237,6 +244,16 @@ export default async function TransactionsPage({
     keywords: c.keywords,
   }));
 
+  const selectedAccountId =
+    sp.accountId || (sp.acc && sp.acc !== "CARD" && sp.acc !== "OTHER" ? sp.acc : undefined);
+  const cardAccounts = accounts.filter((a) => a.type === "CREDIT_CARD");
+  const selectedAccount = selectedAccountId
+    ? accounts.find((a) => a.id === selectedAccountId)
+    : undefined;
+  const isCardView = sp.acc === "CARD" || selectedAccount?.type === "CREDIT_CARD";
+  const isCardInvoiceView =
+    !customRange && isCardView && !sp.cat && !sp.kind && !sp.nature && !sp.q;
+
   const plainAccounts = accounts.filter((account) => account.financeMode === "manual").map((a) => ({ id: a.id, name: a.name }));
   const uncategorized = plain.filter((t) => !t.categoryId && !t.isTransfer && !(t.isCard && t.isCardPayment)).length;
 
@@ -245,8 +262,57 @@ export default async function TransactionsPage({
 
   const entrouCents = sumByKind(cash, "INCOME");
   const saiuCents = sumByKind(cash, "EXPENSE");
-  const cartaoCents = sumByKind(card, "EXPENSE") - sumByKind(card, "INCOME");
+  const cartaoCents = Math.max(0, sumByKind(card, "EXPENSE") - sumByKind(card, "INCOME"));
   const sobrouCents = entrouCents - saiuCents;
+
+  let cardPaidCents = 0;
+  if (isCardInvoiceView) {
+    const targetCards = selectedAccount?.type === "CREDIT_CARD" ? [selectedAccount] : cardAccounts;
+    if (targetCards.length > 0) {
+      const refStr = monthRefToParam(ref);
+      const { start: refStart, end: refEnd } = monthRange(ref);
+      const invoicePayWindowStart = new Date(refStart.getTime() - 35 * 86_400_000);
+      const invoicePayWindowEnd = new Date(refEnd.getTime() + 15 * 86_400_000);
+      const paymentCandidates = await loadCardInvoicePaymentCandidates(
+        userId,
+        invoicePayWindowStart,
+        invoicePayWindowEnd,
+        db,
+      );
+      const allCards = cardAccounts.map((c) => ({
+        cardId: c.id,
+        cardName: c.name,
+        institution: c.institution,
+      }));
+      const fallbackStart = refStart.toISOString().slice(0, 10);
+      const fallbackEnd = new Date(refEnd.getTime() - 1).toISOString().slice(0, 10);
+
+      for (const targetCard of targetCards) {
+        const dueDate = invoiceDueDateForRef(refStr, targetCard.dueDay);
+        const bounds = dueDate
+          ? invoiceCycleBoundsFromDueDate(dueDate, targetCard.closingDay, targetCard.dueDay)
+          : null;
+        cardPaidCents += computeCardInvoicePaidCents(
+          {
+            cardId: targetCard.id,
+            cardName: targetCard.name,
+            institution: targetCard.institution,
+            invoiceRef: refStr,
+            dueDate,
+            periodStart: bounds?.periodStart ?? fallbackStart,
+            closesOn: bounds?.closesOn ?? fallbackEnd,
+          },
+          paymentCandidates,
+          { cardCount: cardAccounts.length, allCards },
+        );
+      }
+    } else {
+      cardPaidCents = plain
+        .filter((t) => !t.isTransfer && t.isCard && t.isCardPayment && t.kind === "INCOME")
+        .reduce((acc, t) => acc + t.amountCents, 0);
+    }
+  }
+  const cardRemainingCents = Math.max(0, cartaoCents - cardPaidCents);
 
   return (
     <>
@@ -312,30 +378,68 @@ export default async function TransactionsPage({
 
         <div className="space-y-4 lg:sticky lg:top-6 lg:self-start">
           <Card className="min-w-0">
-            <ul className="mb-4 border-b border-[var(--line)] pb-4 text-[0.8125rem]">
-              <li className="flex items-baseline justify-between gap-3 py-1">
-                <span className="muted">{dict["Entrou"]}</span>
-                <Money cents={entrouCents} tone="in" size="sm" className="font-semibold" />
-              </li>
-              <li className="flex items-baseline justify-between gap-3 py-1">
-                <span className="muted">{dict["Saiu"]}</span>
-                <Money cents={saiuCents} tone="out" size="sm" className="font-semibold" />
-              </li>
-              <li
-                className="mt-2 flex items-baseline justify-between gap-3 border-t border-[var(--line)] pt-2"
-                title={dict["Compras no cartão — saem da conta quando a fatura é paga"]}
-              >
-                <span className="muted inline-flex items-center gap-1.5">
-                  <CreditCard className="size-3.5" />
-                  {dict["Cartão"]}
-                </span>
-                <Money cents={cartaoCents} size="sm" className="font-semibold text-[var(--text-warn)]" />
-              </li>
-              <li className="mt-2 flex items-baseline justify-between gap-3 border-t border-[var(--line)] pt-2">
-                <span className="muted">{dict["Sobrou"]}</span>
-                <Money cents={sobrouCents} tone={sobrouCents < 0 ? "out" : undefined} size="sm" className="font-semibold" />
-              </li>
-            </ul>
+            {isCardInvoiceView ? (
+              <ul className="mb-4 border-b border-[var(--line)] pb-4 text-[0.8125rem]">
+                <li
+                  className="flex items-baseline justify-between gap-3 py-1"
+                  title={dict["Compras líquidas de estornos nesta fatura"]}
+                >
+                  <span className="muted inline-flex items-center gap-1.5">
+                    <CreditCard className="size-3.5" />
+                    {dict["Compras na fatura"]}
+                  </span>
+                  <Money cents={cartaoCents} size="sm" className="font-semibold" />
+                </li>
+                {cardPaidCents > 0 ? (
+                  <li className="flex items-baseline justify-between gap-3 py-1">
+                    <span className="muted">{dict["Já pago"]}</span>
+                    <Money cents={cardPaidCents} tone="in" size="sm" className="font-semibold" />
+                  </li>
+                ) : null}
+                <li className="mt-2 flex items-baseline justify-between gap-3 border-t border-[var(--line)] pt-2">
+                  <span className="muted">{dict["Saldo da fatura"]}</span>
+                  <Money
+                    cents={cardRemainingCents}
+                    tone={cardRemainingCents === 0 && cartaoCents > 0 ? "in" : undefined}
+                    size="sm"
+                    className={
+                      cardRemainingCents > 0
+                        ? "font-semibold text-[var(--text-warn)]"
+                        : "font-semibold"
+                    }
+                  />
+                </li>
+              </ul>
+            ) : (
+              <ul className="mb-4 border-b border-[var(--line)] pb-4 text-[0.8125rem]">
+                <li className="flex items-baseline justify-between gap-3 py-1">
+                  <span className="muted">{dict["Entrou"]}</span>
+                  <Money cents={entrouCents} tone="in" size="sm" className="font-semibold" />
+                </li>
+                <li className="flex items-baseline justify-between gap-3 py-1">
+                  <span className="muted">{dict["Saiu"]}</span>
+                  <Money cents={saiuCents} tone="out" size="sm" className="font-semibold" />
+                </li>
+                <li
+                  className="mt-2 flex items-baseline justify-between gap-3 border-t border-[var(--line)] pt-2"
+                  title={
+                    !customRange && !isCardView
+                      ? dict["Compras no cartão pela data do mês — use a aba Cartão para ver a fatura completa"]
+                      : dict["Compras no cartão — saem da conta quando a fatura é paga"]
+                  }
+                >
+                  <span className="muted inline-flex items-center gap-1.5">
+                    <CreditCard className="size-3.5" />
+                    {!customRange && !isCardView ? dict["Cartão (no mês)"] : dict["Cartão"]}
+                  </span>
+                  <Money cents={cartaoCents} size="sm" className="font-semibold text-[var(--text-warn)]" />
+                </li>
+                <li className="mt-2 flex items-baseline justify-between gap-3 border-t border-[var(--line)] pt-2">
+                  <span className="muted">{dict["Sobrou"]}</span>
+                  <Money cents={sobrouCents} tone={sobrouCents < 0 ? "out" : undefined} size="sm" className="font-semibold" />
+                </li>
+              </ul>
+            )}
             {manualEntry && (<MobileDisclosure label={dict["Novo lançamento"]}><TransactionComposer categories={plainCategories} accounts={plainAccounts} /></MobileDisclosure>)}
           </Card>
 
