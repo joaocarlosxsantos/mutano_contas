@@ -14,6 +14,7 @@ import {
   type ActionState,
 } from "@/server/actions/settings";
 import { Field, Input, Select } from "@/components/ui/field";
+import { CardDatesFields } from "@/components/card-dates-guide";
 import { EmptyState } from "@/components/ui/empty";
 import { Button, SubmitButton } from "@/components/ui/button";
 import { useConfirm } from "@/components/ui/confirm-dialog";
@@ -40,6 +41,7 @@ type Account = {
   recurringCount: number;
   closingDay?: number | null;
   dueDay?: number | null;
+  financeMode?: string;
 };
 
 export function AccountsPanel({ accounts }: { accounts: Account[] }) {
@@ -165,7 +167,7 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
               </button>
             </div>
             {editingId === a.id ? (
-              <EditForm account={a} onDone={() => toggleEdit(a.id)} />
+              <AccountEditForm account={a} onDone={() => toggleEdit(a.id)} />
             ) : null}
           </li>
         ))}
@@ -229,7 +231,7 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
                   </button>
                 </div>
                 {editingId === a.id ? (
-                  <EditForm account={a} onDone={() => toggleEdit(a.id)} />
+                  <AccountEditForm account={a} onDone={() => toggleEdit(a.id)} />
                 ) : null}
               </li>
             ))}
@@ -256,16 +258,7 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
               <Input className="min-h-12 min-w-0 max-w-full text-base!" name="institution" placeholder={translatePlanning(locale, "Ex.: Banco Inter")} />
             </Field>
           </div>
-          {newType === "CREDIT_CARD" && (
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Field label={translatePlanning(locale, "Dia de fechamento")}>
-                <Input className="min-h-12 min-w-0 max-w-full text-base!" name="closingDay" type="number" min={1} max={31} placeholder={translatePlanning(locale, "Ex.: 25")} />
-              </Field>
-              <Field label={translatePlanning(locale, "Dia de vencimento")}>
-                <Input className="min-h-12 min-w-0 max-w-full text-base!" name="dueDay" type="number" min={1} max={31} placeholder={translatePlanning(locale, "Ex.: 5")} />
-              </Field>
-            </div>
-          )}
+          {newType === "CREDIT_CARD" && <CardDatesFields />}
           {state.error ? <p className="text-[0.8125rem] text-[var(--text-out)]">{state.error}</p> : null}
           <div className="flex gap-2">
             <SubmitButton className="min-h-11 min-w-11" size="sm">{translatePlanning(locale, "Adicionar conta")}</SubmitButton>
@@ -282,10 +275,12 @@ export function AccountsPanel({ accounts }: { accounts: Account[] }) {
   );
 }
 
-function EditForm({ account, onDone }: { account: Account; onDone: () => void }) {
+export function AccountEditForm({ account, onDone }: { account: Account; onDone: () => void }) {
   const locale = useLocale();
   const [state, formAction] = useActionState(updateAccount, initial);
   const [type, setType] = useState(account.type);
+  const isIntegrated = account.financeMode === "integracao";
+  const effectiveType = isIntegrated ? account.type : type;
   const doneRef = useRef(onDone);
 // eslint-disable-next-line react-hooks/refs -- Keep the latest callback without retriggering the success effect when its identity changes.
   doneRef.current = onDone;
@@ -297,12 +292,31 @@ function EditForm({ account, onDone }: { account: Account; onDone: () => void })
   return (
     <form action={formAction} className="mt-3 space-y-3 rounded-xl border bg-[var(--surface-2)] p-3">
       <input type="hidden" name="id" value={account.id} />
+      {isIntegrated ? <input type="hidden" name="type" value={account.type} /> : null}
       <Field label={translatePlanning(locale, "Nome")}>
         <Input className="min-h-12 min-w-0 max-w-full text-base!" name="name" required defaultValue={account.name} />
       </Field>
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <Field label={translatePlanning(locale, "Tipo")}>
-          <Select className="min-h-12 min-w-0 max-w-full text-base!" name="type" defaultValue={account.type} onChange={(e) => setType(e.target.value)}>
+        <Field
+          label={translatePlanning(locale, "Tipo")}
+          hint={
+            isIntegrated
+              ? translatePlanning(
+                  locale,
+                  account.type === "CREDIT_CARD"
+                    ? "Tipo travado em conta integrada. Você ainda pode ajustar fechamento e vencimento."
+                    : "Tipo travado em conta integrada.",
+                )
+              : undefined
+          }
+        >
+          <Select
+            className="min-h-12 min-w-0 max-w-full text-base! disabled:cursor-not-allowed disabled:opacity-60"
+            name={isIntegrated ? undefined : "type"}
+            value={effectiveType}
+            disabled={isIntegrated}
+            onChange={(e) => setType(e.target.value)}
+          >
             <option value="CHECKING">{translatePlanning(locale, "Conta corrente")}</option>
             <option value="SAVINGS">{translatePlanning(locale, "Poupança")}</option>
             <option value="CREDIT_CARD">{translatePlanning(locale, "Cartão de crédito")}</option>
@@ -314,29 +328,11 @@ function EditForm({ account, onDone }: { account: Account; onDone: () => void })
           <Input className="min-h-12 min-w-0 max-w-full text-base!" name="institution" defaultValue={account.institution ?? ""} placeholder={translatePlanning(locale, "Ex.: Banco Inter")} />
         </Field>
       </div>
-      {type === "CREDIT_CARD" && (
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <Field label={translatePlanning(locale, "Dia de fechamento")}>
-            <Input className="min-h-12 min-w-0 max-w-full text-base!"
-              name="closingDay"
-              type="number"
-              min={1}
-              max={31}
-              defaultValue={account.closingDay ?? ""}
-              placeholder={translatePlanning(locale, "Ex.: 25")}
-            />
-          </Field>
-          <Field label={translatePlanning(locale, "Dia de vencimento")}>
-            <Input className="min-h-12 min-w-0 max-w-full text-base!"
-              name="dueDay"
-              type="number"
-              min={1}
-              max={31}
-              defaultValue={account.dueDay ?? ""}
-              placeholder={translatePlanning(locale, "Ex.: 5")}
-            />
-          </Field>
-        </div>
+      {effectiveType === "CREDIT_CARD" && (
+        <CardDatesFields
+          defaultClosingDay={account.closingDay}
+          defaultDueDay={account.dueDay}
+        />
       )}
       <Field label={translatePlanning(locale, "Cor")}>
         <Input name="color" type="color" defaultValue={account.color} className="h-11 w-24 p-1" />
