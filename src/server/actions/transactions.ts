@@ -16,6 +16,7 @@ import { transferLegs } from "@/lib/transfers";
 import { resolveTransactionInvoiceRef } from "@/lib/invoices";
 import { insertInstallments } from "@/server/installments";
 import { learnCategoryRule, loadUserRulesMap, revertLearnedCategoryRule } from "@/server/categorization/learning";
+import { sanitizeServerErrorForLog } from "@/server/error-log";
 import { categorizeDeterministic, type CategorizationCategory } from "@/server/categorization";
 import { isCardInvoicePaymentTransaction } from "@/lib/import-filters";
 import {
@@ -25,6 +26,32 @@ import {
 } from "@/server/validation/sanitization";
 
 export type ActionState = { error?: string; ok?: boolean; groupId?: string };
+
+async function learnCategoryRuleSafely(
+  context: string,
+  params: { userId: string; description: string; categoryId: string; source?: "USER" | "AI" },
+): Promise<boolean> {
+  try {
+    await learnCategoryRule(db, params);
+    return true;
+  } catch (err) {
+    console.error(`[transactions/${context}]`, sanitizeServerErrorForLog(err));
+    return false;
+  }
+}
+
+async function revertLearnedCategoryRuleSafely(
+  context: string,
+  params: { userId: string; description: string; expectedCategoryId: string },
+): Promise<boolean> {
+  try {
+    await revertLearnedCategoryRule(db, params);
+    return true;
+  } catch (err) {
+    console.error(`[transactions/${context}]`, sanitizeServerErrorForLog(err));
+    return false;
+  }
+}
 
 function localizedschema(locale: Locale) { return z.object({
   date: z.string().min(1, translateServer(locale, "Informe a data.")),
@@ -175,7 +202,12 @@ export async function createTransaction(_prev: ActionState, formData: FormData):
     });
 
     if (userExplicitCategory && d.categoryId) {
-      await learnCategoryRule(db, { userId, description: d.description, categoryId: d.categoryId, source: "USER" });
+      await learnCategoryRuleSafely("createTransaction:installments:learn", {
+        userId,
+        description: d.description,
+        categoryId: d.categoryId,
+        source: "USER",
+      });
     }
 
     refresh();
@@ -206,7 +238,12 @@ export async function createTransaction(_prev: ActionState, formData: FormData):
   });
 
   if (userExplicitCategory && d.categoryId) {
-    await learnCategoryRule(db, { userId, description: d.description, categoryId: d.categoryId, source: "USER" });
+    await learnCategoryRuleSafely("createTransaction:learn", {
+      userId,
+      description: d.description,
+      categoryId: d.categoryId,
+      source: "USER",
+    });
   }
 
   refresh();
@@ -262,7 +299,12 @@ export async function updateTransaction(id: string, formData: FormData): Promise
         isCardPayment: existing.isCardPayment,
       });
     if (d.categoryId && !skipLearning) {
-      await learnCategoryRule(db, { userId, description: existing.description, categoryId: d.categoryId, source: "USER" });
+      await learnCategoryRuleSafely("updateTransaction:pluggy:learn", {
+        userId,
+        description: existing.description,
+        categoryId: d.categoryId,
+        source: "USER",
+      });
     }
     refresh();
     return { ok: true };
@@ -307,7 +349,12 @@ export async function updateTransaction(id: string, formData: FormData): Promise
   if (result.length === 0) return { error: translateServer(locale, "Não encontrado.") };
 
   if (d.categoryId) {
-    await learnCategoryRule(db, { userId, description: d.description, categoryId: d.categoryId, source: "USER" });
+    await learnCategoryRuleSafely("updateTransaction:learn", {
+      userId,
+      description: d.description,
+      categoryId: d.categoryId,
+      source: "USER",
+    });
   }
 
   refresh();
@@ -368,7 +415,7 @@ export async function deleteTransaction(id: string): Promise<ActionState> {
     refresh();
     return { ok: true };
   } catch (err) {
-    console.error("deleteTransaction error:", err);
+    console.error("[transactions/deleteTransaction]", sanitizeServerErrorForLog(err));
     return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
   }
 }
@@ -487,21 +534,27 @@ export async function createTransfer(
     outgoingLeg = legs[0];
     incomingLeg = legs[1];
   } catch (err) {
-    return { error: translateServer(locale, err instanceof Error ? err.message : "Erro ao gerar pernas da transferência.") };
+    console.error("[transactions/createTransfer:legs]", sanitizeServerErrorForLog(err));
+    return { error: translateServer(locale, "Erro ao gerar pernas da transferência.") };
   }
 
-  await db.transaction(async (tx) => {
-    await tx.insert(transactions).values([
-      {
-        ...outgoingLeg,
-        userId,
-      },
-      {
-        ...incomingLeg,
-        userId,
-      },
-    ]);
-  });
+  try {
+    await db.transaction(async (tx) => {
+      await tx.insert(transactions).values([
+        {
+          ...outgoingLeg,
+          userId,
+        },
+        {
+          ...incomingLeg,
+          userId,
+        },
+      ]);
+    });
+  } catch (err) {
+    console.error("[transactions/createTransfer]", sanitizeServerErrorForLog(err));
+    return { error: translateServer(locale, "Não foi possível concluir. Tente novamente.") };
+  }
 
   refresh();
   revalidatePath("/orcamento");
@@ -654,7 +707,8 @@ export async function updateTransfer(
       }
     });
   } catch (err) {
-    return { error: translateServer(locale, err instanceof Error ? err.message : "Erro ao atualizar transferência.") };
+    console.error("[transactions/updateTransfer]", sanitizeServerErrorForLog(err));
+    return { error: translateServer(locale, "Erro ao atualizar transferência.") };
   }
 
   refresh();
@@ -769,20 +823,26 @@ export async function setTransactionCategory(
         parsedOptions.expectedCategoryId &&
         parsedOptions.expectedCategoryId !== categoryId
       ) {
-        await revertLearnedCategoryRule(db, {
+        const reverted = await revertLearnedCategoryRuleSafely("setTransactionCategory:revert", {
           userId,
           description: ownedTransaction.description,
           expectedCategoryId: parsedOptions.expectedCategoryId,
         });
-        revalidatePath("/configuracoes");
+        if (reverted) revalidatePath("/configuracoes");
       }
     } else if (categoryId && !isCardPaymentSkipLearning) {
-      await learnCategoryRule(db, { userId, description: ownedTransaction.description, categoryId, source: "USER" });
-      revalidatePath("/configuracoes");
+      const learned = await learnCategoryRuleSafely("setTransactionCategory:learn", {
+        userId,
+        description: ownedTransaction.description,
+        categoryId,
+        source: "USER",
+      });
+      if (learned) revalidatePath("/configuracoes");
     }
     refresh();
     return { ok: true };
   } catch (err) {
-    return { error: translateServer(locale, err instanceof Error ? err.message : "Erro ao atualizar categoria.") };
+    console.error("[transactions/setTransactionCategory]", sanitizeServerErrorForLog(err));
+    return { error: translateServer(locale, "Erro ao atualizar categoria.") };
   }
 }

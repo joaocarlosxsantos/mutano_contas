@@ -1,4 +1,4 @@
-import { and, eq, gt, inArray, isNotNull, lte, sql } from "drizzle-orm";
+import { and, eq, gt, gte, inArray, isNotNull, lte, sql } from "drizzle-orm";
 import { db as defaultDb } from "@/db";
 import { accounts, categories, categoryRules, transactions, type CategoryKind, type ExpenseNature } from "@/db/schema";
 import { isInvoicePaymentLine } from "@/lib/import-filters";
@@ -89,7 +89,7 @@ export async function learnCategoryRule(
     const recentCorrections = await dbClient.select({ description: transactions.description })
       .from(transactions).where(and(
         eq(transactions.userId, userId), eq(transactions.categoryId, categoryId), eq(transactions.isTransfer, false),
-        sql`${transactions.date} >= ${cutoff}`,
+        gte(transactions.date, cutoff),
       ));
     const normalizedKeys = new Set([normalized.merchantKey, normalized.key]);
     confirmedCount = recentCorrections.filter((row) => {
@@ -281,7 +281,7 @@ export async function learnCategoryRulesBatch(
             eq(transactions.userId, userId),
             inArray(transactions.categoryId, chunk),
             eq(transactions.isTransfer, false),
-            sql`${transactions.date} >= ${cutoff}`,
+            gte(transactions.date, cutoff),
           ),
         );
       for (const row of recentRows) {

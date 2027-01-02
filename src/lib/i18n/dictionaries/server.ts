@@ -426,7 +426,9 @@ export const ptBR = {
   "Metas externas não aceitam transferência entre contas.": "Metas externas não aceitam transferência entre contas.",
   "A conta de origem deve ser diferente da conta vinculada à meta.": "A conta de origem deve ser diferente da conta vinculada à meta.",
   "A conta vinculada à meta não aceita transferências manuais.": "A conta vinculada à meta não aceita transferências manuais.",
-  "Este lançamento foi alterado depois. Não foi possível desfazer.": "Este lançamento foi alterado depois. Não foi possível desfazer."
+  "Este lançamento foi alterado depois. Não foi possível desfazer.": "Este lançamento foi alterado depois. Não foi possível desfazer.",
+  "Erro ao atualizar categoria.": "Erro ao atualizar categoria.",
+  "Não foi possível concluir. Tente novamente.": "Não foi possível concluir. Tente novamente."
 };
 
 export const en: Record<keyof typeof ptBR, string> = {
@@ -855,7 +857,9 @@ export const en: Record<keyof typeof ptBR, string> = {
   "Metas externas não aceitam transferência entre contas.": "External goals do not support transfers between accounts.",
   "A conta de origem deve ser diferente da conta vinculada à meta.": "The source account must be different from the goal's linked account.",
   "A conta vinculada à meta não aceita transferências manuais.": "The goal's linked account does not support manual transfers.",
-  "Este lançamento foi alterado depois. Não foi possível desfazer.": "This transaction was modified afterwards. Unable to undo."
+  "Este lançamento foi alterado depois. Não foi possível desfazer.": "This transaction was modified afterwards. Unable to undo.",
+  "Erro ao atualizar categoria.": "Could not update category.",
+  "Não foi possível concluir. Tente novamente.": "Could not complete the request. Try again."
 };
 
 export function getServerDict(locale: Locale) { return locale === "en" ? en : ptBR; }

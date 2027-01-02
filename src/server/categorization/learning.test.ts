@@ -1,4 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
+import type { SQL } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { normalizeDescription } from "./normalize";
 import {
   matchLearnedRule,
@@ -221,5 +223,80 @@ describe("Categorization learning logic", () => {
     expect(r4.reverted).toBe(false);
     expect(deleteWhere).toHaveBeenCalledTimes(1);
     expect(updateSet).toHaveBeenCalledTimes(1);
+  });
+
+  it("learnCategoryRule usa gte tipado (string ISO) no filtro de data da janela de divergencia, nunca Date cru", async () => {
+    const capturedWheres: SQL[] = [];
+    let selectCount = 0;
+    const db = {
+      select: () => {
+        const currentSelect = ++selectCount;
+        const query = {
+          from() { return query; },
+          where(condition: SQL) {
+            capturedWheres.push(condition);
+            return query;
+          },
+          limit: async () =>
+            currentSelect === 1
+              ? [{ id: "cat_estornos" }]
+              : [{ categoryId: "cat_delivery", matchCount: 5 }],
+          then(resolve: (rows: unknown[]) => unknown) {
+            return Promise.resolve([{ description: "99Food *Juicy Burger Shop" }]).then(resolve);
+          },
+        };
+        return query;
+      },
+      insert: () => ({ values: () => ({ onConflictDoUpdate: vi.fn() }) }),
+    } as never;
+
+    await learnCategoryRule(db, {
+      userId: "user-1",
+      description: "99Food *Juicy Burger Shop",
+      categoryId: "cat_estornos",
+    });
+
+    expect(capturedWheres).toHaveLength(3);
+    const compiled = new PgDialect().sqlToQuery(capturedWheres[2]!);
+    expect(compiled.sql).toContain('"transactions"."date" >= $');
+    expect(compiled.params.some((param) => param instanceof Date)).toBe(false);
+    expect(compiled.params.some((param) => typeof param === "string" && /^\d{4}-\d{2}-\d{2}T/.test(param))).toBe(true);
+  });
+
+  it("learnCategoryRulesBatch usa gte tipado (string ISO) no filtro de data da janela de divergencia, nunca Date cru", async () => {
+    const capturedWheres: SQL[] = [];
+    let selectCount = 0;
+    const db = {
+      select: () => {
+        const currentSelect = ++selectCount;
+        const query = {
+          from() { return query; },
+          where: async (condition: SQL) => {
+            capturedWheres.push(condition);
+            if (currentSelect === 1) return [{ id: "cat_estornos" }];
+            if (currentSelect === 2) {
+              return [{
+                normalizedPattern: normalizeDescription("99Food *Juicy Burger Shop").merchantKey,
+                categoryId: "cat_delivery",
+                matchCount: 5,
+              }];
+            }
+            return [{ categoryId: "cat_estornos", description: "99Food *Juicy Burger Shop" }];
+          },
+        };
+        return query;
+      },
+      insert: () => ({ values: () => ({ onConflictDoUpdate: vi.fn() }) }),
+    } as never;
+
+    await learnCategoryRulesBatch(db, "user-1", [
+      { description: "99Food *Juicy Burger Shop", categoryId: "cat_estornos" },
+    ]);
+
+    expect(capturedWheres).toHaveLength(3);
+    const compiled = new PgDialect().sqlToQuery(capturedWheres[2]!);
+    expect(compiled.sql).toContain('"transactions"."date" >= $');
+    expect(compiled.params.some((param) => param instanceof Date)).toBe(false);
+    expect(compiled.params.some((param) => typeof param === "string" && /^\d{4}-\d{2}-\d{2}T/.test(param))).toBe(true);
   });
 });
